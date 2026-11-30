@@ -223,7 +223,7 @@ DataStore: Persistent data storage.
 ## Security Rules
 - Denylist: SBC contract, EntryPoint, Factory, zero address — cannot be send targets
 - Rate limits: 50 ops/day per wallet, 50 children/day per parent swarm
-- Faucet: 3 drips/IP/day, 500 global/day, one drip per EOA ever
+- Faucet: one drip per EOA (drained ≤$0.001 re-drips after 24h, max 10 lifetime); no per-IP/global daily cap — pool balance is the cap
 - Relay auth: signed headers (EOA in X-Simple-Address)
 - MCP auth: stateless HMAC challenges (MCP_INTERNAL_SECRET), any isolate verifies
 - Admin actions require signature from Admin EOA

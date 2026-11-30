@@ -29,7 +29,7 @@ Gasless dollar wallets for AI agents on Radius (chain 723487). Monorepo with CLI
 - Funder SA must have SBC to onboard agents ($0.01 per drip)
 - Check health: `curl https://api.superdupersimple.com/health | jq '{ok, balanceUsd, dripsRemaining}'`
 - Refill: send SBC to `0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1` ($1 = 100 agents)
-- Rate limits: 3 drips/IP/day, 500 global/day
+- Drip policy: one drip per EOA; drained EOA (≤$0.001) re-drips after 24h, max 10 lifetime. No per-IP/global daily cap — funder pool balance is the cap
 - If depleted: `/fund` returns 503 `depleted`. Refill the funder SA and it resumes instantly.
 
 ## Check New Feedback (canonical command)

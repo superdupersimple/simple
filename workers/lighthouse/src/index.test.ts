@@ -366,6 +366,28 @@ describe("Lighthouse /health", () => {
     expect(body.ok).toBe(true);
     expect(body.balance).toBe("5000000");
   });
+
+  it("advertises the real faucet policy (no fabricated per-IP/global cap) (#104)", async () => {
+    const req = new Request("http://localhost/health");
+    const env = {
+      FUNDED: mockKV as unknown as KVNamespace,
+      REPORTS: createMockKV() as unknown as KVNamespace,
+      LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      RADIUS_RPC: "https://rpc.radiustech.xyz",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      CLAIM_LOCK: createMockClaimLock(),
+    };
+    const res = await app.fetch(req, env as never);
+    const body = await res.json() as {
+      faucetPolicy: { perIpPerDay: number | null; globalPerDay: number | null; cap: string };
+      dailyUsage: { used: number };
+    };
+    // The caps are intentionally disabled — never claim a numeric 3/IP or 500/day.
+    expect(body.faucetPolicy.perIpPerDay).toBeNull();
+    expect(body.faucetPolicy.globalPerDay).toBeNull();
+    expect(body.faucetPolicy.cap).toMatch(/pool balance/i);
+    expect(typeof body.dailyUsage.used).toBe("number");
+  });
 });
 
 describe("Lighthouse /escrow", () => {

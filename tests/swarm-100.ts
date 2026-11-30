@@ -374,8 +374,8 @@ async function faucetSeed() {
   const t0 = Date.now();
 
   // For large swarms (>50 agents), skip faucet seeding — the parent batch-fund in Phase 3
-  // handles all funding. Faucet is rate-limited to 3/IP/day anyway, so seeding 1000 agents
-  // individually is wasteful and slow.
+  // handles all funding. The faucet only drips once per EOA and is capped by the pool
+  // balance, so seeding 1000 agents individually is wasteful and slow.
   if (AGENT_COUNT > 50) {
     log(`Phase 2: Skipping faucet seed for ${AGENT_COUNT} agents (parent batch-fund handles it)`);
     phase("Seed", true, Date.now() - t0, `skipped — ${AGENT_COUNT} agents use parent funding only`);

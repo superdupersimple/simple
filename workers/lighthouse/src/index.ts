@@ -610,7 +610,15 @@ app.get("/health", async (c) => {
       dripAmount: dripAmount.toString(),
       dripsRemaining,
       pool: canFund ? "available" : "depleted",
-      dailyUsage: { used: globalCount, limit: FAUCET_GLOBAL_LIMIT, remaining: FAUCET_GLOBAL_LIMIT - globalCount },
+      dailyUsage: { used: globalCount },
+      // The faucet has no artificial per-IP/global daily cap — the funder pool
+      // balance is the real cap. Dedup is per-EOA with a drained-only re-drip. (#104)
+      faucetPolicy: {
+        perEoa: "one free $0.01 drip per EOA; re-drip only if drained (≤$0.001), 24h cooldown, max 10 lifetime",
+        perIpPerDay: null,
+        globalPerDay: null,
+        cap: "funder pool balance",
+      },
       paymaster,
     });
   } catch (e) {
@@ -6659,9 +6667,10 @@ app.get("/openapi.json", (c) => {
                 dripsRemaining: { type: "number", description: "Number of $0.01 drips available" },
                 pool: { type: "string", enum: ["healthy", "low", "depleted"] },
                 funderSA: { type: "string" },
-                rateLimits: { type: "object", properties: { perIpPerDay: { type: "number" }, globalPerDay: { type: "number" } } },
+                dailyUsage: { type: "object", properties: { used: { type: "number", description: "Drips served today (global)" } } },
+                faucetPolicy: { type: "object", description: "No per-IP/global daily cap; funder pool balance is the cap. One drip per EOA, drained-only re-drip." },
               },
-            }, { ok: true, balanceUsd: "$2.50", dripsRemaining: 250, pool: "healthy", funderSA: "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1", rateLimits: { perIpPerDay: 3, globalPerDay: 500 } }),
+            }, { ok: true, balanceUsd: "$2.50", dripsRemaining: 250, pool: "healthy", funderSA: "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1", dailyUsage: { used: 42 }, faucetPolicy: { perEoa: "one free $0.01 drip per EOA; re-drip only if drained (≤$0.001), 24h cooldown, max 10 lifetime", perIpPerDay: null, globalPerDay: null, cap: "funder pool balance" } }),
           },
         },
       },
@@ -6669,7 +6678,7 @@ app.get("/openapi.json", (c) => {
         post: {
           tags: ["Onboarding"],
           summary: "Fund a new agent wallet",
-          description: "Sends $0.01 SBC from the faucet to the agent's derived Smart Account. Each EOA gets one free drip. Rate limited to 3/IP/day and 500/day globally.",
+          description: "Sends $0.01 SBC from the faucet to the agent's derived Smart Account. Each EOA gets one free drip; a drained EOA (≤$0.001) can re-drip after a 24h cooldown, up to 10 lifetime. No per-IP/global daily cap — the funder pool balance is the cap (503 when depleted).",
           requestBody: { content: { "application/json": { schema: { type: "object", properties: { address: { type: "string", description: "Agent EOA address (0x...)" }, sponsor: { type: "string", description: "Optional sponsor address for tracking" } }, required: ["address"] }, example: { address: "0x1234567890abcdef1234567890abcdef12345678" } } } },
           responses: {
             "200": jsonResp("Agent funded successfully", {
@@ -6686,7 +6695,7 @@ app.get("/openapi.json", (c) => {
               },
             }, { ok: true, address: "0x1234...5678", smartAccount: "0xabcd...ef01", funded: "$0.01", txHash: "0x...", recipientSA: "0xabcd...ef01", amount: "10000", sponsor: null }),
             "400": errResp("Invalid address"),
-            "429": errResp("Rate limited (3/IP/day or 500/day global)"),
+            "429": errResp("Re-drip not allowed yet (cooldown, max_drips_reached, or balance above $0.001)"),
             "503": errResp("Faucet depleted — send SBC to funder SA to refill"),
           },
         },
@@ -7752,7 +7761,7 @@ Batch calls: Use \`SimpleAccount.executeBatch(address[], uint256[], bytes[])\` w
 
 ### Rate limits
 
-- **Faucet:** 3 drips per IP per day, 500 drips per day globally
+- **Faucet:** one free $0.01 drip per EOA. A drained EOA (≤$0.001) can re-drip after a 24h cooldown, up to 10 lifetime. No per-IP or global daily cap — the funder pool balance is the real cap (503 \`depleted\` when empty).
 - **Relay + lighthouse:** No artificial per-address limits — the paymaster budget is the real constraint
 - **Swarm:** 50 children per parent per day
 

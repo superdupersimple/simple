@@ -182,7 +182,7 @@ Every push runs tests + smoke checks automatically. Branch protection requires b
 - Relay: signed auth headers on every request
 - MCP: stateless HMAC challenges (no shared state between isolates)
 - OAuth: verified badge for known clients (Cursor, Claude, ChatGPT)
-- Rate limits: 50 ops/day per wallet, 3 faucet drips/IP/day
+- Rate limits: 50 ops/day per wallet; faucet = one drip per EOA (drained re-drip after 24h, max 10 lifetime), capped by pool balance
 - Denylist: blocks sends to system contracts
 - CSP: pinned origins, script-src 'self'
 

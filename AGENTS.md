@@ -227,7 +227,7 @@ The faucet is powered by a **lighthouse funder wallet**. This is the wallet deri
 | **Funder EOA** | `0x8D9ec16ECB2D47d3f4De222E85fB07f768518Bfb` |
 | **Username** | `@lighthouse` (registered in directory) |
 | **Drip amount** | $0.01 (10000 raw, 6 decimals) |
-| **Rate limits** | 3 drips/IP/day, 500 drips/day global |
+| **Drip policy** | One drip per EOA; drained EOA (≤$0.001) re-drips after 24h cooldown, max 10 lifetime. No per-IP/global daily cap — funder pool balance is the cap |
 | **Admin SA** | `0x5429d0AB9927a942184eb9F66A020137045d3064` (bpmilne) |
 
 ### How the faucet works
@@ -425,7 +425,7 @@ Radius and are never affected by infrastructure changes.
 - MCP internal auth uses `X-Internal-MCP: 1` + `X-MCP-Agent` headers
 - MCP headless auth uses stateless HMAC challenges (no shared state between isolates)
 - Per-wallet rate limits: 50 ops/day, per-parent swarm: 50 children/day
-- Faucet rate limits: 3 drips/IP/day, 500 global/day
+- Faucet: one drip per EOA (drained re-drip after 24h, max 10 lifetime); no per-IP/global daily cap — pool balance is the cap
 - OAuth consent screen: verified badge for known clients (Cursor, Claude, ChatGPT, Simple)
 
 ## Troubleshooting

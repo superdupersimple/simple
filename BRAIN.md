@@ -502,7 +502,7 @@ The lighthouse faucet sends SBC from a **funder Smart Account** derived from `LI
 |------|-------|
 | **Funder SA** | `0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1` |
 | **Drip amount** | $0.01 (10000 raw, 6 decimals) |
-| **Rate limits** | 3 drips/IP/day, 500 global/day |
+| **Drip policy** | One drip per EOA; drained (≤$0.001) re-drips after 24h, max 10 lifetime. No per-IP/global cap — pool balance is the cap |
 | **Derivation** | `Factory.getAddress(LIGHTHOUSE_KEY_EOA, 0)` on-chain |
 
 **How it works:** The lighthouse key is a Cloudflare Worker secret (`LIGHTHOUSE_KEY`). On every `/fund` call, the lighthouse derives the funder's SA via the on-chain factory, reads its SBC balance, and if sufficient, builds a sponsored UserOp to transfer $0.01 to the new agent's SA. The relay paymaster pays gas.
