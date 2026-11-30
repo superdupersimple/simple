@@ -12,7 +12,6 @@
  * If the key derives to a different address, this script refuses to send.
  * Update the constant below when rotating the bounty wallet.
  */
-import { privateKeyToAccount } from "viem/accounts";
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
@@ -107,6 +106,9 @@ async function main() {
   }
 
   const key = rawKey.startsWith("0x") ? rawKey : `0x${rawKey}`;
+  // Lazy import so the test suite can load payWithRetry without resolving `viem`
+  // at the repo root (scripts/ has no direct viem dep — CI can't hoist it). (#CI)
+  const { privateKeyToAccount } = await import("viem/accounts");
   const account = privateKeyToAccount(key as `0x${string}`);
   const bountyEoa = account.address;
 

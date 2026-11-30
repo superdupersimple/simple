@@ -6,10 +6,15 @@ on:
     types: [completed]
     branches: [main]
 
+permissions:
+  issues: write
+
 jobs:
   notify:
     if: ${{ github.event.workflow_run.conclusion == 'failure' }}
     runs-on: ubuntu-latest
+    permissions:
+      issues: write
     steps:
       - name: Alert — CI is broken on main
         uses: actions/github-script@v7
