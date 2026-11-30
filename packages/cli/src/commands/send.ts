@@ -139,12 +139,14 @@ async function sendDirect(
   to: Hex,
   amountDollars: string,
   json: boolean,
+  idempotencyKey: string,
 ): Promise<{ ok: boolean; submitted: boolean; txHash?: string; userOpHash?: string; pending?: boolean; error?: string }> {
   try {
     const { sendSbc } = await import("@s-i-m-p-l-e/agent");
     const amountMicro = BigInt(Math.round(Number(amountDollars) * 1e6));
     if (!json) console.log("   ⚡ Direct relay path...");
-    const result = await sendSbc(creds, to, amountMicro);
+    // Pass the idempotency key so a lighthouse fallback can't double-spend (#105).
+    const result = await sendSbc(creds, to, amountMicro, true, { idempotencyKey });
     return {
       ok: result.confirmed,
       submitted: true,
@@ -168,13 +170,17 @@ async function sendViaLighthouse(
   amountStr: string,
   description: string,
   json: boolean,
+  idempotencyKey: string,
 ): Promise<{ ok: boolean; txHash?: string; mode?: string; approveUrl?: string; sessionId?: string; reason?: string }> {
   if (!json) console.log("   🏠 Lighthouse path...");
 
+  // Reuse the direct path's idempotency key: the lighthouse derives the SAME
+  // EntryPoint nonce, so if the direct op already landed this one is rejected
+  // at validation instead of double-spending. (#105)
   const proposeRes = await fetch(`${LIGHTHOUSE_URL}/send/propose`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ from: creds.eoa, to, amount: amountStr, description }),
+    body: JSON.stringify({ from: creds.eoa, to, amount: amountStr, description, idempotencyKey }),
   });
 
   const proposal = (await proposeRes.json()) as {
@@ -276,9 +282,13 @@ export async function send(args: string[]): Promise<void> {
   const to = await resolveRecipient(rawTo, json, toEoa || isSelfTransfer);
   if (!json) console.log(`📤 Sending $${amountStr} to ${to.slice(0, 10)}...`);
 
+  // One idempotency key for this logical send, shared by the direct path and the
+  // lighthouse fallback so the chain enforces at-most-once (no double-spend). (#105)
+  const idempotencyKey = crypto.randomUUID();
+
   // Try direct relay path first (fast, 2-3s)
   const t0 = Date.now();
-  const directResult = await sendDirect(creds!, to as Hex, amountStr, json);
+  const directResult = await sendDirect(creds!, to as Hex, amountStr, json, idempotencyKey);
   const directMs = Date.now() - t0;
 
   if (directResult.ok) {
@@ -323,7 +333,7 @@ export async function send(args: string[]): Promise<void> {
   if (!json) console.log(`   ⚠️  Direct failed: ${directResult.error?.slice(0, 60)}`);
 
   const t1 = Date.now();
-  const lhResult = await sendViaLighthouse(creds!, to, amountStr, description, json);
+  const lhResult = await sendViaLighthouse(creds!, to, amountStr, description, json, idempotencyKey);
   const lhMs = Date.now() - t1;
 
   if (lhResult.mode === "approval") {

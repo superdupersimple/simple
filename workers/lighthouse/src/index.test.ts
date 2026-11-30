@@ -390,6 +390,46 @@ describe("Lighthouse /health", () => {
   });
 });
 
+describe("deriveNonceKeyFromIdempotency (#105 idempotency)", () => {
+  // Known vector: sha256("idemp-test-vector-1"), first 24 bytes, big-endian.
+  // DUPLICATED in packages/agent/src/nonce.test.ts — if the SDK and lighthouse
+  // derivations ever drift, one of these two tests fails (cross-package parity).
+  const VECTOR_KEY = "idemp-test-vector-1";
+  const VECTOR_EXPECTED = 5869473202046227959691453312861947553055719608549924284658n;
+
+  let derive: typeof import("./index").deriveNonceKeyFromIdempotency;
+  beforeEach(async () => {
+    derive = (await import("./index")).deriveNonceKeyFromIdempotency;
+  });
+
+  it("matches the known cross-package vector (parity with the SDK)", async () => {
+    expect(await derive(VECTOR_KEY)).toBe(VECTOR_EXPECTED);
+  });
+
+  it("is deterministic", async () => {
+    expect(await derive("some-uuid-1234")).toBe(await derive("some-uuid-1234"));
+  });
+
+  it("different keys differ", async () => {
+    expect(await derive("uuid-a")).not.toBe(await derive("uuid-b"));
+  });
+
+  it("always fits in uint192", async () => {
+    const max = 1n << 192n;
+    for (const k of ["", "x", "a".repeat(100), crypto.randomUUID()]) {
+      const v = await derive(k);
+      expect(v >= 0n && v < max).toBe(true);
+    }
+  });
+
+  it("built nonce (key << 64) carries seq 0", async () => {
+    const key = await derive("seq-check");
+    const nonce = key << 64n;
+    expect(nonce & ((1n << 64n) - 1n)).toBe(0n);
+    expect(nonce >> 64n).toBe(key);
+  });
+});
+
 describe("Lighthouse /escrow", () => {
   let app: typeof import("./index").default;
   let mockKV: ReturnType<typeof createMockKV>;

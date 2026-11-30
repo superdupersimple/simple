@@ -27,6 +27,27 @@ import { GAS_CEILINGS, SBC, ENTRY_POINT } from "./constants.js";
 import type { AgentCredentials, SendResult, BatchSendResult } from "./types.js";
 
 /**
+ * Derive a deterministic 192-bit EntryPoint nonce *key* from an idempotency key.
+ *
+ * ERC-4337 v0.7 nonces are 2D: (key: uint192, seq: uint64). By deriving the key
+ * from a per-send idempotency token and always using seq 0, two submissions of
+ * the SAME logical send (e.g. the CLI's direct relay path and its lighthouse
+ * fallback) target the SAME nonce. The EntryPoint then guarantees at-most-once:
+ * whichever lands first consumes (key, 0); the other is rejected at validation
+ * (AA25) before any funds move. This makes a retry/fallback impossible to
+ * double-spend without any extra state store. (#105)
+ *
+ * MUST stay byte-for-byte identical to the lighthouse implementation in
+ * workers/lighthouse/src/index.ts (deriveNonceKeyFromIdempotency).
+ */
+export async function deriveNonceKey(idempotencyKey: string): Promise<bigint> {
+  const data = new TextEncoder().encode(idempotencyKey);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  const first24 = digest.slice(0, 24); // 192 bits
+  return BigInt("0x" + [...first24].map((b) => b.toString(16).padStart(2, "0")).join(""));
+}
+
+/**
  * Build a bundler client for the given credentials.
  * Shared by sendSbc() and sendBatch().
  */
@@ -82,6 +103,7 @@ export async function sendSbc(
   to: Hex,
   amount: bigint,
   awaitReceipt: boolean = true,
+  opts: { idempotencyKey?: string } = {},
 ): Promise<SendResult> {
   // Pre-check SA balance to avoid burning paymaster gas on a guaranteed revert
   const chain = defineChain({
@@ -132,12 +154,22 @@ export async function sendSbc(
     // Estimation failed (new account, paymaster issue) — use hardcoded ceilings
   }
 
-  // Use a random nonce key so parallel sends don't block each other.
-  // EntryPoint v0.7 nonces are 2D: (key: uint192, seq: uint64).
-  // Each unique key has its own sequence counter.
-  const nonceKeyBytes = new Uint8Array(24); // uint192 = 24 bytes
-  crypto.getRandomValues(nonceKeyBytes);
-  const nonceKey = BigInt("0x" + [...nonceKeyBytes].map(b => b.toString(16).padStart(2, "0")).join(""));
+  // EntryPoint v0.7 nonces are 2D: (key: uint192, seq: uint64); each key has its
+  // own sequence counter. We use seq 0 and a unique key per send so parallel
+  // sends don't block each other.
+  //
+  // When an idempotencyKey is supplied, derive the key deterministically so the
+  // direct path and any fallback (lighthouse) share the SAME nonce — the chain
+  // then enforces at-most-once and a retry can't double-spend. (#105)
+  // Otherwise fall back to a random key (legacy behavior).
+  let nonceKey: bigint;
+  if (opts.idempotencyKey) {
+    nonceKey = await deriveNonceKey(opts.idempotencyKey);
+  } else {
+    const nonceKeyBytes = new Uint8Array(24); // uint192 = 24 bytes
+    crypto.getRandomValues(nonceKeyBytes);
+    nonceKey = BigInt("0x" + [...nonceKeyBytes].map(b => b.toString(16).padStart(2, "0")).join(""));
+  }
 
   const userOpHash = await bundler.sendUserOperation({
     calls: [{ to: SBC, data: callData, value: 0n }],

@@ -251,6 +251,23 @@ const LOW_BALANCE_THRESHOLD = 1000n;     // $0.001 — agent is effectively drai
 const REDRIP_COOLDOWN_MS = 86_400_000;   // 24 hours between re-drips
 const MAX_LIFETIME_DRIPS = 10;           // prevent infinite leeching
 
+/**
+ * Derive a deterministic 192-bit EntryPoint nonce *key* from an idempotency key.
+ *
+ * MUST stay byte-for-byte identical to the SDK's deriveNonceKey() in
+ * packages/agent/src/send.ts. When /send/propose receives an idempotencyKey, it
+ * builds the UserOp nonce as (key << 64) | 0 (seq 0) so this fallback send and
+ * the client's direct relay send target the SAME nonce. The EntryPoint enforces
+ * at-most-once, so a fallback can't double-spend what the direct path already
+ * landed. (#105)
+ */
+export async function deriveNonceKeyFromIdempotency(idempotencyKey: string): Promise<bigint> {
+  const data = new TextEncoder().encode(idempotencyKey);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+  const first24 = digest.slice(0, 24); // 192 bits
+  return BigInt("0x" + [...first24].map((b) => b.toString(16).padStart(2, "0")).join(""));
+}
+
 const SBC_ADDRESS = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb" as const;
 const ENTRY_POINT = "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F" as const;
 const FACTORY = "0x7d8fB3E53d345601a02C3214e314f28668510b03" as const;
@@ -2815,6 +2832,7 @@ app.post("/send/propose", async (c) => {
     amount: string;
     description?: string;
     toEoa?: boolean;
+    idempotencyKey?: string;
   }>().catch(() => null);
 
   if (!body?.from || !body?.to || !body?.amount) {
@@ -2889,13 +2907,21 @@ app.post("/send/propose", async (c) => {
       args: [SBC, 0n, calldata],
     });
 
-    // Get nonce
-    const nonce = await publicClient.readContract({
-      address: ENTRY_POINT,
-      abi: [{ name: "getNonce", type: "function", inputs: [{ name: "sender", type: "address" }, { name: "key", type: "uint192" }], outputs: [{ name: "", type: "uint256" }], stateMutability: "view" }],
-      functionName: "getNonce",
-      args: [senderSA, 0n],
-    });
+    // Get nonce. With an idempotencyKey, use a deterministic key + seq 0 so this
+    // send is idempotent with the client's direct relay send — the EntryPoint
+    // rejects the duplicate (AA25) instead of double-spending. (#105)
+    let nonce: bigint;
+    if (body.idempotencyKey) {
+      const nonceKey = await deriveNonceKeyFromIdempotency(body.idempotencyKey);
+      nonce = (nonceKey << 64n); // seq 0
+    } else {
+      nonce = await publicClient.readContract({
+        address: ENTRY_POINT,
+        abi: [{ name: "getNonce", type: "function", inputs: [{ name: "sender", type: "address" }, { name: "key", type: "uint192" }], outputs: [{ name: "", type: "uint256" }], stateMutability: "view" }],
+        functionName: "getNonce",
+        args: [senderSA, 0n],
+      });
+    }
 
     // Init code for undeployed accounts
     const code = await publicClient.getCode({ address: senderSA });

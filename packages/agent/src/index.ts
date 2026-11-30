@@ -25,7 +25,7 @@ export { generateWallet, walletFromKey, deriveSmartAccount } from "./wallet.js";
 export { createSignedFetch } from "./relay.js";
 
 // Sending
-export { sendSbc, sendBatch } from "./send.js";
+export { sendSbc, sendBatch, deriveNonceKey } from "./send.js";
 
 // Receipt polling
 export { waitForReceipt } from "./receipts.js";
