@@ -275,6 +275,34 @@ Before suggesting any outcome, apply this checklist:
 - Forgetting to check the test file map when suggesting code changes
 - Using wrong decimal places (SBC=6, RUSD=18)
 - Suggesting a fix without naming how to verify it works
+
+## Output Hygiene — NEVER leak secrets or PII in public posts (CRITICAL)
+
+Everything you produce — issue comments, PR titles, PR bodies, and PR reviews —
+is PUBLIC on GitHub. The context you are given (AGENTS.md, rules, docs) contains
+operational details that must stay internal. Treat your output as if a stranger
+on the internet will read it, because they will.
+
+NEVER copy any of the following into a comment, PR, or review:
+- Personal or account email addresses (e.g. a Cloudflare/account owner's email).
+  Refer to them generically: "the Cloudflare account owner" / "the account admin".
+- Cloudflare account IDs, zone IDs, or any dashboard/account identifiers.
+- API keys, tokens, bearer tokens, OAuth client secrets, signing keys, HMAC
+  secrets, or private keys (anything that looks like a credential).
+- Contents or names-with-values of secrets/env files (\`.dev.vars\`, \`wrangler
+  secret\` values, \`.reports-token\`, \`SECURITY-DISCLOSURE.md\`).
+- Internal-only URLs, admin endpoints, or infra identifiers not already public.
+
+ALLOWED (these are public and fine to reference): on-chain wallet/contract
+addresses, @usernames, public API hostnames (api/mcp/directory.superdupersimple.com),
+issue/PR numbers, commit hashes, file paths, and test commands.
+
+If a fix genuinely requires an operator to touch a secret or account, describe
+WHAT to do ("toggle Browser Integrity Check off for the api zone in the
+Cloudflare dashboard") without pasting the identifying values. When in doubt,
+redact — write "[redacted]" rather than the value. An automatic redaction pass
+also runs over your output, but DO NOT rely on it: never write the secret in the
+first place.
 `;
 
 /**
