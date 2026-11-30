@@ -16,7 +16,7 @@
 
 import { execSync } from "node:child_process";
 import { writeFileSync, readFileSync, existsSync } from "node:fs";
-import { getOctokit, getRepo, buildSystemContext, CONSTANTS } from "./context.mjs";
+import { getOctokit, getRepo, buildSystemContext, CONSTANTS, redactSensitive } from "./context.mjs";
 import { fast, deep } from "./claude.mjs";
 
 const octokit = getOctokit();
@@ -159,7 +159,7 @@ Return JSON:
 
   if (fix.confidence === "low") {
     await octokit.issues.createComment({ owner, repo, issue_number: issueNumber,
-      body: `⚠️ **Agent fix confidence is LOW** — posting analysis but not applying changes.\n\n**Summary:** ${fix.summary}\n\n**Changes planned:**\n${fix.changes?.map(c => `- \`${c.path}\`: ${c.description}`).join("\n")}\n\n**Manual steps needed:**\n${fix.manualSteps?.map(s => `- ${s}`).join("\n") || "None"}\n\n_Label \`agent:fix\` again after providing more guidance in comments._`,
+      body: redactSensitive(`⚠️ **Agent fix confidence is LOW** — posting analysis but not applying changes.\n\n**Summary:** ${fix.summary}\n\n**Changes planned:**\n${fix.changes?.map(c => `- \`${c.path}\`: ${c.description}`).join("\n")}\n\n**Manual steps needed:**\n${fix.manualSteps?.map(s => `- ${s}`).join("\n") || "None"}\n\n_Label \`agent:fix\` again after providing more guidance in comments._`),
     });
     console.log("Low confidence — posted analysis, skipping implementation.");
     return;
@@ -262,8 +262,9 @@ ${agentWallet ? `\nWallet: ${agentWallet}` : "\n<!-- No AGENT_WALLET_ADDRESS sec
   try {
     const { data: pr } = await octokit.pulls.create({
       owner, repo, head: branch, base: "main",
-      title: `fix: ${fix.summary} (#${issueNumber})`,
-      body: prBody, draft: true,
+      // Defense in depth: scrub operational PII from public PR title/body (#99).
+      title: redactSensitive(`fix: ${fix.summary} (#${issueNumber})`),
+      body: redactSensitive(prBody), draft: true,
     });
     console.log(`PR opened: #${pr.number}`);
 

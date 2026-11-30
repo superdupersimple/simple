@@ -8,7 +8,7 @@
  * file tree, human comments, and past agent feedback.
  */
 
-import { getOctokit, getRepo, buildSystemContext, CONSTANTS } from "./context.mjs";
+import { getOctokit, getRepo, buildSystemContext, CONSTANTS, redactSensitive } from "./context.mjs";
 import { tiered } from "./claude.mjs";
 
 const octokit = getOctokit();
@@ -133,7 +133,8 @@ ${deep.testAssessment}
     event = { approve: "APPROVE", request_changes: "REQUEST_CHANGES", comment: "COMMENT" }[deep.verdict] ?? "COMMENT";
   }
 
-  await octokit.pulls.createReview({ owner, repo, pull_number: prNumber, body: reviewBody, event });
+  // Defense in depth: scrub operational PII before posting the public review (#99).
+  await octokit.pulls.createReview({ owner, repo, pull_number: prNumber, body: redactSensitive(reviewBody), event });
   try { await octokit.issues.removeLabel({ owner, repo, issue_number: prNumber, name: "agent:review" }); } catch {}
 
   console.log(`Review posted: ${event}`);

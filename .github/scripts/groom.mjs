@@ -16,7 +16,7 @@
  * pseudocode, acceptance criteria, and risks.
  */
 
-import { getOctokit, getRepo, buildSystemContext, CONSTANTS } from "./context.mjs";
+import { getOctokit, getRepo, buildSystemContext, CONSTANTS, redactSensitive } from "./context.mjs";
 import { fast, deep } from "./claude.mjs";
 
 const octokit = getOctokit();
@@ -179,7 +179,8 @@ ${outcome.risks.map(r => `- ⚠️ ${r}`).join("\n")}
 *Reviewed by simple-agent (${response.model}). Context: AGENTS.md, README.md, file tree, ${Object.keys(fileContents).length} source files, ${humanComments.length} human comments, ${feedbackComments.length} past feedback items.*
 *Apply \`agent:developer\` to implement, or discuss in comments.*`;
 
-  await octokit.issues.createComment({ owner, repo, issue_number: issueNumber, body: comment });
+  // Defense in depth: scrub any operational PII before posting publicly (#99).
+  await octokit.issues.createComment({ owner, repo, issue_number: issueNumber, body: redactSensitive(comment) });
   console.log("Posted outcome comment");
 
   // 7b. Validate Reporter-Wallet attribution (#49)

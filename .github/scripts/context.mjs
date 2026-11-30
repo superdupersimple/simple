@@ -278,6 +278,26 @@ Before suggesting any outcome, apply this checklist:
 `;
 
 /**
+ * Redact operational PII/secrets that must NEVER appear in public output
+ * (the groom/fix/review agents post comments, PR bodies, and reviews publicly).
+ *
+ * Applied both to the context the model reads (so it can't leak what it never
+ * sees) and to the generated output before posting (defense in depth).
+ *
+ * Scrubs: the Cloudflare account email + account ID, and any email address.
+ * Wallet addresses are intentionally NOT redacted — they are public on-chain
+ * identifiers and are legitimately referenced in issues.
+ */
+export function redactSensitive(text) {
+  if (!text) return text;
+  return String(text)
+    // Cloudflare account ID (32 hex chars, no 0x prefix)
+    .replace(/\b90767927c36d981d6a41d3e17140dd55\b/gi, "[redacted-account-id]")
+    // Any email address (e.g. the Cloudflare account owner email)
+    .replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, "[redacted-email]");
+}
+
+/**
  * Load context files from the repo.
  * Returns a string with the file contents, truncated to fit in context.
  */
@@ -288,7 +308,8 @@ export async function loadContext(octokit, owner, repo) {
     try {
       const { data } = await octokit.repos.getContent({ owner, repo, path });
       if (data.content) {
-        contents[path] = Buffer.from(data.content, "base64").toString().slice(0, 6000);
+        // Redact operational PII before it ever reaches the model (#99).
+        contents[path] = redactSensitive(Buffer.from(data.content, "base64").toString().slice(0, 6000));
       }
     } catch {
       // File not found — skip
