@@ -7,6 +7,14 @@
  * WITHOUT exiting; the default (exit:true) must still finalize via succeed().
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
+import { friendlyFundReason } from "./onboard.js";
+
+/** Replace the global fetch with one that returns `body` as a JSON response. */
+function mockFund(body: Record<string, unknown>, status = 200) {
+  globalThis.fetch = vi.fn(() =>
+    Promise.resolve(new Response(JSON.stringify(body), { status })),
+  ) as unknown as typeof fetch;
+}
 
 const FAKE_CREDS = {
   eoa: "0x1111111111111111111111111111111111111111",
@@ -80,5 +88,62 @@ describe("onboard sub-step mode (#84)", () => {
     await expect(onboard(["--json"], { exit: false })).resolves.toBeUndefined();
     expect(succeed).not.toHaveBeenCalled();
     expect(logSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe("onboard funding verdict (#104)", () => {
+  it("ok:true with a funded amount → records funded, prints the amount", async () => {
+    mockFund({ ok: true, funded: "$0.01" });
+    await onboard(["--json"]);
+    const [, data] = succeed.mock.calls[0] as [boolean, Record<string, unknown>];
+    expect(data).toMatchObject({ funded: "$0.01" });
+    expect(data.fundError).toBeUndefined();
+  });
+
+  it("ok:true but NO funded field → never claims funded, surfaces the reason", async () => {
+    // Registration succeeded but no drip landed. Must NOT say "funded".
+    mockFund({ ok: true, reason: "rate_limited" });
+    await onboard(["--json"]);
+    const [, data] = succeed.mock.calls[0] as [boolean, Record<string, unknown>];
+    expect(data.funded).toBeUndefined();
+    expect(data.fundError).toBe("rate_limited");
+  });
+
+  it("ok:false reason=rate_limited → wallet created, NOT funded, friendly message", async () => {
+    mockFund({ ok: false, reason: "rate_limited" }, 429);
+    await onboard([]); // human output
+    const [, data] = succeed.mock.calls[0] as [boolean, Record<string, unknown>];
+    expect(data.funded).toBeUndefined();
+    expect(data.fundError).toBe("rate_limited");
+    const out = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(out).toMatch(/NOT funded/i);
+    expect(out).toMatch(/faucet limit reached/i);
+    expect(out).not.toMatch(/✅ Registered and funded/);
+  });
+
+  it("ok:false reason=depleted → surfaces the depleted reason", async () => {
+    mockFund({ ok: false, reason: "depleted" }, 503);
+    await onboard([]);
+    const out = logSpy.mock.calls.map((c) => String(c[0])).join("\n");
+    expect(out).toMatch(/faucet pool is empty/i);
+  });
+
+  it("already_funded → informational, no fundError", async () => {
+    mockFund({ ok: false, reason: "already_funded" }, 409);
+    await onboard(["--json"]);
+    const [, data] = succeed.mock.calls[0] as [boolean, Record<string, unknown>];
+    expect(data.funded).toBe("already_funded");
+    expect(data.fundError).toBeUndefined();
+  });
+});
+
+describe("friendlyFundReason (#104)", () => {
+  it("maps known reason codes to human text", () => {
+    expect(friendlyFundReason("rate_limited")).toMatch(/faucet limit reached/i);
+    expect(friendlyFundReason("daily_limit_reached")).toMatch(/daily limit/i);
+    expect(friendlyFundReason("depleted")).toMatch(/empty/i);
+  });
+  it("passes through unknown reasons unchanged", () => {
+    expect(friendlyFundReason("some_new_code")).toBe("some_new_code");
   });
 });

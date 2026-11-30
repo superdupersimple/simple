@@ -9,6 +9,22 @@ import { generateWallet, LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
 import { resolveStore, saveCredentials, walletExists, isFileOnly, storageMode } from "../store.js";
 import { succeed } from "../output.js";
 
+/** Map a lighthouse funding `reason` code to a human-readable explanation. (#104) */
+export function friendlyFundReason(reason: string): string {
+  switch (reason) {
+    case "rate_limited":
+      return "faucet limit reached — try again later or use a claim code";
+    case "daily_limit_reached":
+      return "faucet daily limit reached — try again tomorrow";
+    case "depleted":
+      return "faucet pool is empty — try again later";
+    case "already_funded":
+      return "this address was already funded";
+    default:
+      return reason;
+  }
+}
+
 /**
  * @param opts.exit  When false, onboard runs as a sub-step: it never calls
  *   process.exit and, in --json mode, emits no stdout (so a caller like
@@ -92,19 +108,23 @@ export async function onboard(args: string[], opts: { exit?: boolean } = {}): Pr
     });
     const body = (await res.json()) as { ok: boolean; funded?: string; reason?: string };
 
-    if (body.ok) {
+    if (body.ok && body.funded) {
+      // Registration AND funding both succeeded.
       funded = body.funded;
-      if (!json) {
-        // body.funded is already a formatted dollar string like "$0.50"
-        const amt = body.funded ?? "";
-        console.log(`✅ Registered and funded${amt ? ` (${amt})` : ""}`);
-      }
+      // body.funded is already a formatted dollar string like "$0.50"
+      if (!json) console.log(`✅ Registered and funded (${body.funded})`);
+    } else if (body.ok && !body.funded) {
+      // Registration succeeded but no drip landed — never claim "funded".
+      // Surface the real reason so the agent doesn't assume a non-zero balance. (#104)
+      fundError = body.reason ?? "not funded";
+      if (!json) console.log(`⚠️  Wallet created but NOT funded — ${friendlyFundReason(fundError)}`);
     } else if (body.reason === "already_funded") {
       funded = "already_funded";
       if (!json) console.log("ℹ️  Already funded");
     } else {
+      // Funding failed (rate_limited, depleted, etc.). Wallet still created.
       fundError = body.reason ?? "funding failed";
-      if (!json) console.log(`⚠️  ${fundError}`);
+      if (!json) console.log(`⚠️  Wallet created but NOT funded — ${friendlyFundReason(fundError)}`);
     }
   } catch (e) {
     fundError = (e as Error).message?.slice(0, 60);
