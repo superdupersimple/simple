@@ -17,6 +17,19 @@ import type { Hex } from "viem";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
+/**
+ * Decide whether a thrown send error means the UserOp was already *submitted*
+ * on-chain. If so, the caller MUST NOT fall back to the lighthouse path — a
+ * second send can drain the balance (#105). `sendSbc` throws
+ * `send_reverted: UserOp 0x…` when a submitted op reverts; that carries the
+ * userOpHash, so we can both suppress the unsafe retry and report the real op.
+ */
+export function classifySendError(message: string): { submitted: boolean; userOpHash?: Hex } {
+  const m = /send_reverted:\s*UserOp\s+(0x[0-9a-fA-F]+)/.exec(message ?? "");
+  if (m) return { submitted: true, userOpHash: m[1] as Hex };
+  return { submitted: false };
+}
+
 // Addresses that must NEVER receive funds — sends here are permanently lost (#44)
 const DENYLIST: Record<string, string> = {
   [ZERO_ADDRESS.toLowerCase()]: "zero address — funds permanently lost",
@@ -140,7 +153,11 @@ async function sendDirect(
       pending: result.pending,
     };
   } catch (e) {
-    return { ok: false, submitted: false, error: (e as Error).message };
+    const message = (e as Error).message ?? "send failed";
+    // If the op was already submitted (e.g. it reverted on-chain), do NOT let
+    // the caller retry via lighthouse — that can double-send and drain the SA. (#105)
+    const { submitted, userOpHash } = classifySendError(message);
+    return { ok: false, submitted, userOpHash, error: message };
   }
 }
 

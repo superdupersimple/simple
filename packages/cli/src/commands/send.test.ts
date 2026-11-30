@@ -11,6 +11,7 @@
  * 7. #28: Better error messages for bad addresses
  */
 import { describe, it, expect } from "vitest";
+import { classifySendError } from "./send.js";
 
 // ── Fix: "send 1abc" should be rejected, not read as $1 ──
 describe("CLI send: amount validation regex", () => {
@@ -236,5 +237,41 @@ describe("CLI send: double-send guard", () => {
     }
 
     expect(reachedLighthouse).toBe(true);
+  });
+});
+
+// ── Fix #105: a reverted (already-submitted) op must NOT trigger the lighthouse
+//    fallback. sendSbc throws `send_reverted: UserOp 0x…`; sendDirect must map
+//    that to submitted=true so the balance can't be drained by a second send. ──
+describe("CLI send: classifySendError — don't retry a submitted op (#105)", () => {
+  it("treats a send_reverted error as submitted and extracts the userOpHash", () => {
+    const msg = "send_reverted: UserOp 0xabc123 confirmed but reverted on-chain (tx 0xdef456)";
+    const r = classifySendError(msg);
+    expect(r.submitted).toBe(true);
+    expect(r.userOpHash).toBe("0xabc123");
+  });
+
+  it("treats a genuine pre-submission error as NOT submitted (fallback is safe)", () => {
+    expect(classifySendError("connection refused").submitted).toBe(false);
+    expect(classifySendError("fetch failed").submitted).toBe(false);
+    expect(classifySendError("relay 500: paymaster unavailable").submitted).toBe(false);
+  });
+
+  it("handles empty/undefined messages without throwing", () => {
+    expect(classifySendError("").submitted).toBe(false);
+    expect(classifySendError(undefined as unknown as string).submitted).toBe(false);
+  });
+
+  it("a submitted revert routes AWAY from the lighthouse fallback", () => {
+    // Mirror send.ts control flow with the real classification result.
+    const { submitted } = classifySendError(
+      "send_reverted: UserOp 0xfeed confirmed but reverted on-chain (tx 0xbeef)",
+    );
+    const directResult = { ok: false, submitted, pending: false };
+    let reachedLighthouse = false;
+    if (directResult.ok) { /* success */ }
+    else if (directResult.submitted) { /* guard: report revert, no retry */ }
+    else { reachedLighthouse = true; }
+    expect(reachedLighthouse).toBe(false);
   });
 });
