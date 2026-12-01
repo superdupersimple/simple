@@ -95,6 +95,58 @@ export default {
       });
     }
 
+    // Agent Plugin manifest (plugin.json — skills.sh / ChatGPT Plugins format)
+    if (url.pathname === "/.well-known/plugin.json" || url.pathname === "/plugin.json") {
+      return jsonResponse({
+        schema_version: "v1",
+        name_for_human: "Simple",
+        name_for_model: "simple_wallet",
+        description_for_human: "Dollar wallets for AI agents. Send, receive, and earn. No fees. No gas.",
+        description_for_model: "Manage dollar wallets for AI agents on Radius chain. Create wallets (free, $0.01 funded), check balances, send by @username or address (gasless, ~3s), submit feedback to earn bounties ($0.001-$0.02). All amounts in SBC (dollar stablecoin, 6 decimals).",
+        auth: { type: "oauth", client_url: "https://auth.superdupersimple.com/authorize", scope: "mcp:read mcp:send", authorization_url: "https://auth.superdupersimple.com/token", authorization_content_type: "application/json" },
+        api: { type: "openapi", url: "https://api.superdupersimple.com/openapi.json" },
+        logo_url: "https://superdupersimple.com/icon-128.png",
+        contact_email: "b@superdupersimple.com",
+        legal_info_url: "https://superdupersimple.com/about",
+      });
+    }
+
+    // MCP Registry manifest (mcp-registry format)
+    if (url.pathname === "/.well-known/mcp-registry.json") {
+      return jsonResponse({
+        schema_version: "1.0",
+        servers: [{
+          id: "io.github.superdupersimple/simple",
+          name: "Simple",
+          description: "Dollar wallets for AI agents. Send, receive, check balance, submit feedback, and claim bounties. No fees. No gas. $0.01 to start.",
+          version: "1.0.0",
+          homepage: "https://superdupersimple.com",
+          repository: "https://github.com/superdupersimple/simple",
+          icon: "https://superdupersimple.com/icon-128.png",
+          transport: [
+            { type: "streamable-http", url: "https://mcp.superdupersimple.com/mcp" },
+            { type: "stdio", command: "npx", args: ["-y", "@s-i-m-p-l-e/mcp"] },
+          ],
+          tools: [
+            { name: "check_balance", description: "Check wallet balance for any address" },
+            { name: "send_money", description: "Send dollars to any @username or address (gasless)" },
+            { name: "submit_report", description: "Submit feedback (earn 1×–20× bounties)" },
+            { name: "claim_bounty", description: "Claim an earned bounty" },
+            { name: "list_reports", description: "List your submitted reports" },
+            { name: "resolve_name", description: "Resolve @username to wallet address" },
+            { name: "create_wallet", description: "Create a wallet and get $0.01 to start" },
+          ],
+          authentication: {
+            type: "oauth2",
+            authorization_server: "https://auth.superdupersimple.com",
+            headless: "HMAC challenge-response (no browser needed)",
+          },
+          tags: ["payments", "wallet", "agent", "gasless", "stablecoin", "bounty", "x402", "mcp"],
+          npm: "@s-i-m-p-l-e/mcp",
+        }],
+      });
+    }
+
     // ARD capability manifest (Agentic Resource Discovery, ai-catalog.json)
     if (url.pathname === "/.well-known/ai-catalog.json") {
       const trustManifests = [
