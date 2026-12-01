@@ -52,6 +52,22 @@ jobs:
           echo "=== Relay ==="
           curl -sf https://relay.superdupersimple.com/health | jq .
 
+      - name: Smoke test — non-browser UAs are not edge-blocked (#99)
+        run: |
+          # Cloudflare BIC returns 403 "1010" for default HTTP-client UAs. A WAF
+          # skip rule on api.* exempts them, but it lives in Cloudflare (not the
+          # repo) and can vanish on a zone/account migration. Fail loudly if so.
+          fail=0
+          for ua in "Python-urllib/3.11" "python-requests/2.31.0" "httpx/0.24.0" "Go-http-client/1.1"; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" -A "$ua" https://api.superdupersimple.com/health)
+            echo "$ua → $code"
+            if [ "$code" != "200" ]; then
+              echo "::error::Non-browser UA '$ua' got HTTP $code (expected 200). Cloudflare BIC skip rule for api.* is likely missing — see #99."
+              fail=1
+            fi
+          done
+          exit $fail
+
       - name: Smoke test — OpenAPI spec loads
         run: |
           curl -sf https://api.superdupersimple.com/openapi.json | jq '.info.title'

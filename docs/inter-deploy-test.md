@@ -52,9 +52,19 @@ curl -sf https://api.superdupersimple.com/openapi.json | jq '.info'
 
 # Skill page
 curl -sf https://api.superdupersimple.com/skill | head -3
+
+# Non-browser user agents must NOT be blocked at the edge (#99).
+# Cloudflare Browser Integrity Check returns 403 "1010" for default UAs like
+# Python-urllib/requests/httpx. A WAF skip rule on api.* exempts them — but that
+# rule lives in Cloudflare, not the repo, so it can silently vanish on a
+# zone/account migration. These must all return HTTP 200 + JSON:
+for ua in "Python-urllib/3.11" "python-requests/2.31.0" "httpx/0.24.0" "Go-http-client/1.1"; do
+  code=$(curl -s -o /dev/null -w "%{http_code}" -A "$ua" https://api.superdupersimple.com/health)
+  echo "  $ua → $code"; [ "$code" = "200" ] || echo "  ❌ BLOCKED — re-add the WAF skip rule (see #99)"
+done
 ```
 
-**Expected:** All return JSON with `ok: true` or valid content. No 5xx errors.
+**Expected:** All return JSON with `ok: true` or valid content. No 5xx errors. Every non-browser UA above returns `200` (not `403` — a `403` means the Cloudflare BIC skip rule for `api.*` is missing; see #99).
 
 ---
 
@@ -167,6 +177,7 @@ npx tsx packages/cli/src/cli.ts send $W3 0.03 --store /tmp/simple-agent-1 --json
 After deploying, also verify these new features are live:
 
 - [ ] `GET /health` returns `pool`, `dripsRemaining`, `dailyUsage` fields (#15)
+- [ ] `GET /health` returns `200` under non-browser UAs (`Python-urllib`, `requests`, `httpx`, `Go-http-client`) — not `403` (#99)
 - [ ] `GET /resolve/bpmilne` on directory works (#24)
 - [ ] `GET /` on MCP returns JSON health (#13)
 - [ ] `/report` entries persist (no TTL) — check `/reports/mine/<eoa>` (#8)
