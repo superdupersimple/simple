@@ -1905,7 +1905,7 @@ app.post("/send/prepare", async (c) => {
       typeof value === "bigint" ? `0xn${value.toString(16)}` : value
     );
     const isSelf = senderEoa.toLowerCase() === recipientAddress.toLowerCase() || senderEoa.toLowerCase() === body.to.toLowerCase();
-    const sessionEnvelope = JSON.stringify({ userOp: serialized, amount: rawAmount.toString(), agentEoa: senderEoa.toLowerCase(), selfTransfer: isSelf });
+    const sessionEnvelope = JSON.stringify({ userOp: serialized, amount: rawAmount.toString(), agentEoa: senderEoa.toLowerCase(), to: recipientAddress.toLowerCase(), selfTransfer: isSelf });
     await c.env.FUNDED.put(`send-session:${sessionId}`, sessionEnvelope, { expirationTtl: 120 });
 
     // Serialize UserOp for the response (BigInt → hex string)
@@ -2224,6 +2224,7 @@ app.post("/send/execute", async (c) => {
     let userOpJson: string;
     let sessionAmount: string | undefined;
     let sessionAgent: string | undefined;
+    let sessionTo: string | undefined;
     let grantAlreadyDebited = false;
     let sessionGrantKvKey: string | undefined;
     let isSelfTransfer = false;
@@ -2233,6 +2234,7 @@ app.post("/send/execute", async (c) => {
         userOpJson = envelope.userOp;
         sessionAmount = envelope.amount;
         sessionAgent = envelope.agentEoa;
+        sessionTo = envelope.to;
         grantAlreadyDebited = !!envelope.grantDebited;
         sessionGrantKvKey = envelope.grantKvKey;
         isSelfTransfer = !!envelope.selfTransfer;
@@ -2402,6 +2404,17 @@ app.post("/send/execute", async (c) => {
         const txKey = `tx:${sessionAgent}:${Date.now()}`;
         await c.env.FUNDED.put(txKey, txRecord, { expirationTtl: 86400 * 30 }); // 30 day retention
       } catch { /* history logging is best-effort */ }
+    }
+
+    // Fire payment.received webhook for the recipient (#120)
+    if (sessionTo && sessionAmount && !isSelfTransfer) {
+      await deliverWebhooks(c.env, "payment.received", {
+        to: sessionTo,
+        from: sessionAgent ?? "unknown",
+        amount: sessionAmount,
+        txHash: receipt.receipt.transactionHash,
+        ts: new Date().toISOString(),
+      }, ectx(c));
     }
 
     return c.json({
@@ -3962,7 +3975,7 @@ interface WebhookSub {
   active: boolean;
 }
 
-const WEBHOOK_EVENTS = ["report.created", "report.status_changed", "report.bounty_paid"] as const;
+const WEBHOOK_EVENTS = ["report.created", "report.status_changed", "report.bounty_paid", "payment.received"] as const;
 
 /** HMAC-SHA256(secret, body) as lowercase hex — receivers verify X-Simple-Signature. */
 async function hmacHex(secret: string, body: string): Promise<string> {
