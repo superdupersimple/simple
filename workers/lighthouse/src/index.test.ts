@@ -91,7 +91,9 @@ vi.mock("viem/account-abstraction", () => ({
 // treat the header value as the paying wallet and set the receipt the handler reads.
 vi.mock("radius-sdk/hono", () => ({
   radiusPayments: () => async (c: any, next: any) => {
-    const payer = c.req.header("x-payment");
+    // Mirror the real radius-sdk adapter: PAYMENT-SIGNATURE is canonical,
+    // X-PAYMENT is accepted as an alias (#115).
+    const payer = c.req.header("payment-signature") ?? c.req.header("x-payment");
     if (!payer) {
       return c.json({ x402Version: 2, accepts: [{ scheme: "exact", network: "radius", maxAmountRequired: "1000" }] }, 402);
     }
@@ -914,6 +916,29 @@ describe("Lighthouse /report", () => {
     });
     const res = await app.fetch(req, env as never);
     expect(res.status).toBe(402);
+    // (#115) the 402 must tell integrators which header to use
+    const body = (await res.json()) as {
+      requiredHeader?: string;
+      acceptedHeaders?: string[];
+      hint?: string;
+    };
+    expect(body.requiredHeader).toBe("PAYMENT-SIGNATURE");
+    expect(body.acceptedHeaders).toEqual(["PAYMENT-SIGNATURE", "X-PAYMENT"]);
+    expect(body.hint).toMatch(/PAYMENT-SIGNATURE/);
+  });
+
+  it("x402 ON — accepts the canonical PAYMENT-SIGNATURE header (#115)", async () => {
+    const env = { ...makeEnv(), X402_ENABLED: "true" };
+    const payer = "0x2222222222222222222222222222222222222222";
+    const req = new Request("http://localhost/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "payment-signature": payer },
+      body: JSON.stringify({ agent: payer, type: "suggestion", message: "paid via PAYMENT-SIGNATURE" }),
+    });
+    const res = await app.fetch(req, env as never);
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean };
+    expect(body.ok).toBe(true);
   });
 
   it("x402 ON — the paying wallet becomes the authoritative reporter + payment_tx is recorded", async () => {
@@ -2191,6 +2216,8 @@ describe("Lighthouse /report", () => {
     expect(text).toContain("budget/request");
     expect(text).toContain("api/pay");
     expect(text).toContain("Error responses");
+    // (#115) x402 payment header is documented unambiguously
+    expect(text).toContain("PAYMENT-SIGNATURE");
   });
 
   it("GET /openapi.json includes error component schema", async () => {
