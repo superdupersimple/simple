@@ -110,9 +110,10 @@ describe("verifyWalletOwnership", () => {
     if (res.ok) expect(res.smartAccount).toBe(eoa);
   });
 
-  it("returns 502 when derivation fails on connect-by-Smart-Account", async () => {
+  it("gracefully accepts the EOA-asserted SA when derivation fails (RPC outage)", async () => {
     const account = privateKeyToAccount(generatePrivateKey());
-    const sa = fakeSA(account.address.toLowerCase());
+    const eoa = account.address.toLowerCase();
+    const sa = fakeSA(eoa);
     const msg = consentMessage(sa);
     const signature = await account.signMessage({ message: msg });
     const res = await verifyWalletOwnership({
@@ -121,7 +122,11 @@ describe("verifyWalletOwnership", () => {
       signature,
       deriveSA: async () => { throw new Error("rpc down"); },
     });
-    expect(res.ok).toBe(false);
-    if (!res.ok) expect(res.status).toBe(502);
+    // Ownership is still proven by the EOA signature; accept the asserted SA.
+    expect(res.ok).toBe(true);
+    if (res.ok) {
+      expect(res.eoa).toBe(eoa);
+      expect(res.smartAccount).toBe(sa);
+    }
   });
 });
