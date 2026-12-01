@@ -326,6 +326,48 @@ function validateRecipient(raw: string): { ok: true; address: string } | { ok: f
   return { ok: true, address: lower };
 }
 
+/**
+ * Resolve a 'to' field that may be an @username, bare username, or 0x address.
+ * Returns the resolved 0x address or an error. (#126)
+ */
+async function resolveToAddress(
+  raw: string,
+  directoryUrl: string,
+): Promise<{ ok: true; address: string; resolvedFrom?: string } | { ok: false; reason: string; hint: string }> {
+  // Already a 0x address — skip directory lookup
+  if (/^0x[0-9a-fA-F]{40}$/.test(raw)) {
+    return { ok: true, address: raw.toLowerCase() };
+  }
+
+  // Strip leading @ and trailing whitespace; treat as a directory username
+  const name = raw.replace(/^@/, "").trim().toLowerCase();
+  if (!name || name.length > 40 || !/^[a-z0-9._-]+$/.test(name)) {
+    return { ok: false, reason: "invalid_to", hint: `"${raw}" is not a valid 0x address or @username.` };
+  }
+
+  try {
+    const res = await fetch(`${directoryUrl}/resolve`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    });
+    if (!res.ok) {
+      return { ok: false, reason: "username_not_found", hint: `@${name} not found in directory. Use a 0x address or registered @username.` };
+    }
+    const data = (await res.json()) as { routes?: { destination: string }[] };
+    if (!data.routes?.length) {
+      return { ok: false, reason: "username_no_route", hint: `@${name} is registered but has no route. Use a 0x address.` };
+    }
+    const destination = data.routes[0].destination.toLowerCase();
+    if (!/^0x[0-9a-f]{40}$/.test(destination)) {
+      return { ok: false, reason: "username_bad_route", hint: `@${name} resolved to an invalid address.` };
+    }
+    return { ok: true, address: destination, resolvedFrom: `@${name}` };
+  } catch {
+    return { ok: false, reason: "directory_unavailable", hint: "Directory service is down. Use a 0x address." };
+  }
+}
+
 const factoryAbi = parseAbi([
   "function getAddress(address owner, uint256 salt) view returns (address)",
 ]);
@@ -1694,13 +1736,21 @@ app.post("/send/prepare", async (c) => {
   if (!/^0x[0-9a-fA-F]{40}$/.test(body.from)) {
     return c.json({ ok: false, reason: "invalid_from" }, 400);
   }
-  const toCheck = validateRecipient(body.to);
+
+  // Resolve @username → 0x address via directory (#126)
+  const directoryUrl = c.env.DIRECTORY_URL ?? "https://directory.superdupersimple.com";
+  const resolved = await resolveToAddress(body.to, directoryUrl);
+  if (!resolved.ok) {
+    return c.json({ ok: false, reason: resolved.reason, hint: resolved.hint }, 400);
+  }
+  const toCheck = validateRecipient(resolved.address);
   if (!toCheck.ok) {
     return c.json({ ok: false, reason: toCheck.reason, hint: toCheck.hint }, 400);
   }
   // Use normalized addresses from here
   body.from = body.from.toLowerCase();
   body.to = toCheck.address;
+  const resolvedFrom = resolved.resolvedFrom; // "@username" if resolved, undefined if 0x
 
   const dollars = parseFloat(body.amount);
   if (isNaN(dollars) || dollars <= 0 || dollars > 100) {
@@ -1923,6 +1973,7 @@ app.post("/send/prepare", async (c) => {
         fromEoa: senderEoa,
         to: recipientAddress,
         toEoa: body.to,
+        ...(resolvedFrom ? { resolvedFrom } : {}),
         recipientIsContract: recipientHasCode,
         amount: `$${dollars.toFixed(6)}`,
         rawAmount: rawAmount.toString(),
@@ -1968,12 +2019,17 @@ app.post("/send/batch/prepare", async (c) => {
 
   body.from = body.from.toLowerCase();
 
-  // Validate all recipients
+  // Validate all recipients — resolve @usernames via directory (#126)
+  const batchDirectoryUrl = c.env.DIRECTORY_URL ?? "https://directory.superdupersimple.com";
   const resolvedRecipients: { to: Hex; rawAmount: bigint; dollars: number }[] = [];
   let totalNeeded = 0n;
 
   for (const r of body.recipients) {
-    const toCheck = validateRecipient(r.to);
+    const resolved = await resolveToAddress(r.to, batchDirectoryUrl);
+    if (!resolved.ok) {
+      return c.json({ ok: false, reason: resolved.reason, address: r.to, hint: resolved.hint }, 400);
+    }
+    const toCheck = validateRecipient(resolved.address);
     if (!toCheck.ok) {
       return c.json({ ok: false, reason: toCheck.reason, address: r.to, hint: toCheck.hint }, 400);
     }
@@ -2897,6 +2953,11 @@ app.post("/send/propose", async (c) => {
 
   // Normalize addresses — accept any casing (#45), reject denylist (#44)
   if (!/^0x[0-9a-fA-F]{40}$/.test(body.from)) return c.json({ ok: false, reason: "invalid_from" }, 400);
+  // Resolve @username → 0x address via directory (#126)
+  const proposeDirectoryUrl = c.env.DIRECTORY_URL ?? "https://directory.superdupersimple.com";
+  const proposeResolved = await resolveToAddress(body.to, proposeDirectoryUrl);
+  if (!proposeResolved.ok) return c.json({ ok: false, reason: proposeResolved.reason, hint: proposeResolved.hint }, 400);
+  body.to = proposeResolved.address;
   const proposeToCheck = validateRecipient(body.to);
   if (!proposeToCheck.ok) {
     return c.json({ ok: false, reason: proposeToCheck.reason, hint: proposeToCheck.hint }, 400);
