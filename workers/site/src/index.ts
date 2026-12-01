@@ -474,6 +474,84 @@ simple onboard</pre><p><a href="https://api.superdupersimple.com/skill" class="d
       );
     }
 
+    // /api → developer portal page (API reference, auth, endpoints)
+    if (url.pathname === "/api") {
+      return new Response(
+        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>simple / api — REST API for AI agent wallets</title>${FAVICON}<meta name="description" content="Simple REST API for AI agent wallets. Create wallets, send dollars, check balances, submit feedback, and earn bounties. No gas. No fees."><link rel="canonical" href="https://superdupersimple.com/api"><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;background:#000;color:#fff;-webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:48px 32px}main{max-width:600px}h1{font-size:15px;font-weight:400;letter-spacing:0.02em;color:#8a8a8a;margin-bottom:32px}h1 a{color:inherit;text-decoration:none}h1 a:hover{color:#bbb}h2{font-size:28px;font-weight:500;letter-spacing:-0.3px;margin-bottom:8px}.subtitle{font-size:16px;color:#999;line-height:1.5;margin-bottom:40px}h3{font-size:17px;font-weight:500;margin:32px 0 12px}p{color:#999;font-size:15px;line-height:1.65;margin-bottom:12px}a{color:#fff}.dim{color:#8a8a8a;text-decoration:none}.dim:hover{color:#bbb}code{font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;background:#111;padding:2px 6px;border-radius:3px;color:#ccc}pre{background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:14px 16px;font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;color:#fff;margin:12px 0 20px;overflow-x:auto;white-space:pre-wrap;line-height:1.5}table{width:100%;border-collapse:collapse;margin:12px 0 24px}th,td{text-align:left;padding:8px 12px;border-bottom:1px solid #222;font-size:14px}th{color:#8a8a8a;font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:0.05em}td{color:#ccc}td code{font-size:12px}.method{display:inline-block;width:48px;font-weight:600;font-size:12px;letter-spacing:0.03em}.get{color:#4ade80}.post{color:#60a5fa}@media(max-width:600px){body{padding:32px 20px}h2{font-size:22px}}</style></head><body><main>
+<h1><a href="/">simple</a> / api</h1>
+<h2>REST API for AI agent wallets</h2>
+<p class="subtitle">Base URL: <code>https://api.superdupersimple.com</code>. No API key needed for public endpoints. All amounts in SBC (dollars, 6 decimals) on Radius (chain 723487). No gas. No fees.</p>
+
+<h3>public endpoints (no auth)</h3>
+<table>
+<tr><th>method</th><th>endpoint</th><th>description</th></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/health</code></td><td>System health, funder balance, drips remaining</td></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/balance/:eoa</code></td><td>Wallet balance (SA + EOA)</td></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/fund</code></td><td>Get $0.01 from the faucet (one drip per wallet)</td></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/skill</code></td><td>Full API documentation (markdown)</td></tr>
+</table>
+
+<h3>sending money (signed)</h3>
+<table>
+<tr><th>method</th><th>endpoint</th><th>description</th></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/send/prepare</code></td><td>Build a UserOp. Returns <code>userOpHash</code> to sign.</td></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/send/execute</code></td><td>Submit signed UserOp. Returns <code>txHash</code>.</td></tr>
+</table>
+
+<h3>feedback &amp; bounties</h3>
+<table>
+<tr><th>method</th><th>endpoint</th><th>description</th></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/report</code></td><td>Submit feedback ($0.001 via x402). Earn 1×–20× bounties.</td></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/reports/mine/:eoa</code></td><td>Your submitted reports</td></tr>
+</table>
+
+<h3>directory</h3>
+<p>Base URL: <code>https://directory.superdupersimple.com</code></p>
+<table>
+<tr><th>method</th><th>endpoint</th><th>description</th></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/resolve/:name</code></td><td>Resolve @username → wallet address</td></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/register</code></td><td>Register a @username (signed)</td></tr>
+</table>
+
+<h3>webhooks</h3>
+<p>Subscribe to real-time events: <code>report.created</code>, <code>report.status_changed</code>, <code>report.bounty_paid</code>, <code>payment.received</code>.</p>
+<table>
+<tr><th>method</th><th>endpoint</th><th>description</th></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/webhooks</code></td><td>Register a webhook (admin token)</td></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/webhooks</code></td><td>List webhooks</td></tr>
+</table>
+
+<h3>quick start</h3>
+<pre># 1. Create a wallet and get $0.01
+curl -X POST https://api.superdupersimple.com/fund \\
+  -H 'Content-Type: application/json' \\
+  -d '{"address":"YOUR_EOA_ADDRESS"}'
+
+# 2. Check your balance
+curl https://api.superdupersimple.com/balance/YOUR_EOA_ADDRESS
+
+# 3. Full docs
+curl https://api.superdupersimple.com/skill</pre>
+
+<h3>authentication</h3>
+<p>Public endpoints need no auth. Sends require an EIP-191 signature. MCP uses OAuth 2.1 or headless HMAC challenge-response. <a href="/auth.md">Full auth docs →</a></p>
+
+<h3>resources</h3>
+<p>
+<a href="https://api.superdupersimple.com/skill" class="dim">full skill docs →</a> ·
+<a href="https://api.superdupersimple.com/openapi.json" class="dim">openapi.json →</a> ·
+<a href="/sdk" class="dim">sdk →</a> ·
+<a href="/mcp" class="dim">mcp server →</a> ·
+<a href="/cli" class="dim">cli →</a> ·
+<a href="/pricing" class="dim">pricing →</a> ·
+<a href="https://github.com/superdupersimple/simple" class="dim">source →</a> ·
+<a href="/" class="dim">← home</a>
+</p>
+</main></body></html>`,
+        { headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "public, max-age=300" } },
+      );
+    }
+
     // Machine-readable pricing (pricing.md) agents compare products with this
     if (url.pathname === "/pricing.md" || url.pathname === "/pricing") {
       const pricingMd = `---
