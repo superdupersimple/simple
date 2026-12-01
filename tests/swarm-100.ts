@@ -680,7 +680,8 @@ async function reportFindings() {
         ? `[${agent.job?.name}] Found ${bugs.length} issue(s): ${bugs.map(b => `${b.endpoint} → ${b.detail}`).join("; ")}`
         : `[${agent.job?.name}] All ${agent.findings.length} checks passed. Avg latency: ${avgMs}ms. Endpoints tested: ${agent.findings.map(f => f.endpoint).join(", ")}`;
 
-      const type = bugs.length > 0 ? "bug" : "suggestion";
+      // #86: use "metric" for passing checks, "error" for bugs — never "suggestion"
+      const type = bugs.length > 0 ? "error" : "metric";
 
       try {
         const res = await fetch(`${LIGHTHOUSE}/report`, {
@@ -690,6 +691,7 @@ async function reportFindings() {
             agent: agent.eoa,
             type,
             message: `[swarm-${agent.index}] ${summary}`.slice(0, 2000),
+            source: "harness",
           }),
         });
         const data = await res.json() as { ok: boolean; id?: string };

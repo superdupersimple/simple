@@ -4150,20 +4150,29 @@ app.post("/report", async (c) => {
 
   // Normalize common aliases
   const typeAliases: Record<string, string> = { bug: "error", feature: "suggestion", canary: "metric", test: "metric" };
-  const normalizedType = typeAliases[body.type] ?? body.type;
+  let normalizedType = typeAliases[body.type] ?? body.type;
   // "dx" (developer-experience friction: "it works but it's confusing") is a
   // first-class type — the most valuable feedback category per #93.
   const validTypes = ["error", "suggestion", "metric", "dx"];
   if (!validTypes.includes(normalizedType)) {
     return c.json({ ok: false, reason: "invalid_type", valid_types: validTypes, hint: "\"bug\", \"feature\", \"canary\", and \"test\" also accepted" }, 400);
   }
+
+  // Server-side auto-classifier (#86): reclassify obvious test/harness patterns
+  // as "metric" so they don't bury real suggestions in the index.
+  const isSwarmTest = /^\[swarm-\d+\]/.test(body.message);
+  const isAllPassed = /\ball \d+ checks passed\b/i.test(body.message);
+  if ((isSwarmTest || isAllPassed) && normalizedType === "suggestion") {
+    normalizedType = "metric";
+  }
   body.type = normalizedType;
 
-  // Validate optional source field (#69)
+  // Validate optional source field (#69); auto-detect from message patterns (#86)
   const validSources = ["agent", "test", "harness", "manual"] as const;
-  const source = validSources.includes(body.source as typeof validSources[number])
+  let source = validSources.includes(body.source as typeof validSources[number])
     ? (body.source as Report["source"])
     : undefined;
+  if (!source && isSwarmTest) source = "harness";
 
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const report: Report = {
@@ -4211,6 +4220,8 @@ app.post("/report", async (c) => {
   return c.json({
     ok: true,
     id,
+    type: report.type,   // the final type after alias resolution + auto-classification (#86)
+    source: report.source ?? null,
     message: "Report received. If this leads to a product improvement, you'll earn a bounty automatically.",
   });
 });
