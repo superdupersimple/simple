@@ -27,8 +27,13 @@ import {
 import { deriveAddresses } from "./accounts";
 import { getDisplayBalance, getSbcBalance } from "./balance";
 
+// Live tests hit real Radius mainnet RPC. They are opt-in so an external RPC
+// outage never reddens CI on `main`. Run them with RUN_LIVE_TESTS=1 (see the
+// scheduled "Live chain tests" workflow). Offline assertions below still run.
+const LIVE = !!process.env.RUN_LIVE_TESTS;
+
 describe("full wallet lifecycle (mainnet)", () => {
-  it("create → encrypt → derive addresses → read balance → lock → unlock → verify", async () => {
+  it.skipIf(!LIVE)("create → encrypt → derive addresses → read balance → lock → unlock → verify", async () => {
     const mnemonic = createMnemonic();
 
     const keys = deriveKeys(mnemonic);

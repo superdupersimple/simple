@@ -11,7 +11,12 @@ import { deriveAddresses } from "./accounts";
 
 const TEST_ACCOUNT = getAddress("0xB455027b2a2bB7cFc15C1Ab44E5e0FEC45b175D7");
 
-describe("balance (mainnet)", () => {
+// Live tests hit real Radius mainnet RPC. Opt-in via RUN_LIVE_TESTS=1 so an
+// external RPC outage never reddens CI on `main`; the scheduled "Live chain
+// tests" workflow runs them against prod and files an issue on failure.
+const LIVE = !!process.env.RUN_LIVE_TESTS;
+
+describe.skipIf(!LIVE)("balance (mainnet)", () => {
   it("reads SBC balance for a known account", async () => {
     const raw = await getSbcBalance(TEST_ACCOUNT);
     expect(typeof raw).toBe("bigint");
@@ -24,7 +29,7 @@ describe("balance (mainnet)", () => {
   });
 });
 
-describe("address derivation (mainnet)", () => {
+describe.skipIf(!LIVE)("address derivation (mainnet)", () => {
   it("derives Radius, Base, and EOA addresses from a fresh mnemonic", async () => {
     const mnemonic = createMnemonic();
     const keys = deriveKeys(mnemonic);
