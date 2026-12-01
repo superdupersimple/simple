@@ -1,0 +1,83 @@
+name: Live chain tests
+
+# Runs the opt-in live mainnet tests (gated by RUN_LIVE_TESTS) against real
+# Radius RPC. Kept OUT of the blocking CI Tests workflow so an external RPC
+# outage can't redden `main` — instead, a failure here files/updates an issue.
+
+on:
+  schedule:
+    - cron: "0 */6 * * *" # every 6 hours
+  workflow_dispatch: {}
+
+jobs:
+  live-tests:
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Run live mainnet tests
+        id: live
+        env:
+          RUN_LIVE_TESTS: "1"
+          NODE_ENV: test
+        run: |
+          npx vitest run \
+            packages/core/src/e2e.test.ts \
+            packages/core/src/integration.test.ts
+
+      - name: Alert — live chain tests failing
+        if: failure()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const title = "⚠️ Live chain tests failing (Radius RPC / on-chain reads)";
+            const body = [
+              "## Live mainnet tests failed",
+              "",
+              `**Run:** [${context.workflow} #${context.runNumber}](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId})`,
+              `**When:** ${new Date().toISOString()}`,
+              "",
+              "These opt-in tests hit real Radius mainnet RPC. A failure usually means",
+              "an external RPC outage/maintenance, not a code regression — they are",
+              "intentionally kept out of blocking CI. Verify at:",
+              "",
+              "- `curl -s https://api.superdupersimple.com/health | jq .`",
+              "- https://network.radiustech.xyz",
+              "",
+              "Close this issue once the chain is healthy and a scheduled run is green again.",
+            ].join("\n");
+            const existing = await github.rest.issues.listForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: "open",
+              labels: "bug",
+              per_page: 20,
+            });
+            const prior = existing.data.find((i) => i.title.startsWith("⚠️ Live chain tests failing"));
+            if (prior) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prior.number,
+                body: `Still failing: [Run #${context.runNumber}](${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}) — ${new Date().toISOString()}`,
+              });
+            } else {
+              await github.rest.issues.create({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                title,
+                body,
+                labels: ["bug"],
+              });
+            }
