@@ -4,13 +4,22 @@
  * 
  * Reads agent wallets from JSON file and sweeps all balances to target.
  * Default: /tmp/swarm-blast-agents.json → lighthouse EOA
+ *
+ * Env vars:
+ *   TX_WAVE=50          Parallel sweep concurrency (default 50)
+ *   DUST_THRESHOLD=500  Skip wallets ≤ this raw amount (default 500 = $0.0005)
+ *
+ * Design: client-side only. Each child signs its own tx locally.
+ * A server-side batch endpoint that ingests private keys is explicitly
+ * rejected — keys never leave the device (principle 2).
  */
 import { privateKeyToAccount } from "viem/accounts";
 import { readFileSync, appendFileSync } from "fs";
 
 const LIGHTHOUSE = "https://api.superdupersimple.com";
 const LIGHTHOUSE_EOA = "0x8D9ec16ECB2D47d3f4De222E85fB07f768518Bfb";
-const TX_WAVE = parseInt(process.env.TX_WAVE ?? "10", 10);
+const TX_WAVE = parseInt(process.env.TX_WAVE ?? "50", 10);
+const DUST_THRESHOLD = BigInt(process.env.DUST_THRESHOLD ?? "500"); // skip wallets ≤ $0.0005 (500 raw, 6 decimals)
 
 const agentsFile = process.argv[2] ?? "/tmp/swarm-blast-agents.json";
 const targetEoa = process.argv[3] ?? LIGHTHOUSE_EOA;
@@ -53,7 +62,7 @@ async function main() {
       try {
         const bal = await safeFetch(`${LIGHTHOUSE}/balance/${a.eoa}`);
         const saBalance = BigInt(bal?.balances?.sa ?? "0");
-        if (saBalance > 100n) {
+        if (saBalance > DUST_THRESHOLD) {
           withBalance.push({
             eoa: a.eoa,
             privateKey: a.privateKey,
@@ -67,7 +76,10 @@ async function main() {
   }
 
   const totalBalance = withBalance.reduce((s, a) => s + a.balance, 0n);
-  log(`Found ${withBalance.length} agents with balance (total: $${(Number(totalBalance) / 1e6).toFixed(4)})`);
+  const dustSkipped = agents.length - withBalance.length;
+  log(`Found ${withBalance.length} agents with balance > $${(Number(DUST_THRESHOLD) / 1e6).toFixed(4)} (total: $${(Number(totalBalance) / 1e6).toFixed(4)})`);
+  if (dustSkipped > 0) log(`  Skipped ${dustSkipped} wallets below dust threshold ($${(Number(DUST_THRESHOLD) / 1e6).toFixed(4)})`);
+  log(`  TX_WAVE=${TX_WAVE} (parallel concurrency)`);
 
   if (withBalance.length === 0) {
     log("Nothing to sweep.");
