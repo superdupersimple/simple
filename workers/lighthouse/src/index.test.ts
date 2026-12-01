@@ -3274,6 +3274,61 @@ describe("Regression: report round 2 fixes", () => {
     expect(body.ok).toBe(true);
   });
 
+  // ── #86: server-side auto-classifier reclassifies swarm self-tests ──
+  it("#86: swarm self-test 'suggestion' auto-reclassified to 'metric'", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(new Request("http://localhost/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        agent: "0xABCDEF1234567890abcdef1234567890ABCDEF12",
+        type: "suggestion",
+        message: "[swarm-12] [health-check] All 3 checks passed. Avg latency: 450ms.",
+      }),
+    }), env as never);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { ok: boolean; id: string; type: string };
+    expect(body.ok).toBe(true);
+    // The report should be stored as "metric", not "suggestion"
+    const stored = JSON.parse((await (env.REPORTS as unknown as ReturnType<typeof createMockKV>).get(`report:${body.id}`))!);
+    expect(stored.type).toBe("metric");
+    expect(stored.source).toBe("harness"); // auto-detected from [swarm-N] pattern
+  });
+
+  it("#86: 'All N checks passed' pattern reclassified even without [swarm-]", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(new Request("http://localhost/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        agent: "0xABCDEF1234567890abcdef1234567890ABCDEF12",
+        type: "suggestion",
+        message: "All 5 checks passed. Everything looks good.",
+      }),
+    }), env as never);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { ok: boolean; id: string };
+    const stored = JSON.parse((await (env.REPORTS as unknown as ReturnType<typeof createMockKV>).get(`report:${body.id}`))!);
+    expect(stored.type).toBe("metric");
+  });
+
+  it("#86: real suggestions are NOT reclassified", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(new Request("http://localhost/report", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        agent: "0xABCDEF1234567890abcdef1234567890ABCDEF12",
+        type: "suggestion",
+        message: "The error message for invalid_to should include examples of valid formats.",
+      }),
+    }), env as never);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { ok: boolean; id: string };
+    const stored = JSON.parse((await (env.REPORTS as unknown as ReturnType<typeof createMockKV>).get(`report:${body.id}`))!);
+    expect(stored.type).toBe("suggestion");
+  });
+
   // ── #51: /report input validation ──
   it("/report rejects numeric message without crashing (#51)", async () => {
     const res = await app.fetch(new Request("http://localhost/report", {
