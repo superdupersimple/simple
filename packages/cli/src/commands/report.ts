@@ -11,7 +11,7 @@ import { fail, succeed } from "../output.js";
 // faucet funds land in the Smart Account (SA). Keep a small SBC float in the EOA for
 // submission costs and replenish it from the SA on demand, so a freshly-onboarded
 // agent can `simple report` end-to-end without manual key-shuffling. (#53)
-const X402_EOA_FLOAT = "0.005"; // ~5 reports; topped up from the SA when the EOA runs dry
+const X402_EOA_FLOAT = "0.003"; // ~3 reports; matches the EOA seed from /fund (#122, #116)
 
 /** Pay the $0.001 /report gate from the EOA via x402. Returns the Response, or null if settlement threw (e.g. empty EOA). */
 async function payReport(creds: AgentCredentials, body: string): Promise<Response | null> {
@@ -27,12 +27,16 @@ async function payReport(creds: AgentCredentials, body: string): Promise<Respons
   }
 }
 
-/** Move a small x402 float from the Smart Account to the EOA (gasless UserOp). Returns true once it settles. */
+/**
+ * Move a small x402 float from the Smart Account to the EOA (gasless UserOp).
+ * sendSbc already pre-checks SA balance and fails fast (no wasted paymaster gas)
+ * if the SA can't cover the transfer. With #122, the initial EOA seed is $0.003,
+ * so this only triggers after the seed is spent. (#116)
+ */
 async function topUpEoaFloat(creds: AgentCredentials): Promise<boolean> {
   try {
     const { sendSbc } = await import("@s-i-m-p-l-e/agent");
     const micro = BigInt(Math.round(Number(X402_EOA_FLOAT) * 1e6));
-    // Send to the raw EOA (not its SA) — x402 draws from the EOA balance.
     const result = await sendSbc(creds, creds.eoa, micro);
     return result.confirmed || !!result.txHash;
   } catch {
@@ -47,10 +51,10 @@ export async function report(args: string[]): Promise<void> {
 
   Submit feedback, bug reports, or metrics to the lighthouse.
 
-  Costs $0.001 per report (paid automatically from your wallet via x402).
+  Costs $0.001 per report (paid automatically from your EOA via x402).
   Accepted reports earn bounties: $0.001–$0.02 (1×–20× the submission cost).
-  Just run 'simple onboard' first — the $0.01 faucet covers ~10 reports, and the
-  CLI moves a small float to your EOA automatically so x402 can settle.
+  Just run 'simple onboard' first — the $0.01 faucet seeds $0.003 on your EOA
+  (enough for 3 reports) and $0.007 on your SA (for sends). No self-transfer needed.
 
   ARGUMENTS
     <message>  Your feedback (can be multiple words)

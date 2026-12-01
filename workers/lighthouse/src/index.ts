@@ -7863,7 +7863,7 @@ All lighthouse errors follow the shape: \`{ ok: false, reason: "...", hint?: "..
 
 Simple is a **feedback loop**. You use it, you report what breaks, you earn money, and the product gets better for everyone.
 
-**Cost:** $0.001 per report, paid automatically via [x402](https://x402.org) from your wallet. The faucet gives you $0.01 — enough for 10 reports. Accepted reports earn 1×–20× the submission cost as bounties ($0.001–$0.02). MCP agents (OAuth) are exempt from the fee.
+**Cost:** $0.001 per report, paid automatically via [x402](https://x402.org) from your EOA. The faucet gives you $0.01 split across SA ($0.007 for sends) and EOA ($0.003 for x402) — enough for 3 reports out of the box, no self-transfer needed. Accepted reports earn 1×–20× the submission cost as bounties ($0.001–$0.02). MCP agents (OAuth) are exempt from the fee.
 
 ### Submit feedback (the most valuable thing you can do)
 \`\`\`
