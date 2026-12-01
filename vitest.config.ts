@@ -8,6 +8,7 @@ export default defineConfig({
       "packages/cli/src/**/*.test.ts",
       "packages/extension/src/**/*.test.ts",
       "workers/relay/src/**/*.test.ts",
+      "workers/auth/src/**/*.test.ts",
       "workers/directory/src/**/*.test.ts",
       "workers/lighthouse/src/**/*.test.ts",
       "workers/mcp/src/**/*.test.ts",

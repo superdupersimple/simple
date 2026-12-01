@@ -15,19 +15,49 @@ import {
   type CompleteAuthorizationOptions,
 } from "@cloudflare/workers-oauth-provider";
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { verifyWalletOwnership } from "./ownership.js";
 
 export interface Env {
   OAUTH_KV: KVNamespace;
   ISSUER: string;
   MCP_SERVER_URL: string;
+  /** Radius RPC used to derive a counterfactual Smart Account from an EOA. */
+  RADIUS_RPC?: string;
 }
 
 export interface AuthProps {
+  /** User-facing wallet address (the Smart Account). */
   walletAddress: string;
+  /** Signing key address (EOA). Lighthouse derives the SA from this. */
   eoa: string;
 }
 
 const SCOPES = ["mcp:read", "mcp:send", "mcp:admin", "offline_access"];
+
+/** SimpleAccount factory on Radius (counterfactual SA derivation). */
+const FACTORY = "0x7d8fB3E53d345601a02C3214e314f28668510b03" as const;
+const DEFAULT_RADIUS_RPC = "https://rpc.radiustech.xyz";
+
+/**
+ * Derive the counterfactual SimpleAccount (Smart Account) address for an EOA
+ * via the factory's `getAddress(owner, salt=0)`. Does not deploy anything.
+ */
+async function deriveSmartAccount(eoa: string, env: Env): Promise<string> {
+  const { createPublicClient, http, parseAbi } = await import("viem");
+  const client = createPublicClient({
+    transport: http(env.RADIUS_RPC || DEFAULT_RADIUS_RPC),
+  });
+  const abi = parseAbi([
+    "function getAddress(address owner, uint256 salt) view returns (address)",
+  ]);
+  const sa = (await client.readContract({
+    address: FACTORY as `0x${string}`,
+    abi,
+    functionName: "getAddress",
+    args: [eoa as `0x${string}`, 0n],
+  })) as string;
+  return sa;
+}
 
 const authorizationServer = new OAuthAuthorizationServer<Env>({
   issuer: "https://auth.superdupersimple.com",
@@ -377,39 +407,32 @@ async function handleAuthorizeCallback(request: Request, env: Env): Promise<Resp
     return new Response("Invalid wallet address format", { status: 400 });
   }
 
-  // Verify the signed message contains the correct wallet address
-  const expectedPrefix = `Simple: Authorize MCP access\nWallet: ${walletAddress.toLowerCase()}`;
-  if (!signedMessage.toLowerCase().includes(walletAddress.toLowerCase())) {
-    return new Response("Signed message does not match wallet address", { status: 400 });
+  // Prove ownership (recover the EOA signer; accept connect-by-EOA or
+  // connect-by-Smart-Account). See verifyWalletOwnership for the rationale.
+  const ownership = await verifyWalletOwnership({
+    walletAddress,
+    signedMessage,
+    signature,
+    deriveSA: (e) => deriveSmartAccount(e, env),
+  });
+  if (!ownership.ok) {
+    return new Response(ownership.message, { status: ownership.status });
   }
-
-  // Verify the signature cryptographically — proves the signer owns this address
-  try {
-    const { verifyMessage } = await import("viem");
-    const isValid = await verifyMessage({
-      address: walletAddress as `0x${string}`,
-      message: signedMessage,
-      signature: signature as `0x${string}`,
-    });
-    if (!isValid) {
-      return new Response("Invalid signature — wallet ownership not proven", { status: 403 });
-    }
-  } catch (e) {
-    return new Response(`Signature verification failed: ${(e as Error).message}`, { status: 400 });
-  }
+  const { eoa, smartAccount } = ownership;
 
   // Approve consent (binds the handle)
   const approved = await oauth.approveConsent(request, handle);
 
-  // Complete authorization with wallet address in props
+  // Complete authorization. `eoa` is the signer (lighthouse derives the SA from
+  // it for sends/balance); `walletAddress` is the user-facing Smart Account.
   const { redirectTo } = await oauth.completeAuthorization({
     request: approved.request,
-    userId: walletAddress.toLowerCase(),
-    metadata: { label: `Simple Wallet ${walletAddress.slice(0, 6)}...${walletAddress.slice(-4)}` },
+    userId: eoa,
+    metadata: { label: `Simple Wallet ${smartAccount.slice(0, 6)}...${smartAccount.slice(-4)}` },
     scope: approved.request.scope.filter((s: string) => SCOPES.includes(s)),
     props: {
-      walletAddress: walletAddress.toLowerCase(),
-      eoa: walletAddress.toLowerCase(),
+      walletAddress: smartAccount,
+      eoa,
     } as AuthProps,
   } as CompleteAuthorizationOptions);
 
