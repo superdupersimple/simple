@@ -399,7 +399,32 @@ app.use("/report", async (c, next) => {
   // Authentic MCP calls already passed OAuth sign-in — a stronger gate than $0.001.
   // Don't double-charge them (the MCP server doesn't custody keys to sign x402).
   if (isAuthenticMcpInternal(c.req, c.env)) return next();
-  return getReportGate(c.env)(c as never, next);
+  // The real radius-sdk middleware assigns `c.res` directly; a Hono middleware
+  // may instead return the Response. Honor both so the 402 is captured either way.
+  const gateResult = await getReportGate(c.env)(c as never, next);
+  if (gateResult instanceof Response) c.res = gateResult;
+  // (#115) The x402 gate's stock 402 is `{error:"Payment required"}` — no hint
+  // about which header carries the payment, so integrators burn time guessing.
+  // The radius-sdk adapter reads PAYMENT-SIGNATURE (canonical) OR X-PAYMENT
+  // (alias); surface both plus a usage hint without touching the payment logic.
+  if (c.res.status === 402) {
+    let body: Record<string, unknown> = {};
+    try {
+      body = (await c.res.clone().json()) as Record<string, unknown>;
+    } catch {
+      /* non-JSON edge body (e.g. served before the handler) — fall through */
+    }
+    c.res = Response.json(
+      {
+        ...body,
+        error: typeof body.error === "string" ? body.error : "Payment required",
+        requiredHeader: "PAYMENT-SIGNATURE",
+        acceptedHeaders: ["PAYMENT-SIGNATURE", "X-PAYMENT"],
+        hint: "Attach your x402 payment in the PAYMENT-SIGNATURE header (X-PAYMENT is accepted as an alias). Build it with `simple pay` or the SDK.",
+      },
+      { status: 402 },
+    );
+  }
 });
 
 // ── Faucet rate limiting ──
@@ -7665,7 +7690,7 @@ POST /send/prepare  {"from":"<your_eoa>","to":"<other_eoa>","amount":"0.005","to
 
 ### x402 v2 header format
 
-x402 v2 servers return requirements in the \`X-Payment-Requirements\` header (JSON array). The payment is sent back via the \`X-PAYMENT\` header. Both v1 (body-based) and v2 (header-based) are supported by the CLI (\`simple pay\`) and SDK.
+x402 v2 servers return requirements in the \`X-Payment-Requirements\` header (JSON array). Send the payment in the \`PAYMENT-SIGNATURE\` header (the canonical header this API reads); \`X-PAYMENT\` is also accepted as an alias. When a paid endpoint (e.g. \`POST /report\`) is missing payment, the 402 body echoes \`requiredHeader\` and \`acceptedHeaders\` so you don't have to guess. Both v1 (body-based) and v2 (header-based) are supported by the CLI (\`simple pay\`) and SDK.
 
 ## Request a budget
 
