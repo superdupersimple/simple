@@ -3185,6 +3185,112 @@ describe("Phase 5 validation: display and UX", () => {
     expect(body.reason).toBe("invalid_amount");
   });
 
+  it("#126: /send/prepare resolves @username via directory", async () => {
+    const env = { ...makeEnv(), DIRECTORY_URL: "https://dir.test" };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (typeof url === "string" && url.startsWith("https://dir.test/resolve")) {
+        return Promise.resolve(new Response(JSON.stringify({
+          routes: [{ destination: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }],
+        }), { status: 200, headers: { "Content-Type": "application/json" } }));
+      }
+      return realFetch(url, init);
+    }) as never;
+    try {
+      const res = await app.fetch(new Request("http://localhost/send/prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          to: "@alice",
+          amount: "0.001",
+        }),
+      }), env as never);
+      const body = await res.json() as any;
+      // Should NOT fail with invalid_to — should proceed past address resolution
+      expect(body.reason).not.toBe("invalid_to");
+      // If it fails, it should be for a downstream reason (balance, relay, etc.), not address validation
+      if (!body.ok) {
+        expect(["insufficient_balance", "prepare_failed", "relay_rate_limited"]).toContain(body.reason);
+      }
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("#126: /send/prepare rejects unknown @username with username_not_found", async () => {
+    const env = { ...makeEnv(), DIRECTORY_URL: "https://dir.test" };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (typeof url === "string" && url.startsWith("https://dir.test/resolve")) {
+        return Promise.resolve(new Response("Not Found", { status: 404 }));
+      }
+      return realFetch(url, init);
+    }) as never;
+    try {
+      const res = await app.fetch(new Request("http://localhost/send/prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          to: "@nonexistent",
+          amount: "0.001",
+        }),
+      }), env as never);
+      expect(res.status).toBe(400);
+      const body = await res.json() as any;
+      expect(body.reason).toBe("username_not_found");
+      expect(body.hint).toContain("@nonexistent");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("#126: /send/prepare accepts bare username without @ prefix", async () => {
+    const env = { ...makeEnv(), DIRECTORY_URL: "https://dir.test" };
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = vi.fn().mockImplementation((url: string, init?: RequestInit) => {
+      if (typeof url === "string" && url.startsWith("https://dir.test/resolve")) {
+        return Promise.resolve(new Response(JSON.stringify({
+          routes: [{ destination: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" }],
+        }), { status: 200, headers: { "Content-Type": "application/json" } }));
+      }
+      return realFetch(url, init);
+    }) as never;
+    try {
+      const res = await app.fetch(new Request("http://localhost/send/prepare", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          from: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          to: "alice",
+          amount: "0.001",
+        }),
+      }), env as never);
+      const body = await res.json() as any;
+      expect(body.reason).not.toBe("invalid_to");
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+
+  it("#126: /send/prepare still accepts 0x addresses without directory call", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(new Request("http://localhost/send/prepare", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        from: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        to: "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        amount: "0.001",
+      }),
+    }), env as never);
+    const body = await res.json() as any;
+    // Should NOT fail with invalid_to — 0x addresses bypass directory resolution
+    expect(body.reason).not.toBe("invalid_to");
+    expect(body.reason).not.toBe("username_not_found");
+  });
+
   it("POST /agent/register does not call sendDrip", async () => {
     const env = makeEnv();
     mockGetBalance.mockResolvedValue(5_000_000n); // has balance
