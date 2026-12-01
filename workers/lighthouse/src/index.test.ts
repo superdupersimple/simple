@@ -1088,6 +1088,19 @@ describe("Lighthouse /report", () => {
     expect((await after.json() as { webhooks: unknown[] }).webhooks).toHaveLength(0);
   });
 
+  it("#120: payment.received is a valid webhook event", async () => {
+    const env = { ...makeEnv(), REPORTS_READ_TOKEN: "test-token" };
+    const reg = await app.fetch(new Request("http://localhost/webhooks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer test-token" },
+      body: JSON.stringify({ url: "https://sub.test/payments", events: ["payment.received"] }),
+    }), env as never);
+    expect(reg.status).toBe(200);
+    const body = await reg.json() as { ok: boolean; events: string[] };
+    expect(body.ok).toBe(true);
+    expect(body.events).toEqual(["payment.received"]);
+  });
+
   it("#96: rejects a non-https webhook url", async () => {
     const env = { ...makeEnv(), REPORTS_READ_TOKEN: "test-token" };
     const res = await app.fetch(new Request("http://localhost/webhooks", {
