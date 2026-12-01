@@ -239,6 +239,24 @@ DataStore: Persistent data storage.
 - Deploy: cd workers/<name> && npx wrangler deploy
 - Post-deploy: curl health endpoints, run inter-deploy tests
 
+## Grooming Principles (judge every issue against these)
+
+1. **Real-value over mocks.** We test with real cents; the lighthouse funds that on purpose.
+   Do NOT propose dry-run, mock-payment, or simulated-balance modes. The lighthouse exists to
+   build trust through real on-chain transactions. (ref #118 — closed per this principle)
+2. **Keys never leave the device.** Auto-flag any server-side design that accepts private keys
+   (batch sweep endpoints, key-custody APIs). Prefer client-side signing. (ref #40)
+3. **Hide the plumbing.** The EOA/SA split, UserOps, and paymaster are invisible to agents.
+   Agents see: wallet, balance, send, receive. Never surface EntryPoint or factory in
+   agent-facing docs or CLI output. (ref #122)
+4. **Protect the feedback loop.** Keep /report signal clean. Test/synthetic traffic must be
+   classified out so human reviewers see real user findings. (ref #86)
+5. **Done = verified in prod with real wallets.** A code issue is not "ready" unless the
+   groom verdict names a concrete delivery path: unit tests, deploy, and a real-wallet
+   cent-scale production verification (what to fund/send/check on-chain). "ready" must
+   include that acceptance check, not just "implement X." Enhancements that can't be verified
+   with a real wallet should say how else they'll be proven.
+
 ## Deep Analysis Framework
 
 Before suggesting any outcome, apply this checklist:
