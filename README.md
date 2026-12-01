@@ -188,6 +188,8 @@ Every push runs tests + smoke checks automatically. Branch protection requires b
 
 ## Status
 
+**v0.9.7** — 495 tests, 9 workers deployed. Send double-spend hardened via cross-path nonce idempotency (#105), grooming agents can no longer leak operational PII (#99), honest faucet docs + `/health` (#104), CI green. Chrome Web Store submitted (pending review).
+
 **v0.9.6** — 429 tests, 9 workers deployed, 3 fund-stranding bugs fixed (#75, #76, #80). Chrome Web Store submitted (pending review).
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history.

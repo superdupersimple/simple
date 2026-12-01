@@ -5,6 +5,31 @@
 ### Security / Privacy
 - [#89](https://github.com/superdupersimple/simple/issues/89) **Removed all client-side analytics.** The `ba.js` "load ping" still injected `ba-core.js` from `analytics.brale.com` (served live, HTTP 200) and collected keystroke timing, mouse dynamics, scroll/touch behavior, and device hashes — contradicting the privacy policy. Deleted `ba.js`, removed the script tags from the extension popup/sidepanel, dropped `analytics.brale.com` from host_permissions + CSP, and updated both privacy policies to state no analytics are collected. Not added to the site.
 
+## 0.9.7 — 2026-11-30
+
+Packages: `@s-i-m-p-l-e/agent` 0.9.1 → **0.9.2**, `@s-i-m-p-l-e/cli` 0.9.9 → **0.9.10**.
+
+### Security / Privacy
+- [#99](https://github.com/superdupersimple/simple/issues/99) **Grooming agents could leak operational PII.** The groom model read `AGENTS.md` + `simple-project.mdc` (which contain the Cloudflare account email and account ID) and pasted them into a public issue comment. Three-layer fix: (1) `redactSensitive()` scrubs emails + the CF account ID from every file loaded into the groom/fix/review model's context, so it never sees them; (2) an explicit **"Output Hygiene"** rule in the shared agent `CONSTANTS` tells the model never to post emails/account IDs/keys/tokens/secret-file contents/internal URLs (and what *is* fine: on-chain addresses, @usernames, public hostnames, issue/PR numbers, commit hashes); (3) all public output (`groom.mjs`/`fix.mjs`/`review.mjs` comments, PR titles/bodies, reviews) passes through `redactSensitive()` before posting. Scrubbed the existing leak plus two older issue bodies (#25, #30); repo-wide scan clean. Wallet addresses intentionally left intact (public on-chain IDs).
+
+### Bug Fixes
+- [#105](https://github.com/superdupersimple/simple/issues/105) **Failed `simple send` could double-spend.** Two fixes: (a) a **revert-guard** — `classifySendError()` recognizes `send_reverted: UserOp 0x…` so the CLI never falls back/retries a send that already hit the chain; (b) **cross-path nonce idempotency** — the CLI mints one `idempotencyKey` per send and passes it to both the direct relay path (`sendSbc`) and the lighthouse fallback (`/send/propose`); both derive the **same** 192-bit EntryPoint nonce key (sha256 → first 24 bytes) at seq 0, so ERC-4337 enforces at-most-once (the loser is rejected AA25 before any funds move). No new state store; control flow unchanged. Back-compat: omitting the key keeps the old random-key behavior. Lighthouse deployed; client half ships with `@s-i-m-p-l-e/agent` 0.9.2 + `@s-i-m-p-l-e/cli` 0.9.10. Cross-package derivation parity locked by a shared known-vector test.
+- [#104](https://github.com/superdupersimple/simple/issues/104) **CLI silent-funding + dishonest faucet docs.** `simple onboard` now reports a clear funding verdict (`friendlyFundReason`), and `/health` returns an honest `faucetPolicy` (per-EOA drip + pool-balance cap). Removed the false "3 drips/IP/day, 500/day" claim from `AGENTS.md`, `README.md`, `simple-project.mdc`, `BRAIN.md`, and docs.
+- [#101](https://github.com/superdupersimple/simple/issues/101) **Approve double-pay TOCTOU** — atomic reserve before payout.
+- [#102](https://github.com/superdupersimple/simple/issues/102) **`POST /fund` response shape** aligned with docs/openapi.
+- [#103](https://github.com/superdupersimple/simple/issues/103) **Site mobile/a11y** — viewport metas, keyboard-operable copy buttons, contrast fixes.
+- [#100](https://github.com/superdupersimple/simple/issues/100) **Docs** — replaced bare `npx simple` with `@s-i-m-p-l-e/cli` across docs + skill.
+- [#84](https://github.com/superdupersimple/simple/issues/84) **`test --json`** no longer exits early after onboard.
+
+### DX / CI
+- Fixed a red CI on `main`: `scripts/bounty-pay.ts` had a top-level `import "viem/accounts"` that failed to resolve under root vitest (pnpm doesn't hoist viem at the repo root). Made it a lazy `await import("viem/accounts")` inside `main()`.
+- Granted `ci-notify.yml` `issues: write` so the CI-failure alert can file its issue (was 403ing).
+
+### Tests
+- 495 tests passing across 29 files (+10 nonce-derivation parity/range tests).
+
+---
+
 ## 0.9.6 — 2026-11-30
 
 ### Bug Fixes

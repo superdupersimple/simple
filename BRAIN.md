@@ -557,3 +557,56 @@ On successful `/send/execute`, the lighthouse stores tx records to KV: `tx:<eoa>
 31. **MCP send_money used `/send/propose` which requires a sponsor.** Agent-to-agent sends don't have a sponsor. Rewrote to use `/send/prepare` (self-custody flow) and return the prepared transaction for the agent to sign.
 32. **npm install infinite recursion.** Root `package.json` had `"postinstall": "pnpm install || true"` which caused recursive loop. Removed it.
 33. **Brale API went x402 paywalled silently.** `brale.network/api/wallet/radius/<address>` started returning 402. Activity feed broke. Added lighthouse-side tx logging and `/history` endpoint as the primary source.
+
+## Send idempotency — the 2D nonce IS the lock (learned 2026-11-30, #105)
+
+The CLI `send` tries the **direct relay path** (`sendSbc`, agent signs its own UserOp) first,
+then falls back to the **lighthouse** (`/send/propose` → `/send/execute`) if the direct path
+reports it didn't submit. The danger: if `bundler.sendUserOperation` **broadcast** an op but
+then **threw on the response** (a network blip reading the reply, no `userOpHash` returned), the
+op could land on-chain AND the CLI falls back and sends a **second** op → double-spend.
+
+**The fix is the nonce, not a database.** ERC-4337 v0.7 nonces are 2D: `(key: uint192, seq: uint64)`,
+and `nonce = (key << 64) | seq`. Each unique `key` has its own sequence counter. So:
+
+- Mint **one `idempotencyKey`** (UUID) per logical send in the CLI.
+- Both paths derive the **same** 192-bit nonce key from it:
+  `key = BigInt(sha256(idempotencyKey)[0:24 bytes])`, and both use **seq 0**.
+- Whichever op lands first consumes `(key, 0)`. The other is rejected by the EntryPoint at
+  **validation (AA25 nonce mismatch) — BEFORE any funds move.** At-most-once, for free.
+
+Gotchas learned:
+- The derivation must be **byte-for-byte identical** in the SDK (`packages/agent/src/send.ts`
+  `deriveNonceKey`) and the lighthouse (`workers/lighthouse/src/index.ts`
+  `deriveNonceKeyFromIdempotency`). We can't cross-import across the worker/package boundary, so a
+  **shared known-vector test** (`sha256("idemp-test-vector-1")` → a fixed bigint) is duplicated in
+  both suites. If either drifts, one test fails — that's the parity guard.
+- Keep it **opt-in**: no `idempotencyKey` → fall back to a **random** key (the old behavior) so
+  parallel unrelated sends don't collide on seq 0 and block each other.
+- This changes **nothing** about control flow — the approval/grant fallback path is untouched. The
+  idempotency is purely in how the nonce is chosen.
+- `/send/propose` returns `no_sponsor` before building the op for unsponsored wallets, so the
+  on-chain at-most-once behavior can only be exercised with a **funded + sponsored** wallet — that
+  check belongs in the inter-deploy matrix, not a unit test.
+- **Client packages are decoupled from the workspace:** `packages/cli` depends on the *published*
+  `@s-i-m-p-l-e/agent` from npm (`^0.9.0`), not a `link:`. So an SDK change only reaches the CLI
+  after `@s-i-m-p-l-e/agent` is published and reinstalled. The lighthouse (server) half deploys
+  independently and is backward-compatible with old clients.
+
+### Mistakes made Nov 30
+
+34. **A grooming agent pasted operational PII into a public comment.** The groom model reads
+    `AGENTS.md` + `simple-project.mdc` for context — those contain the Cloudflare account email and
+    account ID — and it copied them verbatim into a public issue comment (#99). Lesson: an LLM with
+    repo context will faithfully reproduce anything in that context, including secrets. Defense in
+    depth is mandatory: (1) **redact the context** the model sees (`redactSensitive()` in
+    `.github/scripts/context.mjs`), (2) **tell the model the rule explicitly** (the "Output Hygiene"
+    section in the shared `CONSTANTS`), and (3) **redact the output** before posting. Never rely on
+    any single layer. Wallet addresses are public and stay; emails/account IDs/keys/tokens never go
+    out. Scrub existing leaks too (search all issue/PR bodies + comments).
+35. **A top-level `import "viem/accounts"` in a root-level script broke CI.**
+    `scripts/bounty-pay.ts` is run in prod via `pnpm --filter @s-i-m-p-l-e/cli exec tsx` (viem
+    resolves from the CLI package), but root `vitest` loads its test from the repo root where pnpm
+    doesn't hoist viem → `Cannot find package 'viem'`. Fix: make it a **lazy** `await
+    import("viem/accounts")` inside the function. Lesson: a root-level script's imports resolve
+    differently under root tooling than under the package that actually ships it.
