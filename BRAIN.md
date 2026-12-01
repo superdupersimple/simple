@@ -631,3 +631,27 @@ Gotchas learned:
     doesn't hoist viem → `Cannot find package 'viem'`. Fix: make it a **lazy** `await
     import("viem/accounts")` inside the function. Lesson: a root-level script's imports resolve
     differently under root tooling than under the package that actually ships it.
+36. **viem import still broke in GitHub Actions despite lazy import.** The lazy fix only helped
+    root vitest. When `reporter-bounty.yml` / `bounty-pay.yml` run `pnpm --filter @s-i-m-p-l-e/cli
+    exec tsx ../../scripts/bounty-pay.ts`, Node resolves `viem` from the **script's physical
+    location** (repo root), not from the CLI package's `node_modules`. pnpm isolates packages, so
+    root scripts can't see any workspace package's dependencies. Fix: add `viem` to root
+    `devDependencies`. Lesson: a root-level script that imports a workspace-only package needs
+    that package at the root too — the import resolver follows the file path, not the cwd.
+37. **GitHub Actions concurrency groups cancel all but ONE pending run.** With
+    `cancel-in-progress: false`, when a third run arrives while one is running and one is pending,
+    the pending one gets superseded — not queued. Only the most recent pending survives. Bulk-
+    labeling 19 issues to trigger sequential workflow runs caused 17 cancellations. Fix: trigger
+    one at a time, `gh run watch` each before adding the next label. Script at
+    `scripts/pay-all-reporters.sh`.
+38. **Two different "bounty" wallets.** The `@bounty` directory entry (`0xc809BDd...`) and the
+    `BOUNTY_WALLET_KEY`-derived EOA (`0x5e54388...`) are different wallets. The script wallet paid
+    15 bounties ($0.073) and ran dry while `@bounty` sat at $0.50 unused. These should ideally be
+    unified — either rotate `BOUNTY_WALLET_KEY` to match the directory-registered key, or
+    re-register `@bounty` to the script wallet's EOA. Until then, the script wallet needs
+    manual refills.
+39. **`/health` already reports paymaster deposit.** Despite being documented as a "known
+    monitoring gap" (BRAIN.md, issue #128), the endpoint actually returns
+    `paymaster.paymasterDeposit` and `paymaster.estimatedTxsRemaining`. The gap was closed at
+    some point without updating the documentation. Lesson: always curl the endpoint before
+    claiming it doesn't work.

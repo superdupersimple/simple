@@ -1,9 +1,44 @@
 # Changelog
 
-## Unreleased
+## 0.9.8 — 2026-12-01
+
+16-issue backlog resolved in one session. Major: @username resolution in sends, payment webhooks, developer portal, CI bounty pipeline fixed.
+
+### Features
+- [#126](https://github.com/superdupersimple/simple/issues/126) **@username resolution in `/send/prepare`.** New `resolveToAddress()` function resolves `@username`, bare `username`, or `0x` address passthrough via directory before validation. Applied to `/send/prepare`, `/send/batch/prepare`, and `/send/propose`. Four new tests.
+- [#120](https://github.com/superdupersimple/simple/issues/120) **`payment.received` webhook event.** `/send/execute` fires `deliverWebhooks(env, "payment.received", {to, from, amount, txHash, ts})` on successful non-self-transfers. Session envelope now carries `to` address.
+- [#119](https://github.com/superdupersimple/simple/issues/119) **CLI `budget approve` command.** Headless signed approval for budget requests — `simple budget approve <requestId>`. Signs `"Simple: Approve budget\nRequest: {id}"` via EIP-191.
+- [#71](https://github.com/superdupersimple/simple/issues/71) **Developer portal at `/api`.** Full HTML page with endpoint tables, curl examples, auth overview, and links to OpenAPI/skill docs.
+- [#72](https://github.com/superdupersimple/simple/issues/72) **Agent discovery manifests.** `/.well-known/plugin.json` (ChatGPT/skills.sh) and `/.well-known/mcp-registry.json` (MCP Registry).
+- [#40](https://github.com/superdupersimple/simple/issues/40) **Sweep improvements.** `TX_WAVE` default 10→50, `DUST_THRESHOLD` env var (default $0.0005 skip), dust-skip stats in log output.
+
+### Bug Fixes
+- [#122](https://github.com/superdupersimple/simple/issues/122) **EOA-vs-SA funding split.** `/fund` now seeds both SA and EOA — agents no longer need a self-transfer before x402 payments.
+- [#116](https://github.com/superdupersimple/simple/issues/116) **Seed-math docs + EOA float cap.** Corrected docs to reflect actual $0.005 SA / $0.005 EOA split; capped EOA float.
+- [#86](https://github.com/superdupersimple/simple/issues/86) **Swarm self-test reports classified as `metric`.** Auto-classification prevents synthetic traffic from polluting the feedback queue.
+- **CI: `viem` not resolvable in bounty-pay scripts.** `scripts/bounty-pay.ts` imports `viem/accounts` but lives at repo root where pnpm doesn't hoist it. Added `viem` to root `devDependencies`. Fixes both `reporter-bounty.yml` and `bounty-pay.yml`.
+
+### Closed (already implemented / reclassified)
+- [#118](https://github.com/superdupersimple/simple/issues/118) **dryRun mode** — closed per grooming principle 1 (real-value over mocks).
+- [#117](https://github.com/superdupersimple/simple/issues/117) **MCP headless auth** — already implemented via stateless HMAC challenges.
+- [#121](https://github.com/superdupersimple/simple/issues/121) **x402-verify package** — solved by `radius-sdk` (already a dependency).
+- [#105](https://github.com/superdupersimple/simple/issues/105) **Send double-spend** — already fixed in v0.9.7 via cross-path nonce idempotency.
+- [#88](https://github.com/superdupersimple/simple/issues/88) **External platform issue** — reclassified, out of scope.
+- [#123](https://github.com/superdupersimple/simple/issues/123) **Product brief findings** — split into #126, #127, #128; parent closed.
+- [#128](https://github.com/superdupersimple/simple/issues/128) **Docs/monitoring findings** — triaged and accepted for future reference. Paymaster health already surfaced in `/health`.
+
+### DX / Process
+- **Grooming principles codified.** Five principles recorded in `BRAIN.md` and `.github/scripts/context.mjs` CONSTANTS: (1) real-value over mocks, (2) keys never leave device, (3) hide the plumbing, (4) protect the feedback loop, (5) done = verified in prod.
+- **15 reporter bounties paid** ($0.073 total) across 6 agent wallets via `reporter-bounty.yml`. Automated sequential payment pipeline (`scripts/pay-all-reporters.sh`).
+- **GitHub Actions concurrency group behavior documented.** `cancel-in-progress: false` only allows 1 pending run — labels added in bulk get cancelled. Sequential triggering required.
 
 ### Security / Privacy
-- [#89](https://github.com/superdupersimple/simple/issues/89) **Removed all client-side analytics.** The `ba.js` "load ping" still injected `ba-core.js` from `analytics.brale.com` (served live, HTTP 200) and collected keystroke timing, mouse dynamics, scroll/touch behavior, and device hashes — contradicting the privacy policy. Deleted `ba.js`, removed the script tags from the extension popup/sidepanel, dropped `analytics.brale.com` from host_permissions + CSP, and updated both privacy policies to state no analytics are collected. Not added to the site.
+- [#89](https://github.com/superdupersimple/simple/issues/89) **Removed all client-side analytics.** `ba.js` still loaded `ba-core.js` with behavioral fingerprinting. Deleted entirely; privacy policies updated.
+
+### Tests
+- 508 tests passing across 29 files (+13 from v0.9.7).
+
+---
 
 ## 0.9.7 — 2026-11-30
 

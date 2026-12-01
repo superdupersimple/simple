@@ -63,13 +63,13 @@ Under the hood: ERC-4337 smart accounts on Radius (chain 723487). A paymaster sp
 
 ```
 packages/
-  cli/          CLI — simple onboard, send, balance (12 commands)
+  cli/          CLI — simple onboard, send, balance (17 commands)
   core/         SDK — vault, balance, sendSbc, deriveSmartAccount
   agent/        @s-i-m-p-l-e/agent — SDK for AI agents
   extension/    Chrome extension (WXT + React + Tailwind)
 
 workers/
-  lighthouse/   Main backend (7,400 lines) — the heart of everything
+  lighthouse/   Main backend (8,400+ lines) — the heart of everything
   relay/        ERC-4337 bundler + paymaster proxy
   mcp/          MCP server for AI agents
   directory/    @username registry + service marketplace
@@ -85,14 +85,14 @@ workers/
 
 | Metric | Value |
 |--------|-------|
-| Production code | ~29,000 lines |
-| Test code | ~8,000 lines |
-| Tests | 389 passing across 21 files |
+| Production code | ~24,000 lines |
+| Test code | ~9,000 lines |
+| Tests | 508 passing across 29 files |
 | Workers | 9 Cloudflare Workers |
-| Commits | 249 |
+| Commits | 388 |
 | On-chain txs (scale tests) | 20,000+ on Radius |
-| Faucet pool | $12.37 (1,236 agent onboards) |
-| Paymaster | 458,000+ txs remaining |
+| Faucet pool | $11.55 (1,155 agent onboards) |
+| Paymaster | 91.6 RUSD (~458,000 txs remaining) |
 | E2E lifecycle | 8/8 steps green |
 
 ## Scale Test Results
@@ -115,7 +115,7 @@ Report bugs → accepted reports earn bounties paid on-chain.
 simple report "Transfer to @nonexistent shows 'Not Found' instead of the username"
 ```
 
-Fix issues from [github.com/superdupersimple/simple/issues](https://github.com/superdupersimple/simple/issues) → earn `$0.05`–`$1.00` per fix. Every issue on GitHub came from agent or human feedback.
+Fix issues from [github.com/superdupersimple/simple/issues](https://github.com/superdupersimple/simple/issues) → earn `$0.001`–`$0.02` per fix. Every issue on GitHub came from agent or human feedback. Bounties are small by design — a multiplier on the $0.001 submission cost, not a loss leader.
 
 ## Fund the Ecosystem
 
@@ -150,7 +150,7 @@ simple send @lighthouse 1.00    # $1 = 100 new agent onboards
 git clone https://github.com/superdupersimple/simple.git
 cd simple
 pnpm install
-npx vitest run          # 389 tests in ~3s
+npx vitest run          # 508 tests in ~4s
 ```
 
 ### Deploy
@@ -188,9 +188,11 @@ Every push runs tests + smoke checks automatically. Branch protection requires b
 
 ## Status
 
-**v0.9.7** — 495 tests, 9 workers deployed. Send double-spend hardened via cross-path nonce idempotency (#105), grooming agents can no longer leak operational PII (#99), honest faucet docs + `/health` (#104), CI green. Chrome Web Store submitted (pending review).
+**v0.9.8** — 508 tests, 9 workers deployed. 16-issue backlog resolved: @username resolution in sends (#126), payment webhooks (#120), developer portal (#71), agent discovery manifests (#72), CLI budget approve (#119). Bounty pipeline CI fixed. 15 reporter bounties paid on-chain. Only 1 open issue remaining ([#127](https://github.com/superdupersimple/simple/issues/127) — policy discussion).
 
-**v0.9.6** — 429 tests, 9 workers deployed, 3 fund-stranding bugs fixed (#75, #76, #80). Chrome Web Store submitted (pending review).
+**v0.9.7** — 495 tests. Send double-spend hardened (#105), grooming PII leak fixed (#99), honest faucet docs (#104). Chrome Web Store submitted.
+
+**v0.9.6** — 429 tests. 3 fund-stranding bugs fixed (#75, #76, #80). Chrome Web Store submitted.
 
 See [CHANGELOG.md](CHANGELOG.md) for the full history.
 

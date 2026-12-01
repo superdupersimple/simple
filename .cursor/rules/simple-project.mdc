@@ -53,7 +53,7 @@ cross-agent admin view. Promote real findings to issues (feedback-to-github rule
 
 ## Workflow
 1. Make changes, write tests
-2. `npx vitest run` — must pass (429+ tests)
+2. `npx vitest run` — must pass (508+ tests)
 3. Commit with issue refs: `fix: description (#N)`
 4. `git push`
 5. Deploy: `cd workers/<name> && npx wrangler deploy`

@@ -181,12 +181,12 @@ gitignored `.reports-token`. Set once: `cd workers/lighthouse && npx wrangler se
 ```
 packages/
   core/         SDK — sendSbc(), balance, deriveSmartAccount
-  cli/          CLI — `simple <command>` (16 commands)
+  cli/          CLI — `simple <command>` (17 commands)
   agent/        @s-i-m-p-l-e/agent — SDK for AI agents
   extension/    Chrome extension (WXT + React) — the HUMAN wallet
 
 workers/
-  lighthouse/   Main backend (7,400 lines) — faucet, /send, /report, paylinks, grants, history
+  lighthouse/   Main backend (8,400+ lines) — faucet, /send, /report, paylinks, grants, history
   relay/        ERC-4337 bundler + paymaster proxy (signed auth)
   mcp/          MCP server — tools for AI agents (send, balance, claim, pay)
   directory/    Username registry + service marketplace
@@ -312,7 +312,7 @@ simple swarm drain                    # sweep all children back to parent
 
 ### Unit tests
 ```bash
-npx vitest run           # 429 tests across 22 files
+npx vitest run           # 508 tests across 29 files
 ```
 
 ### Live inter-deploy tests
