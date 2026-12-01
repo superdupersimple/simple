@@ -979,7 +979,8 @@ app.post("/fund", async (c) => {
       }
     }
 
-    // Derive the recipient's SimpleAccount address (funds go to SA, not EOA)
+    // Derive the recipient's SimpleAccount address
+    // Funds split: 70% → SA (sends/swarm), 30% → EOA (x402 payments) (#122)
     const recipientSA = await deriveRecipientSA(address, c.env);
 
     // Check funder balance (the lighthouse SA actually sends the tokens)
@@ -1000,7 +1001,16 @@ app.post("/fund", async (c) => {
 
     // Build and submit sponsored UserOp — send to the recipient's SA
     try {
-      const txHash = await sendDrip(c.env, funderSA, recipientSA, dripAmount);
+      // Split drip: SA gets the main balance, EOA gets a small float for x402 payments (#122)
+      const eoaFloat = dripAmount * 3n / 10n; // 30% → EOA for x402 (3 reports)
+      const saAmount = dripAmount - eoaFloat;  // 70% → SA for sends/swarm
+      const transfers: { recipient: Hex; amount: bigint }[] = [
+        { recipient: recipientSA, amount: saAmount },
+      ];
+      if (eoaFloat > 0n) {
+        transfers.push({ recipient: address as Hex, amount: eoaFloat });
+      }
+      const txHash = await sendDrip(c.env, funderSA, transfers);
 
       // Mark as funded with structured record (#41)
       const prevCount = (() => {
@@ -1028,6 +1038,10 @@ app.post("/fund", async (c) => {
         address,                                            // the funded EOA (documented)
         smartAccount: recipientSA,                          // documented name
         funded: `$${(Number(dripAmount) / 1e6).toFixed(2)}`, // documented display dollars
+        split: {                                            // #122: breakdown of where funds went
+          sa: `$${(Number(saAmount) / 1e6).toFixed(4)}`,
+          eoa: `$${(Number(eoaFloat) / 1e6).toFixed(4)}`,
+        },
         recipientSA,                                        // legacy alias
         amount: dripAmount.toString(),                      // legacy alias (raw 6-dp units)
         sponsor: sponsor ?? null,
@@ -1133,11 +1147,11 @@ app.post("/onboard", async (c) => {
   }
 
   try {
-    const seedTxHash = await sendDrip(c.env, funderSA, radiusSA, dripAmount);
+    const seedTxHash = await sendDrip(c.env, funderSA, [{ recipient: radiusSA, amount: dripAmount }]);
 
     // Step 2: Send the sponsor's full budget to the agent's wallet
     // This is the user's money — goes directly to the agent, not held by lighthouse
-    const budgetTxHash = await sendDrip(c.env, funderSA, radiusSA, budget);
+    const budgetTxHash = await sendDrip(c.env, funderSA, [{ recipient: radiusSA, amount: budget }]);
     // Escrow was already reserved (zeroed) atomically above; nothing more to debit.
 
     const totalFunded = dripAmount + budget;
@@ -1292,7 +1306,7 @@ app.post("/agent", async (c) => {
   }
 
   try {
-    const txHash = await sendDrip(c.env, funderSA, sa, dripAmount);
+    const txHash = await sendDrip(c.env, funderSA, [{ recipient: sa, amount: dripAmount }]);
     await c.env.FUNDED.put(`funded:${eoa.toLowerCase()}`, new Date().toISOString());
     await incrementFaucetCounters(c.env, ip);
 
@@ -4624,7 +4638,7 @@ app.post("/reports/:id/approve", async (c) => {
     // Pay the agent who submitted the report
     const funderSA = await getFunderSA(c.env);
     const agentSA = await deriveRecipientSA(report.agent as Hex, c.env);
-    const txHash = await sendDrip(c.env, funderSA, agentSA, reward);
+    const txHash = await sendDrip(c.env, funderSA, [{ recipient: agentSA, amount: reward }]);
 
     // Mark approved
     await c.env.REPORTS.put(approveKey, JSON.stringify({
@@ -4694,7 +4708,7 @@ app.post("/fund/batch", async (c) => {
   for (const addr of validAddresses) {
     try {
       const recipientSA = await deriveRecipientSA(addr, c.env);
-      const txHash = await sendDrip(c.env, funderSA, recipientSA, dripAmount);
+      const txHash = await sendDrip(c.env, funderSA, [{ recipient: recipientSA, amount: dripAmount }]);
       await c.env.FUNDED.put(`funded:${addr.toLowerCase()}`, new Date().toISOString());
       results.push({ address: addr, ok: true, txHash });
     } catch (e) {
@@ -5614,7 +5628,7 @@ app.post("/escrow/close", async (c) => {
   try {
     const funderSA = await getFunderSA(c.env);
     const sponsorSA = await deriveRecipientSA(sponsor, c.env);
-    const txHash = await sendDrip(c.env, funderSA, sponsorSA, remaining);
+    const txHash = await sendDrip(c.env, funderSA, [{ recipient: sponsorSA, amount: remaining }]);
 
     // Escrow already cleared atomically above.
 
@@ -6440,7 +6454,7 @@ app.post("/claim/:id", async (c) => {
     // Send from funder SA to claimer (sender already pre-funded the funder)
     try {
       const funderSA = await getFunderSA(c.env);
-      const txHash = await sendDrip(c.env, funderSA, recipientTarget, claimAmount);
+      const txHash = await sendDrip(c.env, funderSA, [{ recipient: recipientTarget, amount: claimAmount }]);
 
       // Mark the claimer as funded (non-blocking — not needed for the response)
       c.executionCtx.waitUntil(c.env.FUNDED.put(`funded:${body.address.toLowerCase()}`, new Date().toISOString()));
@@ -7250,7 +7264,7 @@ Gasless dollar wallets for AI agents. $0.01 free on signup. All transactions spo
 ## Endpoints (base: https://api.superdupersimple.com)
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| POST | /fund | none | Get $0.01 free. Body: {"address":"<eoa>"} |
+| POST | /fund | none | Get $0.01 free (70% SA + 30% EOA for x402). Body: {"address":"<eoa>"} |
 | GET | /balance/<eoa> | none | Check wallet balance |
 | POST | /send/prepare | none | Build a send tx. Body: {"from":"<eoa>","to":"<recipient>","amount":"0.50"} |
 | POST | /send/execute | none | Submit signed tx. Body: {"sessionId":"...","signature":"0x..."} |
@@ -7462,7 +7476,7 @@ simple test                              # run full lifecycle test
 The CLI handles key generation, storage, signing, and relay auth. No manual crypto setup needed. Keys never leave your machine.
 
 **Option 2: API (bring your own key — recommended)**
-Generate a secp256k1 key locally, then call POST /fund with \`{"address":"<your_eoa>"}\` to get a $0.01 seed. Full control, works with x402 APIs. See "Get your wallet" below.
+Generate a secp256k1 key locally, then call POST /fund with \`{"address":"<your_eoa>"}\` to get a $0.01 seed. The faucet splits it: $0.007 → SA (for sends/swarm) + $0.003 → EOA (for x402 API payments). No self-transfer needed — you're x402-ready immediately. See "Get your wallet" below.
 
 **Option 3: MCP server (if you can't or don't want to hold a private key)**
 Connect to \`https://mcp.superdupersimple.com/mcp\` as a remote MCP server. Your human authorizes once through a browser sign-in (OAuth). Once connected, you get tools like check_balance, send_money, list_bounties, etc. No private keys needed. The MCP server acts on behalf of the wallet that authorized it.
@@ -8282,8 +8296,16 @@ function createSignedRelayFetch(
   };
 }
 
-/** Build a sponsored UserOp to transfer SBC and submit via relay */
-async function sendDrip(env: Env, funderSA: Hex, recipient: Hex, amount: bigint): Promise<Hex> {
+/**
+ * Build a sponsored UserOp to transfer SBC and submit via relay.
+ * Accepts one or more {recipient, amount} pairs — batched into a single UserOp
+ * when multiple are provided. (#122)
+ */
+async function sendDrip(
+  env: Env,
+  funderSA: Hex,
+  transfers: { recipient: Hex; amount: bigint }[],
+): Promise<Hex> {
   const { privateKeyToAccount } = await import("viem/accounts");
   const { toSimpleSmartAccount } = await import("permissionless/accounts");
   const { createBundlerClient, createPaymasterClient } = await import("viem/account-abstraction");
@@ -8320,17 +8342,24 @@ async function sendDrip(env: Env, funderSA: Hex, recipient: Hex, amount: bigint)
     },
   });
 
-  const callData = encodeFunctionData({
-    abi: erc20Abi,
-    functionName: "transfer",
-    args: [recipient, amount],
-  });
+  const calls = transfers.map(({ recipient, amount }) => ({
+    to: SBC_ADDRESS as Hex,
+    data: encodeFunctionData({
+      abi: erc20Abi,
+      functionName: "transfer",
+      args: [recipient, amount],
+    }),
+    value: 0n,
+  }));
+
+  // Bump callGasLimit proportionally for multi-call batches
+  const callGas = BigInt(transfers.length) * 150_000n;
 
   const userOpHash = await bundler.sendUserOperation({
-    calls: [{ to: SBC_ADDRESS, data: callData, value: 0n }],
+    calls,
     preVerificationGas: 25_000n,
     verificationGasLimit: 240_000n,
-    callGasLimit: 150_000n,
+    callGasLimit: callGas,
     paymasterVerificationGasLimit: 60_000n,
     paymasterPostOpGasLimit: 30_000n,
   });

@@ -240,6 +240,16 @@ describe("Lighthouse /fund", () => {
     expect(body.sponsor).toBeNull();
   });
 
+  it("#122: /fund response includes split showing SA + EOA amounts", async () => {
+    const res = await postFund(VALID_ADDRESS);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { split: { sa: string; eoa: string } };
+    // 70/30 split: $0.01 total → $0.0070 SA + $0.0030 EOA
+    expect(body.split).toBeDefined();
+    expect(body.split.sa).toBe("$0.0070");
+    expect(body.split.eoa).toBe("$0.0030");
+  });
+
   it("rejects immediate re-fund with cooldown (429)", async () => {
     // Fund once
     await postFund(VALID_ADDRESS);
