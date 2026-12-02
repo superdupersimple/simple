@@ -102,10 +102,13 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
 
     for (const log of inLogs) {
       if (!log.args.from || !log.args.value) continue;
+      // Use txHash:from:to:amount as id — a single UserOp can batch multiple
+      // Transfer events (e.g. faucet drip: $0.007→SA + $0.003→EOA)
+      const amt = formatUnits(log.args.value, 6);
       items.push({
-        id: log.transactionHash,
+        id: `${log.transactionHash}:${log.args.from}:${addrLower}:${amt}`,
         type: "receive",
-        amount: formatUnits(log.args.value, 6),
+        amount: amt,
         chain: "radius",
         counterparty: log.args.from,
         txHash: log.transactionHash,
@@ -117,10 +120,11 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
 
     for (const log of outLogs) {
       if (!log.args.to || !log.args.value) continue;
+      const amt = formatUnits(log.args.value, 6);
       items.push({
-        id: log.transactionHash,
+        id: `${log.transactionHash}:${addrLower}:${log.args.to}:${amt}`,
         type: "send",
-        amount: formatUnits(log.args.value, 6),
+        amount: amt,
         chain: "radius",
         counterparty: log.args.to,
         txHash: log.transactionHash,
@@ -232,17 +236,22 @@ async function fetchLighthouseHistory(address: Hex): Promise<ActivityItem[] | nu
 
     return body.transactions
       .filter(tx => !tx.isSelfTransfer)
-      .map(tx => ({
-        id: tx.txHash,
-        type: tx.from.toLowerCase() === address.toLowerCase() ? "send" as const : "receive" as const,
-        amount: (Number(tx.amount) / 1e6).toFixed(4),
-        chain: "radius",
-        counterparty: tx.from.toLowerCase() === address.toLowerCase() ? tx.to : tx.from,
-        txHash: tx.txHash,
-        timestamp: tx.timestamp,
-        detailUrl: `https://brale.network/tx/radius/sbc/${tx.txHash}`,
-        asset: "SBC",
-      }));
+      .map(tx => {
+        const type = tx.from.toLowerCase() === address.toLowerCase() ? "send" as const : "receive" as const;
+        const amt = (Number(tx.amount) / 1e6).toFixed(4);
+        return {
+          // Use composite id — a single tx can contain multiple Transfer events
+          id: `${tx.txHash}:${tx.from.toLowerCase()}:${tx.to.toLowerCase()}:${tx.amount}`,
+          type,
+          amount: amt,
+          chain: "radius",
+          counterparty: tx.from.toLowerCase() === address.toLowerCase() ? tx.to : tx.from,
+          txHash: tx.txHash,
+          timestamp: tx.timestamp,
+          detailUrl: `https://brale.network/tx/radius/sbc/${tx.txHash}`,
+          asset: "SBC",
+        };
+      });
   } catch {
     return null;
   }

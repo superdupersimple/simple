@@ -1696,13 +1696,15 @@ app.get("/history/:eoa", async (c) => {
       onchainTxs = await scanOnChainTransfers(eoa, c.env.RADIUS_RPC, limit);
     }
 
-    // 3. Merge and deduplicate by txHash
+    // 3. Merge and deduplicate by txHash+from+to+amount (a single tx can
+    //    contain multiple Transfer events from batched UserOps)
     const seen = new Set<string>();
     const allTxs: unknown[] = [];
     for (const tx of [...kvTxs, ...onchainTxs]) {
-      const hash = (tx as { txHash?: string }).txHash;
-      if (hash && seen.has(hash)) continue;
-      if (hash) seen.add(hash);
+      const t = tx as { txHash?: string; from?: string; to?: string; amount?: string };
+      const key = t.txHash ? `${t.txHash}:${t.from ?? ""}:${t.to ?? ""}:${t.amount ?? ""}` : crypto.randomUUID();
+      if (seen.has(key)) continue;
+      seen.add(key);
       allTxs.push(tx);
     }
 
@@ -8358,12 +8360,14 @@ async function scanOnChainTransfers(eoa: Hex, rpcUrl: string, limit: number): Pr
       }
     }
 
-    // Deduplicate by txHash and sort (most recent first)
+    // Deduplicate by txHash+from+to+amount — a single UserOp can batch multiple
+    // transfers (e.g. faucet drip: $0.007→SA + $0.003→EOA in one tx) (#158)
     const seen = new Set<string>();
     const unique = txs.filter((tx) => {
-      const hash = (tx as { txHash: string }).txHash;
-      if (seen.has(hash)) return false;
-      seen.add(hash);
+      const t = tx as { txHash: string; from: string; to: string; amount: string };
+      const key = `${t.txHash}:${t.from}:${t.to}:${t.amount}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
       return true;
     });
 
