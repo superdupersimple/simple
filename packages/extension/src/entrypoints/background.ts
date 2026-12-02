@@ -260,6 +260,17 @@ export default defineBackground(() => {
       case "SET_DISPLAY_MODE":
         setDisplayMode(msg.mode as "panel" | "popup");
         return false;
+
+      // ── Human feedback submission ──
+      case "SUBMIT_FEEDBACK":
+        handleSubmitFeedback(
+          msg.message as string,
+          msg.feedbackType as string | undefined,
+          msg.screenshot as string | undefined,
+        ).then(sendResponse).catch((e: Error) =>
+          sendResponse({ ok: false, error: e.message }),
+        );
+        return true;
     }
   });
 
@@ -560,6 +571,38 @@ async function handleSignOut() {
   setSignedFetchConfig(null);
   chrome.alarms.clear(AUTO_LOCK_ALARM);
   return { ok: true };
+}
+
+// ── SUBMIT_FEEDBACK — human user feedback via POST /report ──
+async function handleSubmitFeedback(message: string, type?: string, screenshot?: string) {
+  if (!message || message.trim().length < 5) {
+    return { ok: false, error: "Feedback must be at least 5 characters" };
+  }
+  const { addresses } = await chrome.storage.local.get("addresses");
+  if (!addresses?.eoa) return { ok: false, error: "No wallet found" };
+
+  const context: Record<string, unknown> = { source: "extension", platform: "chrome" };
+  if (screenshot) context.screenshot = screenshot;
+
+  try {
+    const res = await _originalFetch(`${LIGHTHOUSE_URL}/report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        agent: addresses.eoa,
+        type: type || "suggestion",
+        message: message.trim(),
+        context,
+      }),
+    });
+    const body = await res.json() as { ok: boolean; reportId?: string; reason?: string };
+    if (body.ok) {
+      return { ok: true, reportId: body.reportId };
+    }
+    return { ok: false, error: body.reason ?? "Report failed" };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message?.slice(0, 100) ?? "Network error" };
+  }
 }
 
 // ── GET_STATE ──

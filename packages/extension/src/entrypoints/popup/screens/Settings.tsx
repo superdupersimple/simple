@@ -1,5 +1,5 @@
-import { useState, useCallback, useEffect } from "react";
-import { ArrowLeft, LogOut, Loader2, Check, AlertCircle, Bot, ArrowDownToLine, Plus, Copy, Link2, Shield, ShieldAlert, ChevronDown, ChevronUp, Clock, Ban, PanelRight, Minimize2 } from "lucide-react";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { ArrowLeft, LogOut, Loader2, Check, AlertCircle, Bot, ArrowDownToLine, Plus, Copy, Link2, Shield, ShieldAlert, ChevronDown, ChevronUp, Clock, Ban, PanelRight, Minimize2, MessageSquare, Camera, X } from "lucide-react";
 
 const USERNAME_REGEX = /^[a-z0-9_]+$/;
 const USERNAME_MIN = 3;
@@ -143,6 +143,9 @@ export function Settings({
 
         {/* Approval Notifications */}
         <ApprovalNotificationsSection />
+
+        {/* Feedback */}
+        <FeedbackSection />
 
         {/* Sign out */}
         <div>
@@ -955,6 +958,182 @@ function ApprovalNotificationsSection() {
         <p className="text-xs text-danger mt-2 flex items-center gap-1" role="alert">
           <AlertCircle size={12} /> {error}
         </p>
+      )}
+    </div>
+  );
+}
+
+// ── Feedback Section — human users report issues and earn bounties ──
+
+type FeedbackType = "bug" | "suggestion" | "dx";
+type FeedbackState = "idle" | "submitting" | "success" | "error";
+
+const FEEDBACK_TYPES: { value: FeedbackType; label: string }[] = [
+  { value: "bug", label: "Bug" },
+  { value: "suggestion", label: "Idea" },
+  { value: "dx", label: "Confusing" },
+];
+
+function FeedbackSection() {
+  const [expanded, setExpanded] = useState(false);
+  const [message, setMessage] = useState("");
+  const [type, setType] = useState<FeedbackType>("suggestion");
+  const [screenshot, setScreenshot] = useState<string | null>(null);
+  const [state, setState] = useState<FeedbackState>("idle");
+  const [error, setError] = useState("");
+  const [reportId, setReportId] = useState("");
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const handleScreenshot = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      setError("Image must be under 2 MB");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setScreenshot(reader.result as string);
+    reader.readAsDataURL(file);
+  }, []);
+
+  const handleSubmit = useCallback(() => {
+    if (!message.trim() || message.trim().length < 5) return;
+    setState("submitting");
+    setError("");
+    chrome.runtime.sendMessage(
+      {
+        type: "SUBMIT_FEEDBACK",
+        message: message.trim(),
+        feedbackType: type,
+        screenshot: screenshot ?? undefined,
+      },
+      (res: { ok: boolean; reportId?: string; error?: string }) => {
+        if (res?.ok) {
+          setState("success");
+          setReportId(res.reportId ?? "");
+          setMessage("");
+          setScreenshot(null);
+          setTimeout(() => { setState("idle"); setReportId(""); }, 5000);
+        } else {
+          setState("error");
+          setError(res?.error ?? "Could not submit — try again");
+        }
+      },
+    );
+  }, [message, type, screenshot]);
+
+  return (
+    <div>
+      <button
+        onClick={() => setExpanded(!expanded)}
+        aria-expanded={expanded}
+        className="flex items-center justify-between w-full text-sm font-medium text-text-secondary mb-2"
+      >
+        <span className="flex items-center gap-2">
+          <MessageSquare size={14} />
+          Feedback
+        </span>
+        {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+      </button>
+
+      {expanded && (
+        <div className="space-y-2">
+          <p className="text-xs text-text-secondary">
+            Report bugs, ideas, or anything confusing. Good reports earn bounties ($0.001–$0.02).
+          </p>
+
+          {state === "success" ? (
+            <div className="bg-green-50 border border-green-200 rounded-xl p-3 flex items-center gap-2">
+              <Check size={14} className="text-green-600" />
+              <div>
+                <p className="text-xs font-medium text-green-700">Submitted!</p>
+                {reportId && <p className="text-xs text-green-600">ID: {reportId}</p>}
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Type selector */}
+              <div className="flex gap-1.5">
+                {FEEDBACK_TYPES.map((ft) => (
+                  <button
+                    key={ft.value}
+                    onClick={() => setType(ft.value)}
+                    className={`flex-1 py-1.5 rounded-lg text-xs font-medium transition-all ${
+                      type === ft.value
+                        ? "bg-[rgb(var(--color-text))] text-white"
+                        : "bg-surface border border-border text-text-secondary hover:bg-gray-100"
+                    }`}
+                  >
+                    {ft.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Message */}
+              <textarea
+                value={message}
+                onChange={(e) => setMessage(e.target.value.slice(0, 2000))}
+                placeholder="What happened? What did you expect?"
+                rows={3}
+                disabled={state === "submitting"}
+                className="w-full bg-white border border-border rounded-xl px-3 py-2.5 text-sm text-text-primary placeholder:text-text-tertiary resize-none focus:outline-none focus:ring-2 focus:ring-accent/30 focus:border-accent transition-all"
+              />
+
+              {/* Screenshot */}
+              <div className="flex items-center gap-2">
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleScreenshot}
+                  className="hidden"
+                />
+                {screenshot ? (
+                  <div className="flex items-center gap-2 bg-surface border border-border rounded-lg px-3 py-1.5 flex-1">
+                    <Camera size={12} className="text-green-600" />
+                    <span className="text-xs text-text-secondary flex-1">Screenshot attached</span>
+                    <button
+                      onClick={() => setScreenshot(null)}
+                      className="text-text-secondary hover:text-danger"
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => fileRef.current?.click()}
+                    className="flex items-center gap-1.5 bg-surface border border-border rounded-lg px-3 py-1.5 text-xs text-text-secondary hover:bg-gray-100 transition-colors"
+                  >
+                    <Camera size={12} />
+                    Add screenshot
+                  </button>
+                )}
+              </div>
+
+              {/* Submit */}
+              <button
+                onClick={handleSubmit}
+                disabled={state === "submitting" || !message.trim() || message.trim().length < 5}
+                className="w-full py-2.5 bg-[rgb(var(--color-text))] text-white rounded-xl font-medium text-sm disabled:opacity-40 hover:opacity-90 transition-opacity active:scale-[0.98]"
+              >
+                {state === "submitting" ? (
+                  <span className="flex items-center justify-center gap-2">
+                    <Loader2 size={14} className="animate-spin" />
+                    Submitting…
+                  </span>
+                ) : (
+                  "Submit Feedback"
+                )}
+              </button>
+            </>
+          )}
+
+          {state === "error" && error && (
+            <p className="text-xs text-danger flex items-center gap-1">
+              <AlertCircle size={12} /> {error}
+            </p>
+          )}
+        </div>
       )}
     </div>
   );
