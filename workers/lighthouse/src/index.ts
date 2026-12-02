@@ -379,10 +379,14 @@ app.use("*", cors());
 // ── Request body size guard (#147) ──
 // Reject oversized payloads early to avoid wasting Worker CPU/memory.
 const MAX_BODY_BYTES = 8192; // 8 KB — generous for any valid API request
+const MAX_REPORT_BODY_BYTES = 512 * 1024; // 512 KB — reports may include base64 screenshots
 app.use("*", async (c, next) => {
   const cl = c.req.header("Content-Length");
-  if (cl && parseInt(cl, 10) > MAX_BODY_BYTES) {
-    return c.json({ ok: false, reason: "body_too_large", hint: `Max request body is ${MAX_BODY_BYTES} bytes` }, 413);
+  if (cl) {
+    const limit = c.req.path === "/report" ? MAX_REPORT_BODY_BYTES : MAX_BODY_BYTES;
+    if (parseInt(cl, 10) > limit) {
+      return c.json({ ok: false, reason: "body_too_large", hint: `Max request body is ${limit} bytes` }, 413);
+    }
   }
   await next();
 });

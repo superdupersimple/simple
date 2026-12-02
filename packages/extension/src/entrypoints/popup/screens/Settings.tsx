@@ -987,13 +987,34 @@ function FeedbackSection() {
   const handleScreenshot = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (file.size > 2 * 1024 * 1024) {
-      setError("Image must be under 2 MB");
+    if (file.size > 5 * 1024 * 1024) {
+      setError("Image must be under 5 MB");
       return;
     }
-    const reader = new FileReader();
-    reader.onload = () => setScreenshot(reader.result as string);
-    reader.readAsDataURL(file);
+    const img = new Image();
+    const url = URL.createObjectURL(file);
+    img.onload = () => {
+      const MAX_DIM = 800;
+      let { width, height } = img;
+      if (width > MAX_DIM || height > MAX_DIM) {
+        const scale = MAX_DIM / Math.max(width, height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(img, 0, 0, width, height);
+      const compressed = canvas.toDataURL("image/jpeg", 0.7);
+      setScreenshot(compressed);
+      URL.revokeObjectURL(url);
+    };
+    img.onerror = () => {
+      setError("Could not read image");
+      URL.revokeObjectURL(url);
+    };
+    img.src = url;
   }, []);
 
   const handleSubmit = useCallback(() => {
