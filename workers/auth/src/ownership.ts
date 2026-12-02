@@ -27,15 +27,37 @@ export async function verifyWalletOwnership(args: {
   walletAddress: string;
   signedMessage: string;
   signature: string;
+  consentHandle?: string;
   deriveSA: (eoa: string) => Promise<string>;
 }): Promise<OwnershipResult> {
-  const { walletAddress, signedMessage, signature, deriveSA } = args;
+  const { walletAddress, signedMessage, signature, consentHandle, deriveSA } = args;
 
   if (!signedMessage.startsWith("Simple: Authorize MCP access")) {
     return { ok: false, status: 400, message: "Signed message is not a Simple MCP authorization" };
   }
   if (!signedMessage.toLowerCase().includes(walletAddress.toLowerCase())) {
     return { ok: false, status: 400, message: "Signed message does not match wallet address" };
+  }
+
+  // Verify session binding — signature must be bound to this consent handle (#156)
+  if (consentHandle) {
+    const sessionMatch = signedMessage.match(/Session: ([a-zA-Z0-9_-]+)/);
+    if (!sessionMatch) {
+      return { ok: false, status: 400, message: "Signature missing session binding — please re-authorize" };
+    }
+    if (!consentHandle.startsWith(sessionMatch[1])) {
+      return { ok: false, status: 400, message: "Signature not bound to this consent session" };
+    }
+  }
+
+  // Verify timestamp — reject signatures older than 5 minutes (#156)
+  const timeMatch = signedMessage.match(/Time: (\d+)/);
+  if (timeMatch) {
+    const sigTime = parseInt(timeMatch[1], 10);
+    const now = Math.floor(Date.now() / 1000);
+    if (now - sigTime > 5 * 60) {
+      return { ok: false, status: 400, message: "Consent signature expired (>5 minutes old)" };
+    }
   }
 
   let signerEoa: string;

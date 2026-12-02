@@ -5,6 +5,9 @@ import { verifyWalletOwnership } from "./ownership.js";
 const consentMessage = (addr: string, client = "Cursor") =>
   `Simple: Authorize MCP access\nWallet: ${addr}\nClient: ${client}`;
 
+const consentMessageWithSession = (addr: string, handle: string, ts?: number, client = "Cursor") =>
+  `Simple: Authorize MCP access\nWallet: ${addr}\nClient: ${client}\nSession: ${handle.slice(0, 16)}\nTime: ${ts ?? Math.floor(Date.now() / 1000)}`;
+
 // A deterministic fake SA for a given EOA (tests don't need the real factory).
 const fakeSA = (eoa: string) => `0x5a${eoa.slice(4).toLowerCase()}`;
 
@@ -128,5 +131,104 @@ describe("verifyWalletOwnership", () => {
       expect(res.eoa).toBe(eoa);
       expect(res.smartAccount).toBe(sa);
     }
+  });
+
+  // ── Consent session binding (#156) ──
+
+  it("accepts a session-bound signature matching the consent handle", async () => {
+    const account = privateKeyToAccount(generatePrivateKey());
+    const eoa = account.address;
+    const handle = "abc123def456ghij_longer_suffix";
+    const msg = consentMessageWithSession(eoa, handle);
+    const signature = await account.signMessage({ message: msg });
+
+    const res = await verifyWalletOwnership({
+      walletAddress: eoa,
+      signedMessage: msg,
+      signature,
+      consentHandle: handle,
+      deriveSA: async (e) => fakeSA(e),
+    });
+    expect(res.ok).toBe(true);
+  });
+
+  it("rejects when session prefix does not match consent handle (#156)", async () => {
+    const account = privateKeyToAccount(generatePrivateKey());
+    const eoa = account.address;
+    const realHandle = "real_handle_12345678";
+    const fakeHandle = "fake_handle_99999999";
+    const msg = consentMessageWithSession(eoa, fakeHandle);
+    const signature = await account.signMessage({ message: msg });
+
+    const res = await verifyWalletOwnership({
+      walletAddress: eoa,
+      signedMessage: msg,
+      signature,
+      consentHandle: realHandle,
+      deriveSA: async (e) => fakeSA(e),
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.status).toBe(400);
+      expect(res.message).toContain("not bound");
+    }
+  });
+
+  it("rejects when consent handle is provided but signature has no Session field (#156)", async () => {
+    const account = privateKeyToAccount(generatePrivateKey());
+    const eoa = account.address;
+    const msg = consentMessage(eoa); // old format, no Session
+    const signature = await account.signMessage({ message: msg });
+
+    const res = await verifyWalletOwnership({
+      walletAddress: eoa,
+      signedMessage: msg,
+      signature,
+      consentHandle: "some_handle_12345",
+      deriveSA: async (e) => fakeSA(e),
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.status).toBe(400);
+      expect(res.message).toContain("missing session binding");
+    }
+  });
+
+  it("rejects expired signatures (>5 minutes old) (#156)", async () => {
+    const account = privateKeyToAccount(generatePrivateKey());
+    const eoa = account.address;
+    const handle = "expired_handle_1234";
+    const oldTs = Math.floor(Date.now() / 1000) - 6 * 60; // 6 minutes ago
+    const msg = consentMessageWithSession(eoa, handle, oldTs);
+    const signature = await account.signMessage({ message: msg });
+
+    const res = await verifyWalletOwnership({
+      walletAddress: eoa,
+      signedMessage: msg,
+      signature,
+      consentHandle: handle,
+      deriveSA: async (e) => fakeSA(e),
+    });
+    expect(res.ok).toBe(false);
+    if (!res.ok) {
+      expect(res.status).toBe(400);
+      expect(res.message).toContain("expired");
+    }
+  });
+
+  it("allows signatures without consentHandle (backward compat for headless flow)", async () => {
+    const account = privateKeyToAccount(generatePrivateKey());
+    const eoa = account.address;
+    const msg = consentMessage(eoa);
+    const signature = await account.signMessage({ message: msg });
+
+    // No consentHandle → session check is skipped
+    const res = await verifyWalletOwnership({
+      walletAddress: eoa,
+      signedMessage: msg,
+      signature,
+      deriveSA: async (e) => fakeSA(e),
+    });
+    expect(res.ok).toBe(true);
   });
 });

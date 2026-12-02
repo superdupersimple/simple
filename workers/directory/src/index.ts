@@ -20,6 +20,31 @@ const app = new Hono<{ Bindings: Env }>();
 
 app.use("*", cors());
 
+// ── Unified error shape middleware (#160) ──
+// Augments RFC 7807 error responses with Simple's {ok, reason, message, hint} fields
+// for consistency across the platform. Both shapes are present — no breaking change.
+app.use("*", async (c, next) => {
+  await next();
+  if (c.res.status >= 400 && c.res.headers.get("content-type")?.includes("json")) {
+    const body = await c.res.text();
+    try {
+      const parsed = JSON.parse(body);
+      if (parsed.type === "about:blank" && !("ok" in parsed)) {
+        const unified = {
+          ...parsed,
+          ok: false,
+          reason: (parsed.detail ?? parsed.title ?? "unknown").toLowerCase().replace(/[^a-z0-9]+/g, "_"),
+          message: parsed.detail ?? parsed.title,
+        };
+        c.res = new Response(JSON.stringify(unified), {
+          status: c.res.status,
+          headers: c.res.headers,
+        });
+      }
+    } catch { /* not JSON, skip */ }
+  }
+});
+
 // ── Capability manifest ──
 app.get("/.well-known/directory.json", (c) => {
   return c.json({

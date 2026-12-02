@@ -313,9 +313,11 @@ function consentPage(
         document.getElementById("walletDisplay").textContent = walletAddress;
         document.getElementById("walletAddressInput").value = walletAddress;
 
-        // Sign authorization message
+        // Sign authorization message — bind to consent session + timestamp (#156)
         document.getElementById("status").textContent = "Sign the message in your wallet...";
-        const message = "Simple: Authorize MCP access\\nWallet: " + walletAddress + "\\nClient: ${clientName}";
+        const consentHandle = document.querySelector('input[name="handle"]').value;
+        const ts = Math.floor(Date.now() / 1000);
+        const message = "Simple: Authorize MCP access\\nWallet: " + walletAddress + "\\nClient: ${clientName}\\nSession: " + consentHandle.slice(0, 16) + "\\nTime: " + ts;
         // personal_sign expects [hex-encoded message, address]
         const msgHex = "0x" + Array.from(new TextEncoder().encode(message)).map(b => b.toString(16).padStart(2, "0")).join("");
         const signature = await provider.request({
@@ -408,11 +410,12 @@ async function handleAuthorizeCallback(request: Request, env: Env): Promise<Resp
   }
 
   // Prove ownership (recover the EOA signer; accept connect-by-EOA or
-  // connect-by-Smart-Account). See verifyWalletOwnership for the rationale.
+  // connect-by-Smart-Account). Bind signature to this consent handle (#156).
   const ownership = await verifyWalletOwnership({
     walletAddress,
     signedMessage,
     signature,
+    consentHandle: handle,
     deriveSA: (e) => deriveSmartAccount(e, env),
   });
   if (!ownership.ok) {

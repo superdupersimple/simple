@@ -164,28 +164,110 @@ export function Approve({ onDone }: { onDone: () => void }) {
   // ── Sign typed data request ──
   if (approval.method === "eth_signTypedData_v4") {
     const typedData = approval.params.typedData as Record<string, unknown>;
+    const msg = (typedData.message ?? {}) as Record<string, unknown>;
+    const primaryType = typedData.primaryType as string | undefined;
+
+    // Decode known typed-data schemas into human-readable summaries (#165)
+    const decoded = (() => {
+      try {
+        const truncAddr = (a: string) => a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "?";
+        const formatAmt = (v: string | bigint, decimals = 6) => {
+          const n = Number(BigInt(String(v))) / 10 ** decimals;
+          return `$${n.toFixed(n < 0.01 ? 6 : n < 1 ? 4 : 2)}`;
+        };
+
+        // EIP-3009: TransferWithAuthorization (moves tokens from your wallet)
+        if (primaryType === "TransferWithAuthorization" && msg.from && msg.to && msg.value) {
+          return {
+            title: "Transfer authorization",
+            summary: `Send ${formatAmt(msg.value as string)} to ${truncAddr(msg.to as string)}`,
+            detail: `From: ${truncAddr(msg.from as string)}`,
+            risk: true,
+          };
+        }
+
+        // EIP-3009: ReceiveWithAuthorization
+        if (primaryType === "ReceiveWithAuthorization" && msg.from && msg.to && msg.value) {
+          return {
+            title: "Receive authorization",
+            summary: `Receive ${formatAmt(msg.value as string)} from ${truncAddr(msg.from as string)}`,
+            detail: `To: ${truncAddr(msg.to as string)}`,
+            risk: false,
+          };
+        }
+
+        // EIP-2612: Permit (approve spending)
+        if (primaryType === "Permit" && msg.owner && msg.spender && msg.value) {
+          return {
+            title: "Spending approval",
+            summary: `Approve ${formatAmt(msg.value as string)} spending by ${truncAddr(msg.spender as string)}`,
+            detail: `Owner: ${truncAddr(msg.owner as string)}`,
+            risk: true,
+          };
+        }
+
+        return null;
+      } catch {
+        return null;
+      }
+    })();
+
     return (
       <div className="flex flex-col h-screen">
         <div className="flex-1 flex flex-col items-center px-8 pt-8">
           <div className="w-14 h-14 bg-accent/10 rounded-2xl flex items-center justify-center mb-5">
             <span className="text-2xl font-bold text-accent">$</span>
           </div>
-          <h1 className="text-xl font-semibold mb-2">Sign typed data</h1>
+          <h1 className="text-xl font-semibold mb-2">
+            {decoded ? decoded.title : "Sign typed data"}
+          </h1>
           <p className="text-sm text-text-secondary mb-4">
             <span className="font-medium text-text-primary">{originDisplay}</span> wants you to sign:
           </p>
-          <div className="w-full bg-surface border border-border rounded-xl p-4 mb-6 max-h-48 overflow-y-auto">
-            <p className="text-xs font-mono text-text-primary break-all whitespace-pre-wrap">
-              {JSON.stringify(typedData.message ?? typedData, null, 2).slice(0, 800)}
-            </p>
-          </div>
+
+          {decoded ? (
+            <>
+              {decoded.risk && (
+                <div className="w-full bg-red-500/10 border border-red-500/30 rounded-xl p-3 mb-4">
+                  <p className="text-sm font-semibold text-red-400 mb-1">⚠️ Moves funds</p>
+                  <p className="text-xs text-red-300/80">
+                    This authorizes a transfer of funds from your wallet.
+                  </p>
+                </div>
+              )}
+              <div className="w-full bg-surface border border-border rounded-xl p-4 mb-3">
+                <p className="text-lg font-semibold text-text-primary mb-1">{decoded.summary}</p>
+                <p className="text-xs text-text-secondary">{decoded.detail}</p>
+              </div>
+              <details className="w-full mb-6">
+                <summary className="text-xs text-text-secondary cursor-pointer hover:text-text-primary">
+                  Show raw data
+                </summary>
+                <div className="w-full bg-surface border border-border rounded-xl p-3 mt-2 max-h-32 overflow-y-auto">
+                  <p className="text-xs font-mono text-text-primary break-all whitespace-pre-wrap">
+                    {JSON.stringify(msg, null, 2).slice(0, 800)}
+                  </p>
+                </div>
+              </details>
+            </>
+          ) : (
+            <div className="w-full bg-surface border border-border rounded-xl p-4 mb-6 max-h-48 overflow-y-auto">
+              <p className="text-xs font-mono text-text-primary break-all whitespace-pre-wrap">
+                {JSON.stringify(msg, null, 2).slice(0, 800)}
+              </p>
+            </div>
+          )}
         </div>
         <div className="px-8 pb-8 space-y-3">
           <button
             onClick={handleApprove}
-            className="w-full py-3.5 bg-[rgb(var(--color-text))] text-white rounded-xl font-medium text-base hover:opacity-90 transition-opacity active:scale-[0.98]"
+            className={`w-full py-3.5 rounded-xl font-medium text-base transition-opacity active:scale-[0.98] ${
+              decoded?.risk
+                ? "bg-red-500 text-white hover:bg-red-600"
+                : "bg-[rgb(var(--color-text))] text-white hover:opacity-90"
+            }`}
           >
-            Sign
+            {decoded?.risk ? "Approve transfer" : "Sign"}
           </button>
           <button
             onClick={handleReject}
