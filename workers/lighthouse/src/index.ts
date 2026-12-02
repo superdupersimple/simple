@@ -1708,15 +1708,37 @@ app.get("/history/:eoa", async (c) => {
       allTxs.push(tx);
     }
 
+    // Aggregate Transfer events from the same tx + direction into one record.
+    // A batched UserOp (e.g. faucet drip: $0.007→SA + $0.003→EOA) should show
+    // as one "+$0.01 Received" rather than two separate line items.
+    const eoaLower = eoa; // already lowercased above
+    const grouped = new Map<string, Record<string, unknown>>();
+    for (const raw of allTxs) {
+      const tx = raw as { txHash?: string; from?: string; to?: string; amount?: string };
+      const direction = tx.from?.toLowerCase() === eoaLower ? "send" : "receive";
+      const key = `${tx.txHash ?? ""}:${direction}`;
+      const existing = grouped.get(key);
+      if (existing) {
+        const prevAmt = BigInt((existing.amount as string) ?? "0");
+        const curAmt = BigInt(tx.amount ?? "0");
+        const sum = prevAmt + curAmt;
+        existing.amount = sum.toString();
+        existing.amountUsd = "$" + (Number(sum) / 1e6).toFixed(4);
+      } else {
+        grouped.set(key, { ...(raw as Record<string, unknown>) });
+      }
+    }
+    const aggregated = Array.from(grouped.values());
+
     // Sort by timestamp descending (newest first)
-    allTxs.sort((a: unknown, b: unknown) => {
+    aggregated.sort((a, b) => {
       const ta = (a as { timestamp?: string }).timestamp ?? "";
       const tb = (b as { timestamp?: string }).timestamp ?? "";
       return tb.localeCompare(ta);
     });
 
     const source = forceOnchain ? "onchain" : (onchainTxs.length > 0 ? "hybrid" : "kv");
-    return c.json({ ok: true, total: allTxs.length, source, transactions: allTxs.slice(0, limit) });
+    return c.json({ ok: true, total: aggregated.length, source, transactions: aggregated.slice(0, limit) });
   } catch (e) {
     return c.json({ ok: false, reason: "history_error", error: (e as Error).message }, 500);
   }

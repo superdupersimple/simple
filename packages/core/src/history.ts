@@ -345,12 +345,28 @@ export async function getActivity(
     visible.push(item);
   }
 
+  // Aggregate items from the same tx + direction into a single line item.
+  // A batched UserOp (e.g. faucet drip: $0.007→SA + $0.003→EOA) should show
+  // as one "+$0.01 Received" rather than two separate entries.
+  const grouped = new Map<string, ActivityItem>();
+  for (const item of visible) {
+    const key = `${item.txHash}:${item.type}`;
+    const existing = grouped.get(key);
+    if (existing) {
+      const summed = parseFloat(existing.amount) + parseFloat(item.amount);
+      existing.amount = summed.toFixed(summed < 0.01 ? 6 : summed < 1 ? 4 : 2);
+    } else {
+      grouped.set(key, { ...item });
+    }
+  }
+  const aggregated = Array.from(grouped.values());
+
   // Sort by timestamp descending
-  visible.sort((a, b) => {
+  aggregated.sort((a, b) => {
     return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
   });
 
-  return visible;
+  return aggregated;
 }
 
 /** @deprecated No longer needed — fetches directly from Brale */

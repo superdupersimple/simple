@@ -157,10 +157,12 @@ describe("getActivity filtering", () => {
     const { getActivity } = await import("./history");
     const older = makeItem({
       id: "0xold",
+      txHash: "0xold_tx",
       timestamp: "2026-01-01T00:00:00Z",
     });
     const newer = makeItem({
       id: "0xnew",
+      txHash: "0xnew_tx",
       timestamp: "2026-11-25T00:00:00Z",
     });
 
