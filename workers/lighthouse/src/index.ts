@@ -1359,7 +1359,16 @@ app.post("/agent", async (c) => {
   }
 
   try {
-    const txHash = await sendDrip(c.env, funderSA, [{ recipient: sa, amount: dripAmount }]);
+    // Split drip: SA gets the main balance, EOA gets a small float for x402 payments (#152)
+    const eoaFloat = dripAmount * 3n / 10n; // 30% → EOA for x402 (3 reports)
+    const saAmount = dripAmount - eoaFloat;  // 70% → SA for sends/swarm
+    const transfers: { recipient: `0x${string}`; amount: bigint }[] = [
+      { recipient: sa as `0x${string}`, amount: saAmount },
+    ];
+    if (eoaFloat > 0n) {
+      transfers.push({ recipient: eoa as `0x${string}`, amount: eoaFloat });
+    }
+    const txHash = await sendDrip(c.env, funderSA, transfers);
     await c.env.FUNDED.put(`funded:${eoa.toLowerCase()}`, new Date().toISOString());
     await incrementFaucetCounters(c.env, ip);
 
@@ -1375,6 +1384,10 @@ app.post("/agent", async (c) => {
       wallet,
       funded,
       txHash,
+      split: {
+        sa: `$${(Number(saAmount) / 1e6).toFixed(4)}`,
+        eoa: `$${(Number(eoaFloat) / 1e6).toFixed(4)}`,
+      },
       ...(selfCustody ? {} : {
         signing: {
           note: "Sign with @noble/curves (zero deps, pure JS/TS). No ethers, no viem needed.",
