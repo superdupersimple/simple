@@ -139,7 +139,7 @@ export default defineUnlistedScript(() => {
     uuid: "d4f3c1a0-simple-wallet-eip6963",
     name: "Simple",
     icon: ICON_SVG,
-    rdns: "xyz.simple.wallet",
+    rdns: "com.superdupersimple.wallet",
   };
 
   function announceProvider() {

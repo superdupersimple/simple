@@ -19,20 +19,21 @@
     "gasless"
   ],
   "type": "module",
-  "main": "src/index.ts",
-  "types": "src/index.ts",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
   "exports": {
-    ".": "./src/index.ts",
-    "./wallet": "./src/wallet.ts",
-    "./relay": "./src/relay.ts",
-    "./send": "./src/send.ts",
-    "./receipts": "./src/receipts.ts",
-    "./sweep": "./src/sweep.ts",
-    "./report": "./src/report.ts",
-    "./constants": "./src/constants.ts",
-    "./types": "./src/types.ts"
+    ".": { "import": "./dist/index.js", "types": "./dist/index.d.ts" },
+    "./wallet": { "import": "./dist/wallet.js", "types": "./dist/wallet.d.ts" },
+    "./relay": { "import": "./dist/relay.js", "types": "./dist/relay.d.ts" },
+    "./send": { "import": "./dist/send.js", "types": "./dist/send.d.ts" },
+    "./receipts": { "import": "./dist/receipts.js", "types": "./dist/receipts.d.ts" },
+    "./sweep": { "import": "./dist/sweep.js", "types": "./dist/sweep.d.ts" },
+    "./report": { "import": "./dist/report.js", "types": "./dist/report.d.ts" },
+    "./constants": { "import": "./dist/constants.js", "types": "./dist/constants.d.ts" },
+    "./types": { "import": "./dist/types.js", "types": "./dist/types.d.ts" }
   },
   "files": [
+    "dist",
     "src",
     "tsconfig.json",
     "README.md"
@@ -50,6 +51,8 @@
     "vitest": "^5.1.1"
   },
   "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "prepublishOnly": "npm run build",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   }

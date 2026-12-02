@@ -122,12 +122,18 @@ export function Approve({ onDone }: { onDone: () => void }) {
             <span className="font-medium text-text-primary">{originDisplay}</span> wants you to sign:
           </p>
           {isRawHash && (
-            <p className="text-xs text-text-secondary mb-2">
-              Transaction hash (UserOp)
-            </p>
+            <div className="w-full bg-red-500/10 border border-red-500/30 rounded-xl p-3 mb-4">
+              <p className="text-sm font-semibold text-red-400 mb-1">⚠️ Raw hash signing</p>
+              <p className="text-xs text-red-300/80 leading-relaxed">
+                This is a raw transaction hash. Signing it may authorize a transfer
+                of funds from your wallet. Only proceed if you trust this site and
+                understand what you are approving.
+              </p>
+            </div>
           )}
           <div className="w-full bg-surface border border-border rounded-xl p-4 mb-6 max-h-48 overflow-y-auto">
             <p className={`text-sm font-mono text-text-primary break-all ${isRawHash ? "" : "whitespace-pre-wrap"}`}>
+              {isRawHash && <span className="text-xs text-text-secondary block mb-1">Hash (hex):</span>}
               {displayMessage.slice(0, 500)}
               {displayMessage.length > 500 && "…"}
             </p>
@@ -136,9 +142,13 @@ export function Approve({ onDone }: { onDone: () => void }) {
         <div className="px-8 pb-8 space-y-3">
           <button
             onClick={handleApprove}
-            className="w-full py-3.5 bg-[rgb(var(--color-text))] text-white rounded-xl font-medium text-base hover:opacity-90 transition-opacity active:scale-[0.98]"
+            className={`w-full py-3.5 rounded-xl font-medium text-base transition-opacity active:scale-[0.98] ${
+              isRawHash
+                ? "bg-red-500 text-white hover:bg-red-600"
+                : "bg-[rgb(var(--color-text))] text-white hover:opacity-90"
+            }`}
           >
-            Sign
+            {isRawHash ? "Sign (risky)" : "Sign"}
           </button>
           <button
             onClick={handleReject}

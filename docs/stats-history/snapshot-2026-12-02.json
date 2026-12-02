@@ -1,0 +1,70 @@
+{
+  "timestamp": "2026-12-02T10:33:27.000Z",
+  "metrics": {
+    "lighthouse": {
+      "funderBalance": "$11.51",
+      "dripsRemaining": 1151,
+      "todayDrips": 4,
+      "pool": "available"
+    },
+    "paymaster": {
+      "depositRusd": 91.593959
+    },
+    "funded": {
+      "kvCount": 504,
+      "note": "KV count is a floor — post-Nov-29 records may be in DO only"
+    },
+    "balances": {
+      "nonZero": 385,
+      "zero": 119,
+      "totalUsd": 31.985,
+      "topWallets": [
+        {
+          "eoa": "0xaeadc953d6...",
+          "usd": 15.109
+        },
+        {
+          "eoa": "0x8d9ec16ecb...",
+          "usd": 11.5122
+        },
+        {
+          "eoa": "0xcddfeece13...",
+          "usd": 0.9082
+        },
+        {
+          "eoa": "0xc809bdd696...",
+          "usd": 0.5
+        },
+        {
+          "eoa": "0xfc6c06941a...",
+          "usd": 0.1129
+        }
+      ]
+    },
+    "transactions": {
+      "txHashFiles": 27,
+      "totalTxHashes": 31407,
+      "runnerReportedTotal": 7550,
+      "largestFile": [
+        "swarm-txhashes-recycle-1795975184362.txt",
+        20829
+      ]
+    },
+    "swarmAgents": {
+      "files": {
+        "swarm-agents.json": 1000,
+        "swarm-blast-agents-100-1795965157563.json": 100,
+        "swarm-blast-agents-1000-1795965407765.json": 1000,
+        "swarm-blast-agents-10000-recycle-1795984914474.json": 10000,
+        "swarm-blast-agents-500-1795972861614.json": 500
+      },
+      "totalAcrossFiles": 12600
+    },
+    "today": {
+      "transfersLast12h": 33,
+      "faucetDrips": 6,
+      "returnsToLighthouse": 8,
+      "totalVolumeUsd": 0.6009
+    }
+  }
+}

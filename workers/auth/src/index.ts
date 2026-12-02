@@ -420,21 +420,38 @@ async function handleAuthorizeCallback(request: Request, env: Env): Promise<Resp
   }
   const { eoa, smartAccount } = ownership;
 
-  // Approve consent (binds the handle)
-  const approved = await oauth.approveConsent(request, handle);
+  // Approve consent (binds the handle). The OAuth SDK requires the consent
+  // cookie from GET /authorize — without it, approveConsent throws. (#150)
+  let approved;
+  try {
+    approved = await oauth.approveConsent(request, handle);
+  } catch {
+    return new Response(
+      "Consent session expired or missing. Please restart the authorization flow by visiting the original authorize URL.",
+      { status: 400, headers: { "Content-Type": "text/plain" } },
+    );
+  }
 
   // Complete authorization. `eoa` is the signer (lighthouse derives the SA from
   // it for sends/balance); `walletAddress` is the user-facing Smart Account.
-  const { redirectTo } = await oauth.completeAuthorization({
-    request: approved.request,
-    userId: eoa,
-    metadata: { label: `Simple Wallet ${smartAccount.slice(0, 6)}...${smartAccount.slice(-4)}` },
-    scope: approved.request.scope.filter((s: string) => SCOPES.includes(s)),
-    props: {
-      walletAddress: smartAccount,
-      eoa,
-    } as AuthProps,
-  } as CompleteAuthorizationOptions);
+  let redirectTo: string;
+  try {
+    ({ redirectTo } = await oauth.completeAuthorization({
+      request: approved.request,
+      userId: eoa,
+      metadata: { label: `Simple Wallet ${smartAccount.slice(0, 6)}...${smartAccount.slice(-4)}` },
+      scope: approved.request.scope.filter((s: string) => SCOPES.includes(s)),
+      props: {
+        walletAddress: smartAccount,
+        eoa,
+      } as AuthProps,
+    } as CompleteAuthorizationOptions));
+  } catch {
+    return new Response(
+      "Authorization failed. The consent session may have expired. Please restart the flow.",
+      { status: 400, headers: { "Content-Type": "text/plain" } },
+    );
+  }
 
   const responseHeaders = new Headers(approved.headers);
   responseHeaders.set("Location", redirectTo);

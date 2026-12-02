@@ -1162,7 +1162,9 @@ async function handleDappRequest(
       try {
         const { privateKeyToAccount } = await import("viem/accounts");
         const account = privateKeyToAccount(keys.evmPrivateKeyHex);
-        const hexMsg = message.startsWith("0x") ? message : `0x${Buffer.from(message).toString("hex")}`;
+        const hexMsg = message.startsWith("0x")
+          ? message
+          : `0x${Array.from(new TextEncoder().encode(message)).map(b => b.toString(16).padStart(2, "0")).join("")}`;
         const sig = await account.signMessage({ message: { raw: hexMsg as `0x${string}` } });
         return sig;
       } finally {
