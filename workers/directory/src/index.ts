@@ -424,6 +424,26 @@ app.post("/services/prune", async (c) => {
   return c.json({ ok: true, pruned, prunedIds });
 });
 
+// ── llms.txt — machine-readable discoverability (#159) ──
+app.get("/llms.txt", (c) => {
+  c.header("Content-Type", "text/plain; charset=utf-8");
+  c.header("Access-Control-Allow-Origin", "*");
+  c.header("Cache-Control", "public, max-age=3600");
+  return c.body(`# Simple Directory
+> @username registry for Simple wallets. Resolve names to addresses, register services.
+
+## Endpoints
+- Resolve: GET /resolve/:username → {"ok":true,"address":"0x...","destination":"0x...","routes":[...]}
+- Register: POST /register {"name":"alice","address":"0x...","signature":"..."}
+- Services: GET /services/:address, POST /services/register
+- Search: GET /search?q=keyword
+
+## Related
+- Lighthouse API: https://api.superdupersimple.com/openapi.json
+- Full docs: https://api.superdupersimple.com/skill
+`);
+});
+
 export default app;
 
 // ── Helpers ──

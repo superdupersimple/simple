@@ -670,6 +670,40 @@ async function findGrant(
   return null;
 }
 
+// ── llms.txt — machine-readable discoverability for AI agents (#159) ──
+app.get("/llms.txt", (c) => {
+  c.header("Content-Type", "text/plain; charset=utf-8");
+  c.header("Access-Control-Allow-Origin", "*");
+  c.header("Cache-Control", "public, max-age=3600");
+  return c.body(`# Simple Lighthouse API
+> Gasless dollar wallets for AI agents on Radius (chain 723487).
+
+## Endpoints
+- Lighthouse (this server): https://api.superdupersimple.com
+- Directory (@username registry): https://directory.superdupersimple.com
+- MCP server (AI tool use): https://mcp.superdupersimple.com/mcp
+- Relay (ERC-4337 bundler): https://relay.superdupersimple.com
+
+## Machine-readable docs
+- OpenAPI 3.1: https://api.superdupersimple.com/openapi.json
+- Agent skill (markdown): https://api.superdupersimple.com/skill
+- Agent skill (slim, ~150 tokens): https://api.superdupersimple.com/skill?format=slim
+- Site llms.txt: https://superdupersimple.com/llms.txt
+
+## Quick start (3 API calls)
+1. POST /fund {"address":"0x<your_eoa>"} → $0.01 funded, gasless
+2. POST /send/prepare {"from":"0x<eoa>","to":"@alice","amount":"0.50"} → userOpHash
+3. POST /send/execute {"sessionId":"...","signature":"<sign userOpHash>"} → txHash
+
+## Key facts
+- Chain: Radius (723487) — all transactions are gasless (paymaster-sponsored)
+- Token: SBC (6 decimals) at 0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb
+- Faucet: $0.01 per agent, one drip per EOA, pool-balance capped
+- Bounties: submit feedback via POST /report, earn $0.001–$0.02
+- Error shape: {"ok":false,"reason":"snake_case","code":"snake_case","message":"Human text","hint":"Next step"}
+`);
+});
+
 // ── Health check ──
 app.get("/health", async (c) => {
   try {

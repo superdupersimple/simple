@@ -95,7 +95,7 @@ const oauthServer = new OAuthResourceServer<Env, AuthProps>({
     resource: "https://mcp.superdupersimple.com/mcp",
     authorization_servers: ["https://auth.superdupersimple.com"],
   },
-  requiredScopes: ["mcp:read", "mcp:send", "mcp:admin"],
+  requiredScopes: ["mcp:read", "mcp:send"],
   validateToken: (env) => env.AUTH_SERVER.validateToken,
   handler: {
     async fetch(
@@ -253,7 +253,8 @@ export default {
         auth: "https://auth.superdupersimple.com",
         auth_headless: { challenge: "/auth/challenge", token: "/auth/token" },
         docs: "https://api.superdupersimple.com/skill",
-        capabilities: ["mcp:read", "mcp:send", "mcp:admin"],
+        capabilities: ["mcp:read", "mcp:send"],
+        admin_scope: "mcp:admin (request explicitly if needed)",
       });
     }
 
@@ -291,13 +292,13 @@ export default {
         // Signature tokens are base64-encoded JSON; OAuth tokens are opaque strings
         const props = await validateBearerToken(env, token);
         if (props) {
-          const allScopes = ["mcp:read", "mcp:send", "mcp:admin"];
-          const factory = createServerFactory(props, env, allScopes);
+          const defaultScopes = ["mcp:read", "mcp:send"];
+          const factory = createServerFactory(props, env, defaultScopes);
           const handler = createMcpHandler(factory);
           return handler.fetch(request, {
             authInfo: {
               token,
-              scopes: allScopes,
+              scopes: defaultScopes,
               clientId: "simple-wallet-headless",
               extra: { walletAddress: props.walletAddress, eoa: props.eoa },
             },
