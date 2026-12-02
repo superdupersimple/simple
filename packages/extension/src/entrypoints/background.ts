@@ -267,6 +267,33 @@ export default defineBackground(() => {
   setInterval(pollBalance, 15_000);
   setInterval(pollActivity, 60_000);
   setInterval(tryAutoSettle, 20_000);
+  // On service worker startup, rebuild signedFetchConfig if the wallet is
+  // already unlocked (aesKey in session storage). MV3 workers can be killed
+  // and restarted at any time — in-memory state like signedFetchConfig is lost
+  // but session storage persists. Without this, relay calls fail silently
+  // after a worker restart because auth headers aren't attached.
+  (async () => {
+    try {
+      const { aesKey } = await chrome.storage.session.get("aesKey");
+      if (aesKey) {
+        const { vault } = (await chrome.storage.local.get("vault")) as { vault?: VaultCiphertext };
+        const { addresses } = await chrome.storage.local.get("addresses");
+        if (vault && addresses?.eoa) {
+          const mnemonic = await decryptVaultWithKey(vault, aesKey);
+          const keys = deriveKeys(mnemonic);
+          try {
+            setSignedFetchConfig(buildSignedFetchConfig(keys.evmPrivateKeyHex, addresses.eoa));
+            resetAutoLockTimer();
+          } finally {
+            zeroKeys(keys);
+          }
+        }
+      }
+    } catch (e) {
+      console.warn("[Simple] Failed to rebuild signed fetch on startup:", e);
+    }
+  })();
+
   // Repair stale addresses first (needs aesKey in session, may be a no-op
   // if wallet is locked), then start polling
   repairAddresses().then(() => {
@@ -627,6 +654,7 @@ async function handleSend(to: string, amount: string) {
       await chrome.storage.local.remove("pendingSend");
     }
 
+    resetAutoLockTimer();
     pollBalance();
     pollActivity();
 

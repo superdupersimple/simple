@@ -104,10 +104,23 @@ export function App() {
     document.addEventListener("click", activityHandler);
     document.addEventListener("keydown", activityHandler);
 
+    // Heartbeat: periodically check if the wallet is still unlocked.
+    // MV3 service workers can restart at any time, potentially losing
+    // session storage (aesKey). Detect this early so the user sees the
+    // Unlock screen instead of a confusing "Wallet is locked" error mid-flow.
+    const heartbeat = setInterval(() => {
+      chrome.runtime.sendMessage({ type: "GET_STATE" }, (s: AppState) => {
+        if (s && !s.isUnlocked) {
+          setState((prev) => prev ? { ...prev, isUnlocked: false } : prev);
+        }
+      });
+    }, 15_000);
+
     return () => {
       chrome.storage.local.onChanged.removeListener(listener);
       document.removeEventListener("click", activityHandler);
       document.removeEventListener("keydown", activityHandler);
+      clearInterval(heartbeat);
     };
   }, [refreshState, refreshBalance, reportActivity]);
 
@@ -163,6 +176,9 @@ export function App() {
           onSent={async () => {
             await refreshState();
             setScreen("home");
+          }}
+          onLocked={() => {
+            setState((prev) => prev ? { ...prev, isUnlocked: false } : prev);
           }}
         />
       );

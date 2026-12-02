@@ -42,10 +42,12 @@ export function Send({
   balance,
   onBack,
   onSent,
+  onLocked,
 }: {
   balance: string;
   onBack: () => void;
   onSent: () => void;
+  onLocked?: () => void;
 }) {
   const [step, setStep] = useState<SendStep>("form");
   const [amount, setAmount] = useState("");
@@ -152,13 +154,15 @@ export function Send({
         if (res.ok) {
           setStep("sent");
           setTimeout(onSent, 2500);
+        } else if (res.error === "Wallet is locked" && onLocked) {
+          onLocked();
         } else {
           setError(res.error ?? "Send failed");
           setStep("review");
         }
       },
     );
-  }, [checksummedAddress, amount, onSent]);
+  }, [checksummedAddress, amount, onSent, onLocked]);
 
   // ── Sent ──
   if (step === "sent") {
