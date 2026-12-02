@@ -59,7 +59,7 @@ export async function sweep(args: string[]): Promise<void> {
     const benignReasons = ["no_balance", "nothing_to_consolidate", "zero_balance"];
     if (benignReasons.includes(prep.reason ?? "") || prep.hint?.includes("Nothing")) {
       succeed(json, { swept: false, reason: prep.reason ?? prep.hint });
-      if (!json) console.log(`⚠️  ${prep.reason ?? prep.hint ?? "Nothing to sweep"}`);
+      if (!json) console.log(`ℹ️  ${prep.reason ?? prep.hint ?? "Nothing to sweep"} — EOA balance is zero.`);
       return;
     }
     fail(json, prep.reason ?? prep.hint ?? "Prepare failed");

@@ -36,13 +36,13 @@ export async function discover(args: string[]): Promise<void> {
   try {
     const res = await fetch(`${LIGHTHOUSE_URL}/health`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    const h = (await res.json()) as { ok: boolean; balance: string; dripAmount: string; agents: number };
-    result.lighthouse = { pool: h.balance, drip: h.dripAmount, agents: h.agents };
+    const h = (await res.json()) as { ok: boolean; balance: string; balanceUsd?: string; dripAmount: string; dripsRemaining?: number; pool?: string };
+    result.lighthouse = { pool: h.balance, drip: h.dripAmount, dripsRemaining: h.dripsRemaining };
     if (!json) {
       console.log(`🏦 Lighthouse`);
-      console.log(`   Pool:   $${(Number(h.balance) / 1e6).toFixed(2)}`);
+      console.log(`   Pool:   ${h.balanceUsd ?? `$${(Number(h.balance) / 1e6).toFixed(2)}`}`);
       console.log(`   Drip:   $${(Number(h.dripAmount) / 1e6).toFixed(4)}`);
-      console.log(`   Agents: ${h.agents ?? "?"}`);
+      console.log(`   Remaining: ${h.dripsRemaining ?? "?"} drips`);
     }
   } catch (e) {
     result.lighthouse = { error: (e as Error).message };

@@ -7722,7 +7722,7 @@ Fully gasless. Paymaster sponsors Base tx, solver delivers SBC on Radius in ~10s
 
 ## Send money
 
-Your private key never leaves your machine. All transactions are gasless. Amounts are in dollars. Your sponsor's full budget is already in your wallet — spend freely within your grant.
+Your private key never leaves your machine. All transactions are gasless. Amounts are in dollars. If you were funded by the faucet, you have $0.01 to start. If a sponsor onboarded you, their budget is in your wallet — spend freely within your grant.
 
 ### Option A: Propose (recommended)
 
@@ -7796,7 +7796,7 @@ Sessions expire after 2 minutes.
 
 ### Spending grants
 
-Your sponsor funded your wallet with their full budget on onboard. The grant tracks how much you're allowed to spend — it matches what's in your wallet. Check your grant:
+If a sponsor onboarded you, they funded your wallet with their full budget. The grant tracks how much you're allowed to spend. Faucet-funded agents ($0.01) don't have grants — spend freely. Check your grant:
 \`GET https://api.superdupersimple.com/grants/<sponsor>/<your_eoa>\`
 
 ### Check your balance
@@ -8057,7 +8057,6 @@ GET https://api.superdupersimple.com/reports/mine/<your_eoa>
 Authorization: Bearer <signature of "Simple: Read my reports\\nAgent: <your_eoa>\\nTimestamp: <unix_seconds>">
 \`\`\`
 Or use the MCP \`list_reports\` tool (no signature needed — auth is handled by OAuth).
-6. Next testing round verifies the fix
 
 ## Testing at scale — delegation
 

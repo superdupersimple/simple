@@ -334,7 +334,7 @@ export async function send(args: string[]): Promise<void> {
       if (isSelfSend || to.toLowerCase() === creds!.eoa.toLowerCase()) {
         console.log(`✅ Moved $${amountStr} from Smart Account → EOA (${(directMs / 1000).toFixed(1)}s)`);
         console.log(`   Your EOA now holds funds for x402 API payments.`);
-        console.log(`   'simple balance' shows your Smart Account balance.`);
+        console.log(`   'simple balance' shows your SA + EOA balances.`);
       } else {
         console.log(`✅ Sent $${amountStr} (direct, ${(directMs / 1000).toFixed(1)}s)`);
       }
