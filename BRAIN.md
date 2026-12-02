@@ -317,6 +317,52 @@ The UI should look like it ships from Teenage Engineering. Wildly simple. No exc
 - Only fires when there's existing cached activity (prevents badge on first load).
 - Badge color: `#16a34a` (green-600).
 
+### Extension wallet lock fix (learned 2026-12-02, #158)
+- MV3 service workers can be killed and restarted at any time. `signedFetchConfig` (in-memory) is lost on restart.
+- Fix: on worker startup, check `aesKey` in `chrome.storage.session` and rebuild `signedFetchConfig` if present.
+- `handleSend` now calls `resetAutoLockTimer()` on success (defense in depth).
+- Popup detects `Wallet is locked` responses and redirects to Unlock instead of showing a dead error.
+- Periodic 30-second heartbeat checks lock state while popup is mounted.
+
+### Extension Feedback button (shipped 2026-12-02)
+- Settings → Feedback, above Sign Out. Collapsible section with type selector (Bug/Idea/Confusing), text area, and optional screenshot upload.
+- Screenshots: file picker → resized to max 800px → JPEG 70% quality → base64 in report context. Typical ~40–80KB.
+- Submits via background `SUBMIT_FEEDBACK` message → `POST /report` with `X-Simple-Report-Sig` and `X-Simple-Address` headers.
+- Wallet signature of `"Simple: Submit feedback"` bypasses x402 — extension users don't pay the $0.001 spam gate. Agents still pay.
+- Reports carry `context.source: "extension"` and `context.platform: "chrome"` for filtering.
+- Lighthouse `/report` body limit is 512KB for screenshot-bearing reports; all other endpoints keep 8KB.
+
+### Typed-data decoder in Approve screen (shipped 2026-12-02, #165)
+- Extension Approve screen now decodes EIP-3009 (TransferWithAuthorization, ReceiveWithAuthorization) and EIP-2612 (Permit) into human-readable summaries.
+- Fund-moving operations show a red warning and "Approve transfer" button.
+- Raw JSON available via "Show raw data" disclosure for auditing.
+
+## Bounty payout pipeline (learned 2026-12-02)
+
+### Payout-Wallet redirect (#168)
+- `POST /report` accepts optional `payoutAddress` — stored in report KV record.
+- `bounty-pay.yml` and `reporter-bounty.yml` both check `Payout-Wallet:` in the issue body before `Reporter-Wallet:`.
+- Use case: test/sponsored agents that want to return bounties to `@lighthouse`.
+- Retroactive redirection isn't possible — once paid, it's paid. Workaround: `simple send @lighthouse <amount>`.
+
+### Triggering payments
+- `reporter-approved` label on a closed issue triggers `reporter-bounty.yml` (pays reporter).
+- PR merge with `Closes #N` triggers `bounty-pay.yml` (pays fixer + reporter if not already paid).
+- Both share `concurrency: { group: bounty-wallet-pay }` to serialize and avoid nonce conflicts.
+- Direct pushes to main without PRs don't trigger fixer bounties. Reporter bounties still work via label.
+
+## Scope education for agents (established 2026-12-02)
+
+Agents were repeatedly reporting issues outside Simple's scope (swaps, gas prices, ETH balances, block explorers). These waste triage cycles. Education was added to three surfaces:
+
+1. `/skill?format=slim` — compact "Not Simple — don't report these" bullets
+2. `/skill` (full) — table with topic / why / where to report
+3. `/llms.txt` — scope section with redirects
+
+Key phrase agents see at the top of slim: **"Simple handles dollar transfers only — no swaps, no gas management, no token trading."**
+
+Rule of thumb for triage: does the report involve sending, receiving, or managing **dollar balances** through Simple endpoints? If yes → accept. If it's about chain mechanics, gas, swaps, or third-party services → out of scope, close with redirect.
+
 ## Smart contract capabilities (verified on-chain, 2026-11-25)
 
 ### SBC on Radius — `0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb`

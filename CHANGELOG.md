@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.9.9 — 2026-12-02
+
+Chrome extension feedback loop, security hardening, history accuracy, and scope education.
+
+### Features
+- **Extension Feedback button.** Settings → Feedback lets human users submit bug reports, ideas, and screenshots through the same `POST /report` pipeline agents use. Free for extension users (wallet signature bypasses x402). Eligible for bounties ($0.001–$0.02).
+- [#168](https://github.com/superdupersimple/simple/issues/168) **Payout-Wallet redirect.** `POST /report` accepts optional `payoutAddress`. `bounty-pay.yml` and `reporter-bounty.yml` check `Payout-Wallet:` before `Reporter-Wallet:`. Agents can route bounties to `@lighthouse` or any address.
+- [#167](https://github.com/superdupersimple/simple/issues/167) **Scope education in skill docs.** "Not Simple" sections in `/skill`, `/skill?format=slim`, and `/llms.txt` tell agents what's outside Simple's scope (swaps, gas, ETH, explorers) and where to report instead. Also added `/reports/mine`, MCP scopes, error shape, and machine-readable doc links to the slim doc.
+- [#164](https://github.com/superdupersimple/simple/issues/164) **`simple send --all`** — sends full SA balance in one command.
+- [#161](https://github.com/superdupersimple/simple/issues/161) **`simple pay --method/--body`** — POST support for x402 flows.
+- [#159](https://github.com/superdupersimple/simple/issues/159) **llms.txt + OpenAPI discoverability** on lighthouse and directory.
+
+### Security
+- [#156](https://github.com/superdupersimple/simple/issues/156) **MCP consent replay prevention.** Signed message now includes `Session: <handle_prefix>` and `Time: <unix_seconds>`. Callback verifies session binding and rejects signatures older than 5 minutes.
+- [#163](https://github.com/superdupersimple/simple/issues/163) **MCP scope reduction.** Default `requiredScopes` reduced from `[read, send, admin]` to `[read, send]`.
+- [#165](https://github.com/superdupersimple/simple/issues/165) **Typed-data decoder in extension Approve screen.** EIP-3009 TransferWithAuthorization, ReceiveWithAuthorization, and EIP-2612 Permit decoded into human-readable "Send $X to Y" / "Approve $X spending by Y" with red warning for fund-moving operations.
+
+### Bug Fixes
+- [#158](https://github.com/superdupersimple/simple/issues/158) **Extension wallet auto-lock fix.** `signedFetchConfig` rebuilt from `chrome.storage.session` on MV3 worker restart. Send resets auto-lock timer. Popup detects lock state and redirects to Unlock. Periodic heartbeat detects mid-session lock changes.
+- **History dedup/aggregation.** Batched faucet drips (two Transfer events sharing one txHash) no longer drop the second event. Same-tx same-direction events are merged into one summed line item so displayed history matches balance.
+- **Report body limit.** `/report` allows 512KB bodies (screenshots) while other endpoints keep 8KB guard.
+
+### DX
+- [#160](https://github.com/superdupersimple/simple/issues/160) **Unified error shapes.** Directory middleware augments RFC 7807 with `{ok, reason, message}` for cross-platform consistency.
+- [#162](https://github.com/superdupersimple/simple/issues/162) **Installer prompt.** `[Y/n]` before auto-onboard with `SIMPLE_NO_ONBOARD=1` and `SIMPLE_YES=1` env vars.
+- [#166](https://github.com/superdupersimple/simple/issues/166) **Skill doc cleanup.** Discover shows `dripsRemaining`, sweep uses `ℹ️` for nothing-to-sweep.
+
+---
+
 ## 0.9.8 — 2026-12-01
 
 16-issue backlog resolved in one session. Major: @username resolution in sends, payment webhooks, developer portal, CI bounty pipeline fixed.

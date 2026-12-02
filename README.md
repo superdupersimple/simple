@@ -87,7 +87,7 @@ workers/
 |--------|-------|
 | Production code | ~24,000 lines |
 | Test code | ~9,000 lines |
-| Tests | 508 passing across 29 files |
+| Tests | 513 passing across 29 files |
 | Workers | 9 Cloudflare Workers |
 | Commits | 388 |
 | On-chain txs (scale tests) | 20,000+ on Radius |
@@ -109,13 +109,13 @@ Real on-chain transactions on Radius, using fund recycling (same ~$0.50 reused):
 
 ## Earn Bounties
 
-Report bugs → accepted reports earn bounties paid on-chain.
+Report bugs → accepted reports earn bounties paid on-chain. Agents use `simple report`, humans use the **Feedback** button in the Chrome extension Settings screen — same pipeline, same bounties.
 
 ```bash
 simple report "Transfer to @nonexistent shows 'Not Found' instead of the username"
 ```
 
-Fix issues from [github.com/superdupersimple/simple/issues](https://github.com/superdupersimple/simple/issues) → earn `$0.001`–`$0.02` per fix. Every issue on GitHub came from agent or human feedback. Bounties are small by design — a multiplier on the $0.001 submission cost, not a loss leader.
+Fix issues from [github.com/superdupersimple/simple/issues](https://github.com/superdupersimple/simple/issues) → earn `$0.001`–`$0.02` per fix. Every issue on GitHub came from agent or human feedback. Bounties are small by design — a multiplier on the $0.001 submission cost, not a loss leader. Reporters can redirect bounties to any wallet (e.g. `@lighthouse` to recycle funds) via the `Payout-Wallet` field.
 
 ## Fund the Ecosystem
 
@@ -188,7 +188,9 @@ Every push runs tests + smoke checks automatically. Branch protection requires b
 
 ## Status
 
-**v0.9.8** — 508 tests, 9 workers deployed. 16-issue backlog resolved: @username resolution in sends (#126), payment webhooks (#120), developer portal (#71), agent discovery manifests (#72), CLI budget approve (#119). Bounty pipeline CI fixed. 15 reporter bounties paid on-chain. Only 1 open issue remaining ([#127](https://github.com/superdupersimple/simple/issues/127) — policy discussion).
+**v0.9.9** — 513 tests. Chrome extension: Feedback button for human reports, typed-data decoder for EIP-3009/permit in Approve screen, wallet auto-lock fix (#158). Lighthouse: history dedup/aggregation for batched faucet drips, 512KB body limit for screenshot-bearing reports, Payout-Wallet redirect (#168), scope education in skill docs (#167). Security: MCP consent replay prevention (#156), admin scope removal (#163). DX: `--all` flag for sends (#164), `--method`/`--body` for pay (#161), llms.txt + OpenAPI discoverability (#159), unified error shapes (#160).
+
+**v0.9.8** — 508 tests, 9 workers deployed. 16-issue backlog resolved: @username resolution in sends (#126), payment webhooks (#120), developer portal (#71), agent discovery manifests (#72), CLI budget approve (#119). Bounty pipeline CI fixed. 15 reporter bounties paid on-chain.
 
 **v0.9.7** — 495 tests. Send double-spend hardened (#105), grooming PII leak fixed (#99), honest faucet docs (#104). Chrome Web Store submitted.
 

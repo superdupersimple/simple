@@ -341,7 +341,7 @@ simple swarm drain                    # sweep all children back to parent
 
 ### Unit tests
 ```bash
-npx vitest run           # 508 tests across 29 files
+npx vitest run           # 513 tests across 29 files
 ```
 
 ### Live inter-deploy tests
