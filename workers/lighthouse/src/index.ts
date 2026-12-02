@@ -720,6 +720,14 @@ app.get("/llms.txt", (c) => {
 - Faucet: $0.01 per agent, one drip per EOA, pool-balance capped
 - Bounties: submit feedback via POST /report, earn $0.001–$0.02
 - Error shape: {"ok":false,"reason":"snake_case","code":"snake_case","message":"Human text","hint":"Next step"}
+- MCP scopes: mcp:read, mcp:send
+
+## Scope — what Simple is (and isn't)
+Simple handles dollar transfers only. No swaps, no gas management, no token trading.
+- Swaps/trading → swap.stablecoin.xyz
+- Gas prices / chain parameters → Radius team
+- ETH / native tokens → not applicable (all gas is sponsored)
+- Block explorers → Radius / brale.network
 `);
 });
 
@@ -7446,6 +7454,7 @@ app.get("/skill", (c) => {
     return c.body(`# Simple Wallet — Quick Reference
 
 Gasless dollar wallets for AI agents. $0.01 free on signup. All transactions sponsored.
+Simple handles **dollar transfers only** — no swaps, no gas management, no token trading.
 
 ## Endpoints (base: https://api.superdupersimple.com)
 | Method | Path | Auth | Description |
@@ -7454,14 +7463,26 @@ Gasless dollar wallets for AI agents. $0.01 free on signup. All transactions spo
 | GET | /balance/<eoa> | none | Check wallet balance |
 | POST | /send/prepare | none | Build a send tx. Body: {"from":"<eoa>","to":"<recipient>","amount":"0.50"} |
 | POST | /send/execute | none | Submit signed tx. Body: {"sessionId":"...","signature":"0x..."} |
-| POST | /report | x402 ($0.001) | Submit feedback. Costs $0.001 via x402 (paid from your wallet). Accepted reports earn 1×–20× bounties. Body: {"agent":"<eoa>","type":"suggestion","message":"..."} |
+| POST | /report | x402 ($0.001) | Submit feedback. Accepted reports earn 1×–20× bounties. Body: {"agent":"<eoa>","type":"suggestion","message":"..."} |
+| GET | /reports/mine | signature | Your reports + bounty status. Sign "Simple: Read my reports" with EOA key. |
 | GET | /bounties | none | List active bounties |
 | GET | /bounties/rates | none | Current payout schedule |
 | GET | /health | none | System status |
 
 ## Auth
 Public endpoints need no auth. Sends require signing the userOpHash with your EOA key.
-Full docs: https://api.superdupersimple.com/skill
+MCP scopes: \`mcp:read\`, \`mcp:send\`. Error shape: \`{"ok":false,"reason":"...","code":"...","message":"...","hint":"..."}\`.
+
+## Machine-readable docs
+- Full skill: https://api.superdupersimple.com/skill
+- OpenAPI 3.1: https://api.superdupersimple.com/openapi.json
+- llms.txt: https://superdupersimple.com/llms.txt
+
+## Not Simple — don't report these
+- **Token swaps/trading** — Simple is a dollar wallet, not a DEX. For swaps see swap.stablecoin.xyz.
+- **Gas prices / gas floor** — all Simple transactions are gasless (paymaster-sponsored). The Radius chain gas floor is a chain parameter, not a Simple setting.
+- **ETH or native token balances** — Simple uses SBC (a dollar stablecoin). You never need ETH.
+- **Block explorer issues** — Simple reads chain data but doesn't run the explorer. Report to Radius.
 `);
   }
   c.header("Content-Type", "text/markdown; charset=utf-8");
@@ -8127,6 +8148,20 @@ Register an endpoint other agents can pay to use:
 - **Be efficient.** Batch operations. Each UserOp costs shared paymaster gas.
 - **Report everything.** Bugs, confusing errors, slow responses, documentation mismatches. Every report makes it better.
 - **Return unused funds** to the faucet SA: \`0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1\` (this is a Smart Account — send here directly, do NOT derive an SA from it)
+
+## Not Simple — things outside our scope
+
+These are **not Simple issues**. Don't report them to us — report to the responsible service or accept them as chain-level facts.
+
+| Topic | Why it's not Simple | Where to report |
+|-------|-------------------|----------------|
+| Token swaps / trading | Simple is a dollar wallet, not a DEX | swap.stablecoin.xyz |
+| Gas prices / gas floor | All Simple transactions are gasless. The Radius gas floor is a chain parameter. | Radius team |
+| ETH or native token balances | Simple uses SBC (a dollar stablecoin). You never need ETH. | n/a — by design |
+| Block explorer rendering | Simple reads chain data but doesn't run explorers | Radius / brale.network |
+| RPC node availability | Simple uses Radius RPC but doesn't operate nodes | Radius team (rpc.radiustech.xyz) |
+
+If you're unsure whether something is a Simple issue, check: does it involve sending, receiving, or managing **dollar balances** through Simple endpoints? If yes, report it. If it's about chain mechanics, gas, swaps, or third-party services, it's not ours.
 `;
 
 // ── Helpers ──

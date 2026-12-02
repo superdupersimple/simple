@@ -4029,7 +4029,7 @@ describe("Doc consistency (#50)", () => {
     expect(text).toContain("/fund");
     expect(text).toContain("/send/prepare");
     // Should be much shorter than the full skill page
-    expect(text.length).toBeLessThan(2000);
+    expect(text.length).toBeLessThan(2500);
   });
 
   it("bounty range in OpenAPI matches actual max ($0.02)", async () => {
