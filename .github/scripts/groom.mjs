@@ -58,7 +58,8 @@ async function main() {
 ${CONSTANTS}
 
 IMPORTANT: Only suggest files that ACTUALLY EXIST. Here is the real file tree.
-Return JSON: { "files": ["path/to/file.ts", ...] } (max 6 files, must be from the tree below)`,
+For extension issues: ALWAYS include Settings.tsx, Home.tsx, background.ts, and App.tsx — the groomer needs the full UI context to avoid missing existing components.
+Return JSON: { "files": ["path/to/file.ts", ...] } (max 8 files, must be from the tree below)`,
     `Which files are relevant to this issue?
 
 Title: ${issue.title}
@@ -75,7 +76,7 @@ ${systemContext.split("## File Tree")[1]?.slice(0, 4000) ?? "(unavailable)"}`,
 
   // 5. Read those files from the repo
   const fileContents = {};
-  for (const path of fileScan.files.slice(0, 6)) {
+  for (const path of fileScan.files.slice(0, 8)) {
     try {
       const { data } = await octokit.repos.getContent({ owner, repo, path });
       if (data.content) {
@@ -106,6 +107,9 @@ BEFORE writing your analysis, apply the Deep Analysis Framework:
 3. Check if a similar issue was already fixed (see fix patterns and lessons above)
 4. Name the SPECIFIC test command or curl that would prove your fix works
 5. If you can't name the proof, you don't understand the fix well enough — say so
+6. ONLY use function/variable names that appear in the source code above — NEVER invent function names. If you need a function that doesn't exist yet, explicitly say "new function" in your pseudocode.
+7. If the issue contains direct questions from the reporter (e.g. "can X happen?", "where did Y go?"), ANSWER each question explicitly in your understanding section. Don't just analyze the root cause — address what the reporter asked.
+8. Before proposing new UI, CHECK if related UI already exists in the same file or screen. The source code is above — search it for similar components, sections, or patterns.
 
 Be specific about root cause, which files change, and include pseudocode.
 Use ONLY addresses and constants from the documentation above — NEVER use canonical/default addresses.
