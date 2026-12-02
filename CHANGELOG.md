@@ -98,11 +98,12 @@ All CLI send operations now use the same pattern: direct SDK first (agent signs,
 
 ## 0.9.5 — 2026-11-29
 
-### Chrome Web Store Submission
-- **Extension v0.9.0 submitted to Chrome Web Store** — pending review (submitted Nov 29, 2026)
+### Chrome Web Store — Published ✅
+- **Extension approved and published on Chrome Web Store** (Dec 2, 2026)
+- Install: [chrome.google.com/detail/simple/ajniahcabmaecdlabhidkfhcfmhjholf](https://chromewebstore.google.com/detail/simple/ajniahcabmaecdlabhidkfhcfmhjholf)
 - Extension ID: `ajniahcabmaecdlabhidkfhcfmhjholf`
-- Status: **Pending Review** (compliance review, may take a few business days)
-- Broad host permissions warning acknowledged — `<all_urls>` content script needed for dApp connectivity (EIP-6963)
+- Status: **Published** — auto-updates via Chrome Web Store
+- Dev builds (latest features, less stable): [GitHub Releases](https://github.com/superdupersimple/simple/releases)
 
 ### Privacy & Analytics
 - **Removed behavioral analytics SDK** (`ba-core.js`) — was collecting keystroke timing, mouse dynamics, canvas/WebGL/audio fingerprints, wallet detection, AI extension scanning, persistent browser IDs. None of this was disclosed in the privacy policy.

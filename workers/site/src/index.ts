@@ -494,10 +494,10 @@ EIP-191 signed requests (bring your own key), and OAuth 2.1 for the MCP server.
       }
     }
 
-    // /extension → download page with link to latest release
+    // /extension → Chrome Web Store install + dev builds
     if (url.pathname === "/extension") {
       return new Response(
-        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>simple / extension</title>${FAVICON}<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#000;color:#fff;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0 32px}main{max-width:520px}h1{font-size:15px;font-weight:400;color:#8a8a8a;margin-bottom:32px}h2{font-size:24px;font-weight:500;margin-bottom:12px}p{color:#999;font-size:15px;line-height:1.6;margin-bottom:24px}a{color:#fff}.dim{color:#8a8a8a;text-decoration:none}.dim:hover{color:#bbb}.dl{display:inline-block;background:#fff;color:#000;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:15px;margin-bottom:24px}.dl:hover{background:#ddd}ol{color:#999;font-size:14px;line-height:2;padding-left:20px;margin-bottom:24px}</style></head><body><main><h1><a href="/" class="dim">simple</a> / extension</h1><h2>chrome extension v0.9.2</h2><p>a dollar wallet in your browser. send, receive, and manage money. no fees.</p><a class="dl" href="https://github.com/superdupersimple/simple/releases/download/v0.9.2/simpleextension-0.9.2-chrome.zip">⬇ download extension (.zip)</a><p style="margin-top:24px;font-size:13px;color:#666">install manually:</p><ol><li>download the zip above</li><li>go to <code>chrome://extensions</code></li><li>enable <b>Developer Mode</b> (top right)</li><li>drag and drop the zip file</li></ol><p><a href="https://github.com/superdupersimple/simple/releases" class="dim">all releases →</a> · <a href="/" class="dim">← home</a></p></main></body></html>`,
+        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>simple / extension</title>${FAVICON}<meta name="description" content="Simple dollar wallet Chrome extension. No fees. No gas."><link rel="canonical" href="https://superdupersimple.com/extension"><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#000;color:#fff;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0 32px}main{max-width:520px}h1{font-size:15px;font-weight:400;color:#8a8a8a;margin-bottom:32px}h2{font-size:24px;font-weight:500;margin-bottom:12px}p{color:#999;font-size:15px;line-height:1.6;margin-bottom:24px}a{color:#fff}.dim{color:#8a8a8a;text-decoration:none}.dim:hover{color:#bbb}.dl{display:inline-block;background:#fff;color:#000;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:15px;margin-bottom:24px}.dl:hover{background:#ddd}.dl-dev{display:inline-block;background:transparent;color:#999;border:1px solid #333;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:400;font-size:14px;margin-bottom:16px}.dl-dev:hover{border-color:#666;color:#ccc}ol{color:#999;font-size:14px;line-height:2;padding-left:20px;margin-bottom:24px}hr{border:none;border-top:1px solid #222;margin:32px 0}</style></head><body><main><h1><a href="/" class="dim">simple</a> / extension</h1><h2>chrome extension</h2><p>a dollar wallet in your browser. send, receive, and manage money. no fees. no gas.</p><a class="dl" href="https://chromewebstore.google.com/detail/simple/ajniahcabmaecdlabhidkfhcfmhjholf">🛒 Install from Chrome Web Store</a><p style="font-size:13px;color:#666">reviewed and published by Google. auto-updates.</p><hr><p style="font-size:14px;color:#888"><b>dev builds</b> — latest features, less stable. manual install:</p><a class="dl-dev" href="https://github.com/superdupersimple/simple/releases/download/v0.9.2/simpleextension-0.9.2-chrome.zip">⬇ dev build v0.9.2 (.zip)</a><ol><li>download the zip above</li><li>go to <code>chrome://extensions</code></li><li>enable <b>Developer Mode</b> (top right)</li><li>drag and drop the zip file</li></ol><p><a href="https://github.com/superdupersimple/simple/releases" class="dim">all releases →</a> · <a href="/cli" class="dim">cli →</a> · <a href="/sdk" class="dim">sdk →</a> · <a href="/" class="dim">← home</a></p></main></body></html>`,
         { headers: { "Content-Type": "text/html;charset=utf-8" } },
       );
     }
@@ -598,6 +598,7 @@ curl https://api.superdupersimple.com/skill</pre>
 <a href="/sdk" class="dim">sdk →</a> ·
 <a href="/mcp" class="dim">mcp server →</a> ·
 <a href="/cli" class="dim">cli →</a> ·
+<a href="/extension" class="dim">extension →</a> ·
 <a href="/pricing" class="dim">pricing →</a> ·
 <a href="https://github.com/superdupersimple/simple" class="dim">source →</a> ·
 <a href="/" class="dim">← home</a>
@@ -999,6 +1000,7 @@ A stupid simple wallet. Just a wallet for people and agents. Stablecoins are for
 New wallets get $0.01 to put to work.
 
 ## Get started
+- **Browser:** [Chrome Web Store](https://chromewebstore.google.com/detail/simple/ajniahcabmaecdlabhidkfhcfmhjholf) — install the extension, create a wallet, done
 - CLI: \`npm install -g @s-i-m-p-l-e/cli\` then \`simple onboard\`
 - SDK: \`npm install @s-i-m-p-l-e/agent\` ([sdk docs](https://superdupersimple.com/sdk))
 - MCP (hosted): add \`https://mcp.superdupersimple.com/mcp\`, or run \`npx @s-i-m-p-l-e/mcp\`

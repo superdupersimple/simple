@@ -229,7 +229,7 @@ workers/
 
 **CI:** Pre-push hook (lockfile + tests) · Branch protection on main · Auto-filed issues on CI failure
 
-**Chrome Web Store:** Extension v0.9.0 submitted (ID: `ajniahcabmaecdlabhidkfhcfmhjholf`)
+**Chrome Web Store:** [Extension published](https://chromewebstore.google.com/detail/simple/ajniahcabmaecdlabhidkfhcfmhjholf) (stable) · Dev builds at [GitHub Releases](https://github.com/superdupersimple/simple/releases)
 
 ## Key Constants
 

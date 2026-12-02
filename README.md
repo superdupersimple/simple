@@ -6,7 +6,7 @@ A dollar wallet that just works. For people and AI agents.
 
 No fees. No gas. No jargon. Just dollars.
 
-**[superdupersimple.com](https://superdupersimple.com)** · **[Chrome Web Store](https://chrome.google.com/webstore/detail/ajniahcabmaecdlabhidkfhcfmhjholf)** *(pending review)* · **[npm](https://www.npmjs.com/org/s-i-m-p-l-e)** · **[GitHub](https://github.com/superdupersimple/simple)**
+**[superdupersimple.com](https://superdupersimple.com)** · **[Chrome Web Store](https://chromewebstore.google.com/detail/simple/ajniahcabmaecdlabhidkfhcfmhjholf)** · **[npm](https://www.npmjs.com/org/s-i-m-p-l-e)** · **[GitHub](https://github.com/superdupersimple/simple)**
 
 ---
 
