@@ -441,6 +441,43 @@ See BRAIN.md § "Vendor feedback loop" for the full strategy and what we've lear
 - Faucet: one drip per EOA (drained re-drip after 24h, max 10 lifetime); no per-IP/global daily cap — pool balance is the cap
 - OAuth consent screen: verified badge for known clients (Cursor, Claude, ChatGPT, Simple)
 
+## Design Decisions (Intentional Tradeoffs)
+
+These are deliberate design choices, not bugs. If an agent or reviewer flags
+one of these as a problem, the finding should be acknowledged and closed —
+not fixed.
+
+### Real-value faucet ($0.01 real cents, not test tokens)
+
+The faucet drips **real money** — $0.01 in SBC per agent. This is intentional.
+Real cents build trust in the system, prove the gasless UX works end-to-end,
+and are essential for the agent feedback loop (agents earn bounties, return
+unused funds to `@lighthouse`, and fund the next generation). The funder SA's
+pool balance is the natural spending cap; the drip policy (1 per EOA, 10
+lifetime max, 24h re-drip cooldown) limits abuse. We accept the operational
+cost of refilling the funder because real-value testing is a core design
+principle. See also: issue #118 (closed, by-design).
+
+### Two-address wallet model (EOA + Smart Account)
+
+Every Simple wallet is an **EOA** (signer, holds the private key) + a
+**Smart Account** (SA, counterfactual contract wallet that holds dollar
+balance). This is required by ERC-4337 account abstraction — the paymaster
+can only sponsor gas for UserOperations sent through Smart Accounts, which is
+how every transaction is gasless. The EOA is the signer; the SA is the
+on-chain identity. We surface only the SA in user-facing contexts (extension,
+directory, balance checks) and use the EOA internally for signing. The
+two-address model is an implementation detail of gasless transactions, not a
+user-facing concept. See AGENTS.md § "How it works under the hood".
+
+### Tiny bounties (max $0.02)
+
+Bounties are deliberately small — a spam-prevention + reward mechanism, not a
+loss leader. An earlier v1 schedule (max $1.00) proved to be ~215× underwater.
+The current tiers ($0.001–$0.02) keep the loop sustainable while still
+rewarding real signal. The economics are documented in
+`docs/research/recursive-agent-feedback-loops.md` §9.4.
+
 ## Troubleshooting
 
 ### "depleted" on /fund
