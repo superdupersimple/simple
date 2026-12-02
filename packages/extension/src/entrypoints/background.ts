@@ -584,10 +584,24 @@ async function handleSubmitFeedback(message: string, type?: string, screenshot?:
   const context: Record<string, unknown> = { source: "extension", platform: "chrome" };
   if (screenshot) context.screenshot = screenshot;
 
+  // Sign a canonical message to prove wallet ownership and bypass x402.
+  // Extension users are already authenticated (installed + unlocked) —
+  // the signature proves identity without requiring a $0.001 payment.
+  let reportSig = "";
+  try {
+    reportSig = await signMessageInternal("Simple: Submit feedback");
+  } catch {
+    return { ok: false, error: "Could not sign — is your wallet unlocked?" };
+  }
+
   try {
     const res = await _originalFetch(`${LIGHTHOUSE_URL}/report`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: {
+        "Content-Type": "application/json",
+        "X-Simple-Report-Sig": reportSig,
+        "X-Simple-Address": addresses.eoa,
+      },
       body: JSON.stringify({
         agent: addresses.eoa,
         type: type || "suggestion",
@@ -595,9 +609,9 @@ async function handleSubmitFeedback(message: string, type?: string, screenshot?:
         context,
       }),
     });
-    const body = await res.json() as { ok: boolean; reportId?: string; reason?: string };
+    const body = await res.json() as { ok: boolean; id?: string; reason?: string };
     if (body.ok) {
-      return { ok: true, reportId: body.reportId };
+      return { ok: true, reportId: body.id };
     }
     return { ok: false, error: body.reason ?? "Report failed" };
   } catch (e) {

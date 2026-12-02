@@ -456,6 +456,21 @@ app.use("/report", async (c, next) => {
   // Authentic MCP calls already passed OAuth sign-in — a stronger gate than $0.001.
   // Don't double-charge them (the MCP server doesn't custody keys to sign x402).
   if (isAuthenticMcpInternal(c.req, c.env)) return next();
+  // Extension users prove identity with a wallet signature of a canonical message.
+  // They already installed, created a wallet, and unlocked — a stronger anti-spam
+  // signal than $0.001. Skip x402 so human feedback is free and frictionless.
+  const extSig = c.req.header("X-Simple-Report-Sig");
+  const extAgent = c.req.header("X-Simple-Address");
+  if (extSig && extAgent) {
+    try {
+      const { recoverMessageAddress } = await import("viem");
+      const recovered = await recoverMessageAddress({
+        message: "Simple: Submit feedback",
+        signature: extSig as `0x${string}`,
+      });
+      if (recovered.toLowerCase() === extAgent.toLowerCase()) return next();
+    } catch { /* fall through to x402 */ }
+  }
   // The real radius-sdk middleware assigns `c.res` directly; a Hono middleware
   // may instead return the Response. Honor both so the 402 is captured either way.
   const gateResult = await getReportGate(c.env)(c as never, next);
