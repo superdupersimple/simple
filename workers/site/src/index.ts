@@ -771,9 +771,23 @@ else
 fi
 echo ""
 if [ ! -d "$HOME/.simple" ] && [ -z "$SIMPLE_STORE" ]; then
-  echo "Creating your wallet..."
-  echo ""
-  $RUN onboard || echo "Onboard didn't finish — run '$RUN onboard' manually."
+  DO_ONBOARD=""
+  if [ "$SIMPLE_NO_ONBOARD" = "1" ]; then
+    DO_ONBOARD="n"
+  elif [ "$SIMPLE_YES" = "1" ]; then
+    DO_ONBOARD="y"
+  else
+    printf "Create a wallet now? This calls the faucet for \\$0.01 in free funds. [Y/n] "
+    read -r DO_ONBOARD < /dev/tty 2>/dev/null || DO_ONBOARD="y"
+  fi
+  case "$DO_ONBOARD" in
+    [nN]*) echo "Skipped. Run '$RUN onboard' when you're ready." ;;
+    *)
+      echo ""
+      echo "Creating your wallet..."
+      $RUN onboard || echo "Onboard didn't finish — run '$RUN onboard' manually."
+      ;;
+  esac
 else
   echo "Wallet exists. Run '$RUN balance' to check."
 fi

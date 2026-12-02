@@ -18,13 +18,16 @@ export async function pay(args: string[]): Promise<void> {
   automatically via radius-sdk, and returns the response.
 
   OPTIONS
-    --max <amount>  Maximum price in dollars (default: 0.01)
-    --json          Machine-readable JSON output
-    --store <path>  Override wallet store
+    --max <amount>   Maximum price in dollars (default: 0.01)
+    --method <verb>  HTTP method (default: GET)
+    --body <data>    Request body (for POST/PUT)
+    --json           Machine-readable JSON output
+    --store <path>   Override wallet store
 
   EXAMPLES
     simple pay https://api.example.com/data --max 0.001
     simple pay https://brale.network/tx/0xabc --max 0.005
+    simple pay https://api.example.com/report --method POST --body '{"message":"test"}'
 `);
     return;
   }
@@ -34,6 +37,8 @@ export async function pay(args: string[]): Promise<void> {
     options: {
       store: { type: "string" },
       max: { type: "string" },
+      method: { type: "string" },
+      body: { type: "string" },
       json: { type: "boolean" },
     },
     allowPositionals: true,
@@ -42,6 +47,8 @@ export async function pay(args: string[]): Promise<void> {
   const json = !!values.json;
   const store = (values.store as string | undefined) ?? resolveStore(args);
   const maxAmount = values.max ? Number(values.max) : 0.01;
+  const httpMethod = ((values.method as string | undefined) ?? "GET").toUpperCase();
+  const httpBody = values.body as string | undefined;
   const url = positionals[0];
 
   if (!url) fail(json, "Usage: simple pay <url> [--max 0.001]");
@@ -53,7 +60,12 @@ export async function pay(args: string[]): Promise<void> {
 
   // Step 1: Check if URL returns 402 at all (fast pre-check)
   if (!json) console.log("   Step 1: Checking for payment requirement...");
-  const probeRes = await fetch(url);
+  const fetchOpts: RequestInit = { method: httpMethod };
+  if (httpBody && httpMethod !== "GET" && httpMethod !== "HEAD") {
+    fetchOpts.body = httpBody;
+    fetchOpts.headers = { "Content-Type": "application/json" };
+  }
+  const probeRes = await fetch(url, fetchOpts);
 
   if (probeRes.status !== 402) {
     const body = await probeRes.text();
@@ -77,11 +89,16 @@ export async function pay(args: string[]): Promise<void> {
       maxPerRequest: `$${maxAmount.toFixed(6)}`,
     });
 
-    if (!json) console.log(`   Max: $${maxAmount.toFixed(6)}`);
+    if (!json) console.log(`   Max: $${maxAmount.toFixed(6)}  Method: ${httpMethod}`);
     if (!json) console.log("   Step 3: Fetching with payment...");
 
     const t0 = Date.now();
-    const paidRes = await radiusFetch(url);
+    const paidFetchOpts: RequestInit = { method: httpMethod };
+    if (httpBody && httpMethod !== "GET" && httpMethod !== "HEAD") {
+      paidFetchOpts.body = httpBody;
+      paidFetchOpts.headers = { "Content-Type": "application/json" };
+    }
+    const paidRes = await radiusFetch(url, paidFetchOpts);
     const ms = Date.now() - t0;
     const paidBody = await paidRes.text();
 
@@ -112,7 +129,13 @@ export async function pay(args: string[]): Promise<void> {
       }
     } else {
       const errorDetail = paidBody.length > 0 ? `: ${paidBody.slice(0, 200)}` : "";
-      fail(json, `Payment rejected (${paidRes.status})${errorDetail}`, {
+      const reason =
+        paidRes.status === 404 ? "Resource not found" :
+        paidRes.status === 403 ? "Access denied" :
+        paidRes.status === 500 ? "Server error" :
+        paidRes.status === 402 ? "Payment negotiation failed" :
+        `Request failed`;
+      fail(json, `${reason} (${paidRes.status})${errorDetail}`, {
         status: paidRes.status,
         body: paidBody.slice(0, 500),
         ms,

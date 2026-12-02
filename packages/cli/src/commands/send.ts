@@ -229,7 +229,7 @@ export async function send(args: string[]): Promise<void> {
   // Per-command help (#27)
   if (args.includes("--help") || args.includes("-h")) {
     console.log(`
-  simple send <to> <amount> [options]
+  simple send <to> <amount|--all> [options]
 
   Send SBC to another wallet. Tries direct relay first, falls back to lighthouse.
 
@@ -239,6 +239,7 @@ export async function send(args: string[]): Promise<void> {
 
   OPTIONS
     --desc "..."    Attach a description/reason
+    --all           Send entire SA balance (no amount needed)
     --to-eoa        Send directly to raw address (skip SA derivation)
     --direct        Force direct relay only (no lighthouse fallback)
     --json          Machine-readable JSON output
@@ -248,6 +249,7 @@ export async function send(args: string[]): Promise<void> {
     simple send @alice 0.50 --desc "data fee"
     simple send 0x1234...abcd 1.00
     simple send 0x1234...abcd 0.05 --to-eoa   # Fund an EOA for x402
+    simple send @lighthouse --all              # Return all funds
 `);
     return;
   }
@@ -265,19 +267,34 @@ export async function send(args: string[]): Promise<void> {
       json: { type: "boolean" },
       direct: { type: "boolean" },
       "to-eoa": { type: "boolean" },
+      all: { type: "boolean" },
     },
     allowPositionals: true,
     strict: false,
   });
   const directOnly = !!values.direct;
   const toEoa = !!values["to-eoa"];
+  const sendAll = !!values.all;
   const store = (values.store as string | undefined) ?? resolveStore(args);
   const creds = loadCredentials(store);
   if (!creds) fail(json, "No wallet found. Run 'simple onboard' first.");
 
-  if (positionals.length < 2) fail(json, "Usage: simple send <to> <amount> [--desc \"reason\"] [--to-eoa] [--direct]");
+  if (!sendAll && positionals.length < 2) fail(json, "Usage: simple send <to> <amount> [--desc \"reason\"] [--to-eoa] [--direct] [--all]");
 
-  let [rawTo, amountStr] = positionals;
+  let rawTo = positionals[0];
+  let amountStr = positionals[1] ?? "";
+
+  // --all: fetch SA balance and use it as the amount (#164)
+  if (sendAll) {
+    if (!rawTo) fail(json, "Usage: simple send <to> --all");
+    const balRes = await fetch(`${LIGHTHOUSE_URL}/balance/${creds!.eoa}`);
+    const balBody = (await balRes.json()) as { ok: boolean; balances?: { sa: string } };
+    if (!balBody.ok || !balBody.balances?.sa) fail(json, "Could not fetch balance for --all send.");
+    const saBalance = parseFloat(balBody.balances.sa);
+    if (saBalance <= 0.000001) fail(json, `SA balance is $${balBody.balances.sa} — nothing to send.`);
+    amountStr = balBody.balances.sa;
+    if (!json) console.log(`   --all: sending full SA balance ($${amountStr})`);
+  }
 
   // Strip leading $ if present (accept "$0.50" as "0.50") (#29)
   if (amountStr.startsWith("$")) amountStr = amountStr.slice(1);
