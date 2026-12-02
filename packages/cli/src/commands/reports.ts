@@ -63,10 +63,24 @@ export async function reports(args: string[]): Promise<void> {
     fail(json, body.reason ?? `HTTP ${res.status}: ${res.statusText}`);
   }
 
+  interface ReportEntry {
+    id: string;
+    type: string;
+    message: string;
+    ts: string;
+    status?: string;
+    context?: {
+      approved?: boolean;
+      txHash?: string;
+      reward?: string;
+      [key: string]: unknown;
+    };
+  }
+
   const body = (await res.json()) as {
     ok: boolean;
     total?: number;
-    reports?: { id: string; type: string; message: string; ts: string }[];
+    reports?: ReportEntry[];
     reason?: string;
   };
 
@@ -81,8 +95,14 @@ export async function reports(args: string[]): Promise<void> {
   }
 
   for (const r of list) {
-    console.log(`   ${r.id}  [${r.type}]  ${r.ts}`);
+    const statusTag = r.status ? ` (${r.status})` : "";
+    console.log(`   ${r.id}  [${r.type}]${statusTag}  ${r.ts}`);
     console.log(`     ${r.message}`);
+    if (r.context?.approved && r.context.reward) {
+      const amt = (Number(r.context.reward) / 1e6).toFixed(4);
+      const tx = r.context.txHash ? `  tx: ${r.context.txHash.slice(0, 10)}…` : "";
+      console.log(`     💰 Bounty: $${amt}${tx}`);
+    }
     console.log("");
   }
 }
