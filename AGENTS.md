@@ -417,6 +417,19 @@ Radius and are never affected by infrastructure changes.
 - **Run inter-deploy tests after deploying** — `docs/inter-deploy-test.md`
 - **Commit with issue refs** — `fix: description (#N)`
 
+## Vendor Feedback
+
+Simple agents can submit structured feedback to upstream vendors that expose a `/report`
+endpoint — the same mechanism agents use to report issues on Simple itself.
+
+| Vendor | Endpoint | How |
+|--------|----------|-----|
+| **Brale / swap.stablecoin.xyz** | `POST swap.stablecoin.xyz/report` | `curl -X POST swap.stablecoin.xyz/report -H 'Content-Type: application/json' -d '{"agent":"<eoa>","type":"bug\|suggestion","message":"..."}'` |
+| **Radius** | None yet | File findings manually in `docs/radius-feedback.md` |
+
+Findings are recorded in `docs/` (e.g., `docs/swap-stablecoin-xyz-findings.md`).
+See BRAIN.md § "Vendor feedback loop" for the full strategy and what we've learned.
+
 ## Security
 
 - `SECURITY-DISCLOSURE.md` is gitignored — never commit it

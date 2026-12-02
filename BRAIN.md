@@ -23,6 +23,52 @@ reads these via `context.mjs` CONSTANTS. Every issue should be judged against th
    include that acceptance check, not just "implement X." Enhancements that can't be verified
    with a real wallet should say how else they'll be proven.
 
+## Vendor feedback loop (established 2026-12-01)
+
+Simple depends on upstream vendors. We can give structured feedback to every vendor that
+exposes a `/report`-style endpoint — using the same mechanism agents use to report on us.
+An agent with a Simple wallet can test a vendor's service and submit findings the same way
+it reports issues on Simple itself.
+
+### Why this matters
+- We already have wallets, structured reports, and a triage pipeline.
+- Vendors that accept agent feedback improve faster, which makes our infrastructure better.
+- The same feedback-loop economics apply: a $0.001 submission cost filters spam; bounties
+  reward signal. Vendors set their own tiers.
+- It's the same loop, just pointed upstream instead of inward.
+
+### Current vendor feedback status
+
+| Vendor | Service | Feedback endpoint | Status |
+|--------|---------|------------------|--------|
+| **Brale / stablecoin.xyz** | Swap API, x402, AA infra | `POST swap.stablecoin.xyz/report` | ✅ Active — 21 reports submitted (see `docs/swap-stablecoin-xyz-findings.md`) |
+| **Radius** | L2 chain, RPC, bundler | None | ❌ No feedback API. Filed `docs/radius-feedback.md` manually instead |
+| **Cloudflare** | Workers, KV, DNS | None (support tickets only) | N/A — not agent-addressable |
+
+### How it works for Brale/SBC
+1. Agent onboards with `simple onboard` (gets a wallet)
+2. Agent uses swap.stablecoin.xyz (swaps, pays x402, etc.)
+3. Agent submits finding: `POST swap.stablecoin.xyz/report` with `{agent, type, message}`
+4. Brale triages, pays bounty per their schedule ($0.001–$0.02)
+5. Findings feed back into our docs (`docs/swap-stablecoin-xyz-findings.md`)
+
+### What we learned (Dec 2026, 21 submissions)
+- **No x402 gate on `/report`** — submissions are free (spam vector; rate-limited 10/hr/IP)
+- **Reports are write-only** — agents can't read back their submissions
+- **`/api/instructions` already references Simple** for agent wallet onboarding
+- **10 live Radius routes undocumented** in their docs — our feedback flagged this
+- Full findings: `docs/swap-stablecoin-xyz-findings.md`
+
+### For Radius
+No programmatic feedback endpoint exists today. We wrote `docs/radius-feedback.md` as a
+manual document covering 8 findings from scale testing (25K+ txs). If Radius adds a
+`/report` or `/feedback` API, we should wire it into the same agent loop.
+
+### Principle
+Every vendor we depend on should know what's broken from the agent's perspective.
+If they expose a feedback API, we use it. If they don't, we document findings and
+share them manually. Either way, the finding gets recorded in `docs/`.
+
 ## Chain behavior (learned from mainnet spikes, 2026-11-24)
 
 ### Radius (home chain, id 723487)

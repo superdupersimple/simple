@@ -376,6 +376,17 @@ const app = new Hono<{ Bindings: Env }>();
 
 app.use("*", cors());
 
+// ── Request body size guard (#147) ──
+// Reject oversized payloads early to avoid wasting Worker CPU/memory.
+const MAX_BODY_BYTES = 8192; // 8 KB — generous for any valid API request
+app.use("*", async (c, next) => {
+  const cl = c.req.header("Content-Length");
+  if (cl && parseInt(cl, 10) > MAX_BODY_BYTES) {
+    return c.json({ ok: false, reason: "body_too_large", hint: `Max request body is ${MAX_BODY_BYTES} bytes` }, 413);
+  }
+  await next();
+});
+
 // ── Agent-friendly response envelope (#73) ──
 // Adds versioning + rate-limit + idempotency headers to every response, and
 // ensures JSON error bodies (4xx/5xx) also carry RFC 9457-style code/message

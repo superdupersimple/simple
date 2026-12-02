@@ -77,16 +77,33 @@ async function resolveRecipient(to: string, json: boolean, toEoa?: boolean): Pro
       if (!json) console.warn("⚠️ Could not check address type, proceeding with SA derivation");
     }
 
-    // Plain address (EOA): derive the SA so funds land in the recipient's smart account
+    // Derive the SA and check if IT has on-chain code — proving the target is
+    // a real EOA with an active Smart Account (#144). This catches two cases:
+    // 1. Target is an SA address → derived SA-of-SA won't have code → send direct (safe)
+    // 2. Target is a fresh EOA (counterfactual SA) → derived SA has no code → send direct (funds land on EOA, can consolidate later)
+    // 3. Target is an active EOA → derived SA has code → derive SA (normal flow)
     try {
-      const { deriveSmartAccount } = await import("@s-i-m-p-l-e/agent");
+      const { deriveSmartAccount, RADIUS_RPC } = await import("@s-i-m-p-l-e/agent");
       const sa = await deriveSmartAccount(to as Hex);
       if (sa && sa !== to) {
-        if (!json) console.log(`📍 ${to.slice(0, 12)}... → SA ${sa.slice(0, 12)}...`);
-        return sa;
+        // Check if the derived SA is actually deployed (has code)
+        const saCodeRes = await fetch(RADIUS_RPC, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getCode", params: [sa.toLowerCase(), "latest"] }),
+        });
+        const { result: saCode } = (await saCodeRes.json()) as { result: string };
+        if (saCode && saCode !== "0x") {
+          // Derived SA exists on-chain — target is a real EOA, route to SA
+          if (!json) console.log(`📍 ${to.slice(0, 12)}... → SA ${sa.slice(0, 12)}...`);
+          return sa;
+        }
+        // Derived SA has no code — target may be an SA itself, a fresh EOA,
+        // or an unknown address. Send directly to avoid SA-of-SA fund loss.
+        if (!json) console.log(`📍 ${to.slice(0, 12)}... (sending directly — SA not deployed yet)`);
       }
     } catch {
-      // If SA derivation fails, send to the address as-is
+      // If SA derivation or code check fails, send to the address as-is
     }
     return to;
   }
