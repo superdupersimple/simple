@@ -4123,6 +4123,7 @@ interface Report {
   ts: string;
   status?: "pending" | "ack" | "triaged" | "fixed" | "wontfix";   // triage status (#69, #85)
   source?: "agent" | "test" | "harness" | "manual";    // noise filter (#69)
+  payoutAddress?: string; // (#168) optional bounty redirect — pay this address instead of reporter
 }
 
 // Inverted-timestamp key fragment (#85): lexicographic ascending == newest first.
@@ -4305,7 +4306,7 @@ async function fetchAgentReports(
 }
 
 app.post("/report", async (c) => {
-  const body = (await c.req.json<{ agent?: string; type?: string; message?: string; context?: Record<string, unknown>; source?: string }>().catch(() => null)) ?? {};
+  const body = (await c.req.json<{ agent?: string; type?: string; message?: string; context?: Record<string, unknown>; source?: string; payoutAddress?: string }>().catch(() => null)) ?? {};
 
   // x402 (#52): when the submission cost is enabled, the wallet that PAID is the
   // authoritative reporter — it can't be spoofed. settle:'before' means the
@@ -4357,6 +4358,13 @@ app.post("/report", async (c) => {
     : undefined;
   if (!source && isSwarmTest) source = "harness";
 
+  // Optional payout-address redirect (#168): reporter can designate a different
+  // wallet for bounty payment (e.g. @lighthouse to recycle funds to the faucet).
+  let payoutAddress: string | undefined;
+  if (body.payoutAddress && /^0x[0-9a-fA-F]{40}$/.test(body.payoutAddress)) {
+    payoutAddress = body.payoutAddress.toLowerCase();
+  }
+
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const report: Report = {
     id,
@@ -4369,6 +4377,7 @@ app.post("/report", async (c) => {
     ts: new Date().toISOString(),
     status: "pending",
     source,
+    ...(payoutAddress ? { payoutAddress } : {}),
   };
 
   // Store in KV — no TTL, feedback persists indefinitely (#8)

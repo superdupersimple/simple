@@ -15,6 +15,7 @@ See docs/research/recursive-agent-feedback-loops.md §9.
 
 ```
 Reporter-Wallet: 0x0000000000000000000000000000000000000000
+Payout-Wallet:   <optional — if set, bounty goes here instead of Reporter-Wallet>
 Report-Id:       <the POST /report id, if this came from /report — else "n/a">
 ```
 
