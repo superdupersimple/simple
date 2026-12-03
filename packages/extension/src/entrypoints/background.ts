@@ -621,7 +621,7 @@ async function handleSubmitFeedback(message: string, type?: string, screenshot?:
 
 // ── GET_STATE ──
 async function handleGetState() {
-  const { vault, balance, addresses, activity, settling, pendingSend, username } = await chrome.storage.local.get([
+  const { vault, balance, addresses, activity, settling, pendingSend, username, paylinkHolds } = await chrome.storage.local.get([
     "vault",
     "balance",
     "addresses",
@@ -629,6 +629,7 @@ async function handleGetState() {
     "settling",
     "pendingSend",
     "username",
+    "paylinkHolds",
   ]);
 
   const validVault = vault && typeof vault.ct === "string";
@@ -646,6 +647,7 @@ async function handleGetState() {
     settling: validVault ? (settling ?? null) : null,
     pendingSend: validVault ? (pendingSend ?? null) : null,
     username: validVault ? (username ?? undefined) : undefined,
+    paylinkHolds: validVault ? (paylinkHolds ?? "0") : "0",
   };
 }
 
@@ -728,7 +730,21 @@ async function pollBalance() {
     if (!addresses?.radius) return;
 
     const balance = await getDisplayBalance(addresses.radius);
-    await chrome.storage.local.set({ balance });
+
+    // Fetch paylink holds from lighthouse (#171)
+    let paylinkHolds = "0";
+    try {
+      const res = await _originalFetch(`${LIGHTHOUSE_URL}/balance/${addresses.eoa}`);
+      if (res.ok) {
+        const data = await res.json() as { balances?: { paylinkHolds?: string; available?: string } };
+        const holdsRaw = BigInt(data.balances?.paylinkHolds ?? "0");
+        if (holdsRaw > 0n) {
+          paylinkHolds = (Number(holdsRaw) / 1e6).toFixed(2);
+        }
+      }
+    } catch { /* lighthouse unavailable — show on-chain balance only */ }
+
+    await chrome.storage.local.set({ balance, paylinkHolds });
   } catch (e) {
     console.warn("[Simple] Balance poll failed:", e);
   }

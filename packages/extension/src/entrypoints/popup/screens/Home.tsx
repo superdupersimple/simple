@@ -38,6 +38,7 @@ function timeAgo(isoTimestamp: string): string {
 
 export function Home({
   balance,
+  paylinkHolds,
   activity,
   settling,
   username,
@@ -45,6 +46,7 @@ export function Home({
   onRefresh,
 }: {
   balance: string;
+  paylinkHolds?: string;
   activity: ActivityItem[];
   settling: string | null;
   username?: string;
@@ -79,6 +81,13 @@ export function Home({
           <div className="flex items-center gap-2 mt-3">
             <div className="w-3 h-3 border-2 border-text-secondary border-t-transparent rounded-full animate-spin" />
             <span className="text-xs text-text-secondary">Processing deposit…</span>
+          </div>
+        )}
+        {paylinkHolds && parseFloat(paylinkHolds) > 0 && (
+          <div className="flex items-center gap-1.5 mt-2">
+            <span className="text-xs text-text-secondary">
+              ${balance} available · ${paylinkHolds} held in paylinks
+            </span>
           </div>
         )}
       </div>

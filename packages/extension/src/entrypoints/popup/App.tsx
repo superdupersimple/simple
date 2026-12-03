@@ -30,6 +30,7 @@ interface AppState {
   settling: string | null;
   pendingSend: { userOpHash: string; to: string; amount: string } | null;
   username?: string;
+  paylinkHolds?: string;
 }
 
 export function App() {
@@ -204,6 +205,7 @@ export function App() {
       return (
         <Home
           balance={state.balance}
+          paylinkHolds={state.paylinkHolds}
           activity={state.activity ?? []}
           settling={state.settling}
           username={state.username}

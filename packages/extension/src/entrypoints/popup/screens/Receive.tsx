@@ -61,9 +61,22 @@ export function Receive({
         </button>
       </div>
 
-      {/* Instructions */}
+      {/* Accepted assets + instructions */}
       <div className="px-6 pb-8">
-        <div className="bg-surface border border-border rounded-xl p-4">
+        <div className="bg-surface border border-border rounded-xl p-4 space-y-3">
+          <p className="text-xs font-medium text-text-secondary uppercase tracking-wide">
+            Accepts
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-green-50 border border-green-200 rounded-full text-xs font-medium text-green-800">
+              <span className="w-1.5 h-1.5 bg-green-500 rounded-full" />
+              Dollars
+              <span className="text-green-600 font-normal">· primary</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-full text-xs font-medium text-blue-700">
+              USDC on Base
+            </span>
+          </div>
           <p className="text-sm text-text-secondary leading-relaxed">
             Send dollars to this address. They'll appear in your
             balance automatically.
