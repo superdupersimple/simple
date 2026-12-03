@@ -21,6 +21,7 @@ export interface ActivityItem {
   timestamp: string;
   detailUrl: string;
   asset: string;
+  label?: string; // e.g. "Bounty", "Deposit" — special transaction labels (#170)
 }
 
 /**
@@ -35,6 +36,8 @@ const INFRA_ADDRESSES = new Set([
 ]);
 
 const SOLVER_ADDRESS = "0x75770a6c6746d8b5b1c82c149b61b5bbc3dedde5";
+const BOUNTY_SA = "0x179ed8a4cf4f23a52b585a38df473433d2557a10"; // @bounty wallet SA
+const LIGHTHOUSE_SA = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1"; // @lighthouse funder SA
 
 /** Allowed URL prefixes for activity detail links. Rejects anything else. */
 const ALLOWED_DETAIL_URL_PREFIXES = ["https://brale.network/"];
@@ -338,7 +341,19 @@ export async function getActivity(
 
     // Relabel solver fills as "Deposit" (settlement arrived)
     if (item.type === "receive" && cp === SOLVER_ADDRESS) {
-      visible.push({ ...item, counterparty: "Deposit" });
+      visible.push({ ...item, counterparty: "Deposit", label: "Deposit" });
+      continue;
+    }
+
+    // Label bounty payments (#170)
+    if (item.type === "receive" && cp === BOUNTY_SA) {
+      visible.push({ ...item, counterparty: "Bounty", label: "Bounty" });
+      continue;
+    }
+
+    // Label lighthouse faucet drips (#170)
+    if (item.type === "receive" && cp === LIGHTHOUSE_SA) {
+      visible.push({ ...item, counterparty: "Faucet", label: "Funded" });
       continue;
     }
 

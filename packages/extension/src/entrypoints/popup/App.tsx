@@ -19,6 +19,7 @@ interface ActivityItem {
   timestamp: string;
   detailUrl: string;
   asset: string;
+  label?: string;
 }
 
 interface AppState {

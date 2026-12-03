@@ -11,6 +11,7 @@ interface ActivityItem {
   timestamp: string;
   detailUrl: string;
   asset: string;
+  label?: string;
 }
 
 function truncate(addr: string): string {
@@ -150,12 +151,27 @@ export function Home({
 
                 {/* Details */}
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-text-primary">
-                    {item.type === "receive" ? "Received" : "Sent"}
-                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-sm font-medium text-text-primary">
+                      {item.type === "receive" ? "Received" : "Sent"}
+                    </p>
+                    {item.label && (
+                      <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded ${
+                        item.label === "Bounty" ? "bg-amber-50 text-amber-700" :
+                        item.label === "Funded" ? "bg-green-50 text-green-700" :
+                        "bg-gray-100 text-gray-600"
+                      }`}>
+                        {item.label}
+                      </span>
+                    )}
+                  </div>
                   <p className="text-xs text-text-secondary truncate">
                     {item.counterparty === "Deposit"
                       ? "Settled from deposit"
+                      : item.counterparty === "Bounty"
+                      ? "Bounty payment"
+                      : item.counterparty === "Faucet"
+                      ? "Welcome funds"
                       : `${item.type === "receive" ? "From" : "To"} ${truncate(item.counterparty)}`}
                     {item.timestamp ? ` · ${timeAgo(item.timestamp)}` : ""}
                   </p>
