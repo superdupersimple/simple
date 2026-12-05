@@ -144,8 +144,8 @@ async function spawnChildren(
   try {
     const batchResult = await sendBatch(parent!, batchRecipients);
     funded = batchResult.succeeded;
-    if (batchResult.failed > 0 && batchResult.succeeded === 0) {
-      fundingError = batchResult.results[0]?.error ?? "batch send failed";
+    if (batchResult.succeeded === 0) {
+      fundingError = batchResult.results[0]?.error ?? "batch send failed — check parent balance";
     }
   } catch (e) {
     fundingError = (e as Error).message.slice(0, 100);

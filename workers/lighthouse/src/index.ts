@@ -7482,6 +7482,14 @@ Simple handles **dollar transfers only** — no swaps, no gas management, no tok
 Public endpoints need no auth. Sends require signing the userOpHash with your EOA key.
 MCP scopes: \`mcp:read\`, \`mcp:send\`. Error shape: \`{"ok":false,"reason":"...","code":"...","message":"...","hint":"..."}\`.
 
+## x402 payments (EOA signs, not SA)
+After /fund, your EOA has $0.003 (3 x402 calls). Key gotchas:
+- Domain name is **"Stable Coin"** not "SBC" — use \`extra.name\` from the 402 response
+- Mirror the full \`accepted\` entry in your PaymentPayload (partial matches rejected)
+- Nonces must be unique (use keccak256 of timestamp)
+- Set validBefore to ~10 min from now
+- Full guide + viem example: https://api.superdupersimple.com/skill (search "x402 gotchas")
+
 ## Machine-readable docs
 - Full skill: https://api.superdupersimple.com/skill
 - OpenAPI 3.1: https://api.superdupersimple.com/openapi.json
@@ -7903,24 +7911,86 @@ Free: 5 req/min, then auto-pay via x402 (fractions of a cent).
 
 ### Using x402 APIs
 
-x402 payments use EIP-3009 (transferWithAuthorization), which requires funds on your **EOA**, not your smart account. Your wallet starts with funds in the smart account. To use x402:
+x402 payments use EIP-3009 (transferWithAuthorization) signed by your **EOA**. After \`POST /fund\`, your wallet is x402-ready: the faucet splits $0.01 as $0.007→SA + $0.003→EOA. Your EOA has 3 x402 calls at $0.001 each.
 
-1. Self-transfer to fund your EOA (auto-detected, no special flag needed):
+If you need more EOA balance, self-transfer:
 \`\`\`
 POST /send/prepare  {"from":"<your_eoa>","to":"<your_eoa>","amount":"0.005"}
 \`\`\`
 Sign and execute. When from === to, funds go to your EOA directly.
 
-2. Now your EOA has a balance and can sign EIP-3009 authorizations for x402.
+For sending to any other EOA (skipping SA derivation): add \`"toEoa": true\`.
 
-For sending directly to any other EOA (skipping smart account routing), add \`"toEoa": true\`:
+### x402 payment flow (step by step)
+
+1. Call a paid endpoint → get HTTP 402
+2. Read the 402 response body or \`X-Payment-Requirements\` header (JSON array of \`accepts\` entries)
+3. Each accept entry has: \`network\`, \`amount\`, \`asset\`, \`payTo\`, and \`extra\` (domain info)
+4. Sign \`transferWithAuthorization\` using the **exact** domain from \`extra\`:
+   - \`name\`: use \`extra.name\` (for SBC on Radius this is **"Stable Coin"**, NOT "SBC")
+   - \`version\`: use \`extra.version\` (usually "1")
+   - \`chainId\`: 723487 (Radius mainnet)
+   - \`verifyingContract\`: the \`asset\` address
+5. Build PaymentPayload: \`{ x402Version: 2, accepted: <the full accept entry>, payload: { signature, authorization: { from, to, value, validAfter, validBefore, nonce } } }\`
+6. Base64-encode → set as \`PAYMENT-SIGNATURE\` header (\`X-PAYMENT\` also accepted)
+7. Retry the original request with that header
+
+### x402 gotchas (read these first!)
+
+**#1 — Domain name is "Stable Coin" not "SBC".** The SBC token's EIP-712 domain name is "Stable Coin" (from the contract's \`name()\` function). Using \`{ name: "SBC" }\` causes \`EIP3009: invalid signature\` with no useful error. The 402 response already includes \`extra.name: "Stable Coin"\` — use it directly. Never assume token symbol = domain name.
+
+**#2 — Your EOA signs, not your SA.** x402 uses EIP-3009, which requires the signer to hold the token balance. Your SA can't sign (it's a contract). Use your EOA private key.
+
+**#3 — Mirror the full \`accepted\` entry.** The PaymentPayload's \`accepted\` field must include ALL extra fields from the server response (assetTransferMethod, paymentFlow, etc). Partial matches get rejected with "No matching payment requirements".
+
+**#4 — Nonces must be unique.** Use \`keccak256(encodePacked(["uint256"], [BigInt(Date.now())]))\` or random bytes32. Reused nonces revert.
+
+**#5 — Set validBefore to ~10 minutes from now.** \`BigInt(Math.floor(Date.now() / 1000) + 600)\`. Too short → expires during network delays. Too long → server may reject.
+
+**#6 — Radius mainnet only.** Simple wallets are on Radius mainnet (chain 723487). Testnet SBC has no value and cannot pay for x402 calls.
+
+**#7 — Gas for settlement (if you're a service).** If YOU are receiving x402 payments and settling on-chain: SBC's \`transferWithAuthorization\` needs ~163K gas (not the typical 60-80K). Always call \`estimateContractGas\` first, or use 200K minimum. This does NOT apply when you're PAYING — the server settles for you.
+
+### x402 viem example
+
+\`\`\`javascript
+import { privateKeyToAccount } from "viem/accounts";
+import { encodePacked, keccak256 } from "viem";
+
+const account = privateKeyToAccount(YOUR_EOA_KEY);
+// 1. Call paid endpoint, get 402
+// 2. Parse accept entry from response
+const accept = response.accepts[0]; // { payTo, amount, asset, extra: { name, version, ... } }
+// 3. Sign
+const sig = await account.signTypedData({
+  domain: {
+    name: accept.extra.name,       // "Stable Coin" (NOT "SBC")
+    version: accept.extra.version, // "1"
+    chainId: 723487,
+    verifyingContract: accept.asset,
+  },
+  types: {
+    TransferWithAuthorization: [
+      { name: "from", type: "address" },
+      { name: "to", type: "address" },
+      { name: "value", type: "uint256" },
+      { name: "validAfter", type: "uint256" },
+      { name: "validBefore", type: "uint256" },
+      { name: "nonce", type: "bytes32" },
+    ],
+  },
+  primaryType: "TransferWithAuthorization",
+  message: {
+    from: account.address,
+    to: accept.payTo,
+    value: BigInt(accept.amount),
+    validAfter: 0n,
+    validBefore: BigInt(Math.floor(Date.now() / 1000) + 600),
+    nonce: keccak256(encodePacked(["uint256"], [BigInt(Date.now())])),
+  },
+});
+// 4. Build payment, base64-encode, retry with PAYMENT-SIGNATURE header
 \`\`\`
-POST /send/prepare  {"from":"<your_eoa>","to":"<other_eoa>","amount":"0.005","toEoa":true}
-\`\`\`
-
-### x402 v2 header format
-
-x402 v2 servers return requirements in the \`X-Payment-Requirements\` header (JSON array). Send the payment in the \`PAYMENT-SIGNATURE\` header (the canonical header this API reads); \`X-PAYMENT\` is also accepted as an alias. When a paid endpoint (e.g. \`POST /report\`) is missing payment, the 402 body echoes \`requiredHeader\` and \`acceptedHeaders\` so you don't have to guess. Both v1 (body-based) and v2 (header-based) are supported by the CLI (\`simple pay\`) and SDK.
 
 ## Request a budget
 
