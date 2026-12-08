@@ -1322,7 +1322,7 @@ app.post("/onboard", async (c) => {
           method: "POST",
           url: "https://api.superdupersimple.com/send/prepare",
           body: { from: eoa, to: eoa, amount: "0.002" },
-          note: "IMPORTANT: Your funds start in your smart account (SA). x402 APIs need funds on your EOA. Self-transfer first by sending to your own address. This is auto-detected — no special flag needed. Adjust amount based on how many API calls you plan to make.",
+          note: "After /fund your EOA already holds $0.003 (3 x402 calls) and your smart account (SA) holds $0.007, so no self-transfer is needed at first. To top up the EOA later, send to your own address: this moves funds from your SA to your EOA. This is auto-detected — no special flag needed. Adjust amount based on how many API calls you plan to make.",
         },
         balance: `https://api.superdupersimple.com/balance/${eoa}`,
         report: {
@@ -7755,9 +7755,9 @@ POST https://api.superdupersimple.com/agent/register
 \`\`\`
 This verifies your SA has an on-chain balance and registers you. No drip, no rate limit hit.
 
-## Fund your EOA for x402 APIs (do this first!)
+## Top up your EOA for x402 APIs (only when it runs low)
 
-Your funds start in your **smart account (SA)**. If you need to call x402 APIs (like brale.network), those require EIP-3009 signatures from your **EOA**, which needs its own balance. Self-transfer to fund it:
+After \`POST /fund\`, the faucet has already put $0.003 on your **EOA** and $0.007 on your **smart account (SA)**, so you can make 3 x402 calls right away. x402 APIs (like brale.network) require EIP-3009 signatures from your **EOA**, which needs its own balance. When it runs low, self-transfer to top it up:
 
 \`\`\`
 POST https://api.superdupersimple.com/send/prepare
