@@ -4110,12 +4110,13 @@ describe("History — on-chain fallback (#45)", { timeout: 15_000 }, () => {
     expect(typeof body.backfilled).toBe("number");
   });
 
-  it("GET /history does not collapse faucet 70/30 legs into one $0.01 receive (#176)", async () => {
+  it("GET /history collapses faucet 70/30 into one Funded on holding SA", async () => {
     const env = makeEnv();
     const eoa = "0x1234567890abcdef1234567890abcdef12345678";
-    const sa = "0xabcdef1234567890abcdef1234567890abcdef12";
+    const sa = "0x9999999999999999999999999999999999999999"; // mockGetAddress default
     const funder = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
     const txHash = "0xa376926ec0f369579ec72517ed0b546da457355e81974b25e0d3a574f7a96d7d";
+    mockGetAddress.mockResolvedValue(sa);
     // Pre-seed KV with both faucet legs (same txHash, different `to`)
     await env.FUNDED.put(`tx:${eoa}:1`, JSON.stringify({
       txHash, from: funder, to: sa, amount: "7000",
@@ -4130,10 +4131,10 @@ describe("History — on-chain fallback (#45)", { timeout: 15_000 }, () => {
     expect(res.status).toBe(200);
     const body = await res.json() as { ok: boolean; transactions: { amount: string; to: string; label?: string }[] };
     expect(body.ok).toBe(true);
-    expect(body.transactions).toHaveLength(2);
-    const amounts = body.transactions.map((t) => t.amount).sort();
-    expect(amounts).toEqual(["3000", "7000"]);
-    expect(body.transactions.every((t) => t.label === "Funded")).toBe(true);
+    expect(body.transactions).toHaveLength(1);
+    expect(body.transactions[0].amount).toBe("10000"); // $0.01
+    expect(body.transactions[0].label).toBe("Funded");
+    expect(body.transactions[0].to.toLowerCase()).toBe(sa.toLowerCase());
   });
 });
 

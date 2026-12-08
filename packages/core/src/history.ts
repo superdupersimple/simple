@@ -461,7 +461,13 @@ export async function getActivity(
     if (ownAddresses.has(cp)) continue;
 
     if (item.type === "receive" && cp === SOLVER_ADDRESS) {
-      visible.push({ ...item, counterparty: "Deposit", label: "Deposit" });
+      // Base/cross-chain settle fill → credits the Radius SA (account of record)
+      visible.push({
+        ...item,
+        counterparty: "Deposit",
+        label: "Deposit",
+        to: radiusAddress.toLowerCase(),
+      });
       continue;
     }
     if (item.type === "receive" && cp === BOUNTY_SA) {
@@ -476,11 +482,59 @@ export async function getActivity(
     visible.push(item);
   }
 
-  visible.sort((a, b) => {
+  // SA = account of record: collapse faucet 70/30 into one Funded line on the
+  // holding address so Activity matches the single balance users watch.
+  const coalesced = coalesceFaucetToHoldingAddress(visible, radiusAddress);
+
+  coalesced.sort((a, b) => {
     return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
   });
 
-  return visible;
+  return coalesced;
+}
+
+/**
+ * Faucet drips $0.007→SA + $0.003→EOA in one tx. For display, that's one
+ * "Funded $0.01" on the holding address — not two plumbing legs.
+ */
+function coalesceFaucetToHoldingAddress(
+  items: ActivityItem[],
+  holdingAddress: Hex,
+): ActivityItem[] {
+  const holding = holdingAddress.toLowerCase();
+  const faucetByTx = new Map<string, ActivityItem[]>();
+  const rest: ActivityItem[] = [];
+
+  for (const item of items) {
+    const isFaucet =
+      item.type === "receive" &&
+      (item.label === "Funded" ||
+        item.counterparty === "Faucet" ||
+        item.counterparty.toLowerCase() === LIGHTHOUSE_SA);
+    if (isFaucet) {
+      const key = item.txHash.toLowerCase();
+      const legs = faucetByTx.get(key) ?? [];
+      legs.push(item);
+      faucetByTx.set(key, legs);
+    } else {
+      rest.push(item);
+    }
+  }
+
+  for (const [txHash, legs] of faucetByTx) {
+    const sum = legs.reduce((s, l) => s + parseFloat(l.amount), 0);
+    const primary = legs[0]!;
+    rest.push({
+      ...primary,
+      id: `${txHash}:funded:${holding}`,
+      amount: formatActivityAmount(sum),
+      counterparty: "Faucet",
+      label: "Funded",
+      to: holding,
+    });
+  }
+
+  return rest;
 }
 
 /** @deprecated No longer needed — fetches directly from Brale */

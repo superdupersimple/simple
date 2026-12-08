@@ -1760,17 +1760,27 @@ app.get("/history/:eoa", async (c) => {
       allTxs.push(tx);
     }
 
-    // Aggregate only identical destination legs (same tx + direction + to).
-    // Faucet 70/30 ($0.007→SA + $0.003→EOA, same txHash) must stay as TWO
-    // records — collapsing them mis-attributes the full $0.01 to one address (#176).
+    // SA = account of record: non-faucet legs stay per destination; faucet
+    // 70/30 ($0.007→SA + $0.003→EOA) collapses to one Funded line on the
+    // holding address so history matches the single balance users watch.
     const LIGHTHOUSE_FUNDER_SA = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
-    const eoaLower = eoa; // already lowercased above
+    let holdingSa: string = eoa;
+    try {
+      holdingSa = (await deriveRecipientSA(eoa, c.env)).toLowerCase();
+    } catch { /* fall back to eoa */ }
+    const eoaLower = eoa;
+    const own = new Set([eoaLower, holdingSa]);
     const grouped = new Map<string, Record<string, unknown>>();
     for (const raw of allTxs) {
       const tx = raw as { txHash?: string; from?: string; to?: string; amount?: string };
-      const direction = tx.from?.toLowerCase() === eoaLower ? "send" : "receive";
-      const toKey = (tx.to ?? "").toLowerCase();
-      const key = `${tx.txHash ?? ""}:${direction}:${toKey}`;
+      const fromLower = (tx.from ?? "").toLowerCase();
+      const toLower = (tx.to ?? "").toLowerCase();
+      const direction = fromLower === eoaLower || fromLower === holdingSa ? "send" : "receive";
+      const isFaucetReceive = direction === "receive" && fromLower === LIGHTHOUSE_FUNDER_SA;
+      // Faucet → one key per tx (sum both legs onto holding SA). Else per destination.
+      const key = isFaucetReceive
+        ? `${tx.txHash ?? ""}:funded:${holdingSa}`
+        : `${tx.txHash ?? ""}:${direction}:${toLower}`;
       const existing = grouped.get(key);
       if (existing) {
         const prevAmt = BigInt((existing.amount as string) ?? "0");
@@ -1780,10 +1790,12 @@ app.get("/history/:eoa", async (c) => {
         existing.amountUsd = "$" + (Number(sum) / 1e6).toFixed(4);
       } else {
         const entry: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
-        // Label faucet drips as Funded (#176)
-        if (direction === "receive" && (tx.from ?? "").toLowerCase() === LIGHTHOUSE_FUNDER_SA) {
+        if (isFaucetReceive) {
           entry.label = "Funded";
           entry.counterparty = "Faucet";
+          entry.to = holdingSa; // account of record
+          // Only count faucet legs that credit this wallet (SA or EOA)
+          if (!own.has(toLower)) continue;
         }
         grouped.set(key, entry);
       }

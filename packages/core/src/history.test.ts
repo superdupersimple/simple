@@ -204,7 +204,7 @@ describe("getActivity filtering", () => {
     expect(result).toHaveLength(1);
   });
 
-  it("does not collapse faucet 70/30 legs with same txHash (#176)", async () => {
+  it("collapses faucet 70/30 into one Funded on holding SA (account of record)", async () => {
     const { getActivity } = await import("./history");
     const LIGHTHOUSE = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
     const eoa = "0x1234567890123456789012345678901234567890";
@@ -231,10 +231,11 @@ describe("getActivity filtering", () => {
     });
 
     const result = await getActivity(sa as `0x${string}`, undefined, [saLeg, eoaLeg], eoa as `0x${string}`);
-    expect(result).toHaveLength(2);
-    const amounts = result.map((r) => r.amount).sort();
-    expect(amounts).toEqual(["0.003", "0.007"]);
-    expect(result.every((r) => r.label === "Funded")).toBe(true);
+    expect(result).toHaveLength(1);
+    expect(result[0].label).toBe("Funded");
+    expect(result[0].counterparty).toBe("Faucet");
+    expect(result[0].amount).toBe("0.01");
+    expect(result[0].to).toBe(sa);
   });
 
   it("Brale amount_raw overwrites corrupt chrome.storage cache (#174)", async () => {
