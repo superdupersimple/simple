@@ -1,5 +1,5 @@
 /**
- * simple balance [--json]
+ * simple balance [--json] [--verbose]
  */
 import { parseArgs } from "node:util";
 import { LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
@@ -11,10 +11,11 @@ export async function balance(args: string[]): Promise<void> {
     console.log(`
   simple balance [options]
 
-  Check your SA + EOA balance on Radius.
+  Check your wallet balance (one number — holding address / SA).
 
   OPTIONS
     --json          Machine-readable JSON output
+    --verbose       Also show SA/EOA plumbing split (for debugging)
     --store <path>  Override wallet store
 `);
     return;
@@ -22,11 +23,16 @@ export async function balance(args: string[]): Promise<void> {
 
   const { values } = parseArgs({
     args,
-    options: { store: { type: "string" }, json: { type: "boolean" } },
+    options: {
+      store: { type: "string" },
+      json: { type: "boolean" },
+      verbose: { type: "boolean", short: "v" },
+    },
     allowPositionals: true,
     strict: false,
   });
   const json = !!values.json;
+  const verbose = !!values.verbose;
   const store = (values.store as string | undefined) ?? resolveStore(args);
   const creds = loadCredentials(store);
   if (!creds) fail(json, "No wallet found. Run 'simple onboard' first.");
@@ -35,7 +41,9 @@ export async function balance(args: string[]): Promise<void> {
   const body = (await res.json()) as {
     ok: boolean;
     displayTotal?: string;
-    balances?: { sa: string; eoa: string };
+    holding_address?: string;
+    saAddress?: string;
+    balances?: { sa: string; eoa: string; total?: string };
     hint?: string;
   };
 
@@ -46,12 +54,20 @@ export async function balance(args: string[]): Promise<void> {
 
   succeed(json, {
     displayTotal: body.displayTotal,
-    sa: { raw: sa, display: `$${(sa / 1e6).toFixed(4)}` },
-    eoa: { raw: eoa, display: `$${(eoa / 1e6).toFixed(4)}` },
+    holding_address: body.holding_address ?? body.saAddress,
+    // Plumbing — agents/debugging only; not the product surface
+    ...(verbose || json
+      ? {
+          sa: { raw: sa, display: `$${(sa / 1e6).toFixed(4)}` },
+          eoa: { raw: eoa, display: `$${(eoa / 1e6).toFixed(4)}` },
+        }
+      : {}),
   });
 
-  // Human output
+  // Human output — one balance (account of record)
   console.log(`💰 Balance: ${body.displayTotal}`);
-  console.log(`   SA:  $${(sa / 1e6).toFixed(4)}`);
-  console.log(`   EOA: $${(eoa / 1e6).toFixed(4)}`);
+  if (verbose) {
+    console.log(`   holding: ${body.holding_address ?? body.saAddress ?? "—"}`);
+    console.log(`   (plumbing) SA $${(sa / 1e6).toFixed(4)} · EOA $${(eoa / 1e6).toFixed(4)}`);
+  }
 }

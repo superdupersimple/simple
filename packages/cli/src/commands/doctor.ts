@@ -159,12 +159,11 @@ export async function doctor(args: string[]): Promise<void> {
       const b = (await res.json()) as { ok: boolean; balances?: { sa: string; eoa: string }; displayTotal?: string };
       const saRaw = Number(b.balances?.sa ?? 0);
       const eoaRaw = Number(b.balances?.eoa ?? 0);
-      const sa = saRaw > 0 ? `$${(saRaw / 1e6).toFixed(4)}` : "$0.00";
-      const eoa = eoaRaw > 0 ? `$${(eoaRaw / 1e6).toFixed(4)}` : "$0.00";
       const totalBalance = saRaw + eoaRaw;
+      const total = b.displayTotal ?? `$${(totalBalance / 1e6).toFixed(4)}`;
       const warn = totalBalance === 0 ? " ⚠️  EMPTY — fund your wallet or run 'simple onboard'" : "";
-      const eoaHint = saRaw === 0 && eoaRaw > 0 ? " — run 'simple sweep' to move EOA→SA" : "";
-      checks.push({ name: "Balance", ok: totalBalance > 0, detail: `SA: ${sa}  EOA: ${eoa}${warn}${eoaHint}`, ms: Date.now() - t0 });
+      const eoaHint = saRaw === 0 && eoaRaw > 0 ? " — run 'simple sweep' to consolidate" : "";
+      checks.push({ name: "Balance", ok: totalBalance > 0, detail: `${total}${warn}${eoaHint}`, ms: Date.now() - t0 });
     } catch (e) {
       checks.push({ name: "Balance", ok: false, detail: (e as Error).message.slice(0, 50), ms: Date.now() - t0 });
     }

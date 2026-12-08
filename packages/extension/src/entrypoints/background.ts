@@ -733,20 +733,27 @@ async function pollBalance() {
     const { addresses } = await chrome.storage.local.get("addresses");
     if (!addresses?.radius) return;
 
-    const balance = await getDisplayBalance(addresses.radius);
-
-    // Fetch paylink holds from lighthouse (#171)
+    // One balance = lighthouse displayTotal (SA + EOA float as a single number).
+    // Do not surface SA/EOA as two balances in the UI.
+    let balance = await getDisplayBalance(addresses.radius);
     let paylinkHolds = "0";
     try {
       const res = await _originalFetch(`${LIGHTHOUSE_URL}/balance/${addresses.eoa}`);
       if (res.ok) {
-        const data = await res.json() as { balances?: { paylinkHolds?: string; available?: string } };
+        const data = await res.json() as {
+          displayTotal?: string;
+          balances?: { paylinkHolds?: string; available?: string };
+        };
+        if (data.displayTotal) {
+          // Strip leading $ — Home renders `$` + balance
+          balance = data.displayTotal.replace(/^\$/, "");
+        }
         const holdsRaw = BigInt(data.balances?.paylinkHolds ?? "0");
         if (holdsRaw > 0n) {
           paylinkHolds = (Number(holdsRaw) / 1e6).toFixed(2);
         }
       }
-    } catch { /* lighthouse unavailable — show on-chain balance only */ }
+    } catch { /* lighthouse unavailable — fall back to on-chain SA balance */ }
 
     await chrome.storage.local.set({ balance, paylinkHolds });
   } catch (e) {

@@ -35,7 +35,7 @@ export function registerReadTools(
     {
       title: "Check wallet balance",
       description:
-        "Check wallet balance. Returns EOA and smart account balances in dollars.",
+        "Check wallet balance. Use displayTotal as the one balance (holding address / SA). balances.sa and balances.eoa are plumbing for x402 — ignore unless debugging.",
       annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
       inputSchema: {
         address: z
