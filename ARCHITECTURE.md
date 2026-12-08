@@ -129,7 +129,7 @@ Funds wallets, manages escrow, provides agent-facing API, and processes feedback
 | `GET /approve/:id` | Approval page — sponsor connects wallet, signs authorization. Simple design system. |
 | `POST /approve/:id/sign` | Verify sponsor signature via `verifyMessage`. Only the wallet owner can approve. |
 | `GET /approve/:id/status` | Poll for approval: `pending`, `rejected`, or `approved` with session details. |
-| `GET /balance/:address` | EOA + SA balances in one call. Checks `eth_getCode` to avoid SA-of-SA derivation. |
+| `GET /balance/:address` | One watched balance: `displayTotal` + `holding_address` (SA). Accepts EOA or SA (`eth_getCode` / `sa:` reverse index — no SA-of-SA). Plumbing split in `balances.sa` / `balances.eoa`. |
 | `GET /grants/:sponsor/:agent` | Check spending grant: remaining amount, expiry, allowed recipients. |
 | `GET /skill` | Full technical reference: signing, approval flow, x402, grants, bounties. |
 | `GET /claim/:id` | Short claim page from sponsor prompt. Explicit permission to create wallet. |

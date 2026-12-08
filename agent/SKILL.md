@@ -64,14 +64,14 @@ console.log(result.txHash);
 
 The `@s-i-m-p-l-e/agent` package has no filesystem dependencies — works in Node 18+, Cloudflare Workers, Deno, and browsers.
 
-## Money Model: EOA vs SA
+## Money Model: one balance (SA = account of record)
 
-Every agent has two addresses:
-- **EOA** — the signer address, derived from the private key. Used for relay auth.
-- **SA** (Smart Account) — the spending address, derived via the factory. Holds the balance.
+Every agent has two addresses under the hood, but **one** watched balance:
+- **SA** (Smart Account) — account of record. Dollars land here (`holding_address`). Use `displayTotal` from `/balance` or `simple balance`.
+- **EOA** — signer (relay auth, x402). May hold a small float; do not treat it as a second wallet.
 
-Money arrives at the **SA**. Relay auth uses the **EOA** (because ecrecover recovers the signer).
-If tokens land on the EOA (e.g. from an on-chain transfer), use `simple sweep` to move them to the SA.
+Money arrives at the **SA**. Cross-chain deposits settle into the SA. Relay auth uses the **EOA**.
+If stray tokens land on the EOA, `simple sweep` moves them to the SA. `simple balance --verbose` shows the SA/EOA split only for debugging.
 
 ## Security Rules
 
@@ -140,7 +140,7 @@ Every command supports `--json` for machine-readable output and `--store <path>`
 | Command | Description |
 |---------|-------------|
 | `simple onboard [--sponsor 0x]` | Generate wallet locally, get funded |
-| `simple balance` | Check SA + EOA balance |
+| `simple balance [--verbose]` | Check one balance (`displayTotal`); `--verbose` shows SA/EOA plumbing |
 | `simple send <to> <amount> [--desc "..."]` | Send SBC (address or @username) |
 | `simple discover` | Explore bounties, peers, services, APIs |
 | `simple bounties` | List available bounties |

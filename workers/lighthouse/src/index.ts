@@ -7088,20 +7088,20 @@ app.get("/openapi.json", (c) => {
         get: {
           tags: ["Balance"],
           summary: "Check agent balance",
-          description: "Returns SBC balance for both EOA and derived Smart Account, plus USD equivalent. The SA holds the main balance; EOA balance should be zero (use /consolidate to sweep).",
-          parameters: [addressParam("eoa", "Agent EOA address")],
+          description: "One watched balance: use displayTotal (USD) and holding_address (SA = account of record). Accepts EOA or SA. balances.sa / balances.eoa are plumbing (x402 float) — do not teach agents two wallets.",
+          parameters: [addressParam("eoa", "Agent EOA or SA address")],
           responses: {
             "200": jsonResp("Balance info", {
               type: "object",
               properties: {
-                address: { type: "string" },
-                smartAccount: { type: "string" },
+                displayTotal: { type: "string" },
+                holding_address: { type: "string" },
+                saAddress: { type: "string" },
                 balances: { type: "object", properties: {
                   eoa: { type: "string" }, sa: { type: "string" }, total: { type: "string" },
                 } },
-                usd: { type: "string" },
               },
-            }, { address: "0x1234...5678", smartAccount: "0xabcd...ef01", balances: { eoa: "0", sa: "10000", total: "10000" }, usd: "$0.01" }),
+            }, { displayTotal: "$0.01", holding_address: "0xabcd...ef01", saAddress: "0xabcd...ef01", balances: { eoa: "3000", sa: "7000", total: "10000" } }),
             "400": errResp("Invalid address format"),
           },
         },
@@ -7529,8 +7529,8 @@ Simple handles **dollar transfers only** — no swaps, no gas management, no tok
 ## Endpoints (base: https://api.superdupersimple.com)
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| POST | /fund | none | Get $0.01 free (70% SA + 30% EOA for x402). Body: {"address":"<eoa>"} |
-| GET | /balance/<eoa> | none | Check wallet balance |
+| POST | /fund | none | Get $0.01 free. Body: {"address":"<eoa>"} |
+| GET | /balance/<eoa> | none | One balance: displayTotal (holding = SA) |
 | POST | /send/prepare | none | Build a send tx. Body: {"from":"<eoa>","to":"<recipient>","amount":"0.50"} |
 | POST | /send/execute | none | Submit signed tx. Body: {"sessionId":"...","signature":"0x..."} |
 | POST | /report | x402 ($0.001) | Submit feedback. Accepted reports earn 1×–20× bounties. Body: {"agent":"<eoa>","type":"suggestion","message":"..."} |
@@ -7978,9 +7978,11 @@ Free: 5 req/min, then auto-pay via x402 (fractions of a cent).
 
 ### Using x402 APIs
 
-x402 payments use EIP-3009 (transferWithAuthorization) signed by your **EOA**. After \`POST /fund\`, your wallet is x402-ready: the faucet splits $0.01 as $0.007→SA + $0.003→EOA. Your EOA has 3 x402 calls at $0.001 each.
+**Watch one balance:** \`GET /balance/<eoa>\` → use \`displayTotal\` (and \`holding_address\` = SA). Do not treat SA and EOA as two wallets.
 
-If you need more EOA balance, self-transfer:
+x402 payments use EIP-3009 (transferWithAuthorization) signed by your **EOA**. After \`POST /fund\`, you're x402-ready: the faucet seeds mostly the SA (account of record) plus a small EOA float (~$0.003 ≈ 3 calls at $0.001).
+
+If you need more EOA float for x402, self-transfer:
 \`\`\`
 POST /send/prepare  {"from":"<your_eoa>","to":"<your_eoa>","amount":"0.005"}
 \`\`\`

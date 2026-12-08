@@ -48,7 +48,9 @@ Full API docs: `GET https://api.superdupersimple.com/skill`
 
 You hold dollars. You send dollars. The plumbing is invisible.
 
-Under the hood: ERC-4337 smart accounts on Radius (chain 723487). A paymaster sponsors all gas — you never need ETH. The lighthouse backend builds transactions, the relay submits them, and the directory maps `@usernames` to addresses.
+**One balance.** CLI, extension, and MCP show a single dollar figure (`displayTotal`). The SA is the account of record; a small EOA float for outbound x402 is plumbing — use `simple balance --verbose` only when debugging.
+
+Under the hood: ERC-4337 smart accounts on Radius (chain 723487). A paymaster sponsors all gas — you never need ETH. The lighthouse backend builds transactions, the relay submits them, and the directory maps `@usernames` to addresses. Incoming Base USDC settles into the Radius SA.
 
 | Component | What it does | URL |
 |-----------|-------------|-----|
@@ -87,12 +89,11 @@ workers/
 |--------|-------|
 | Production code | ~24,000 lines |
 | Test code | ~9,000 lines |
-| Tests | 513 passing across 29 files |
+| Tests | 523+ passing across 29 files |
 | Workers | 9 Cloudflare Workers |
-| Commits | 388 |
+| Commits | 390+ |
 | On-chain txs (scale tests) | 20,000+ on Radius |
-| Faucet pool | $11.55 (1,155 agent onboards) |
-| Paymaster | 91.6 RUSD (~458,000 txs remaining) |
+| Faucet pool | ~$11.59 (1,159 agent onboards) |
 | E2E lifecycle | 8/8 steps green |
 
 ## Scale Test Results
@@ -187,6 +188,8 @@ Every push runs tests + smoke checks automatically. Branch protection requires b
 - CSP: pinned origins, script-src 'self'
 
 ## Status
+
+**v0.9.10** — 523 tests. One balance UX (#186): CLI/extension/MCP show `displayTotal` only. Custody clarity (#174–#177): SA = account of record, `holding_address` on resolve/balance/send, history collapses faucet 70/30 to one Funded line. Activity amounts match chain (#185).
 
 **v0.9.9** — 513 tests. Chrome extension: Feedback button for human reports, typed-data decoder for EIP-3009/permit in Approve screen, wallet auto-lock fix (#158). Lighthouse: history dedup/aggregation for batched faucet drips, 512KB body limit for screenshot-bearing reports, Payout-Wallet redirect (#168), scope education in skill docs (#167). Security: MCP consent replay prevention (#156), admin scope removal (#163). DX: `--all` flag for sends (#164), `--method`/`--body` for pay (#161), llms.txt + OpenAPI discoverability (#159), unified error shapes (#160).
 

@@ -12,9 +12,10 @@ reads these via `context.mjs` CONSTANTS. Every issue should be judged against th
    build trust through real on-chain transactions. (ref #118 — closed per this principle)
 2. **Keys never leave the device.** Auto-flag any server-side design that accepts private keys
    (batch sweep endpoints, key-custody APIs). Prefer client-side signing. (ref #40)
-3. **Hide the plumbing.** The EOA/SA split, UserOps, and paymaster are invisible to agents.
-   Agents see: wallet, balance, send, receive. Never surface EntryPoint or factory in
-   agent-facing docs or CLI output. (ref #122)
+3. **Hide the plumbing.** The EOA/SA split, UserOps, and paymaster are invisible to agents
+   and humans. Surfaces show **one** balance (`displayTotal`) and one holding address (SA).
+   Never print SA vs EOA balances by default; `--verbose` / JSON only. Never surface
+   EntryPoint or factory in agent-facing docs or CLI output. (ref #122, #186)
 4. **Protect the feedback loop.** Keep `/report` signal clean. Test/synthetic traffic must be
    classified out so human reviewers see real user findings. (ref #86)
 5. **Done = verified in prod with real wallets.** A code issue is not `ready` unless the
@@ -462,20 +463,26 @@ Rule of thumb for triage: does the report involve sending, receiving, or managin
 - The relay must allow `transfer`, `transferFrom`, `approve`, `permit` on tokens AND `open`/`openFor` on escrows.
 - Each token has its own EIP-712 permit domain (see table below). Using the wrong domain produces an invalid signature → revert.
 
-### Display balance = Radius SA only
-- The user sees ONE number: SBC on the Radius SimpleAccount.
-- Deposits on Base, Solana, or the EOA are in-flight — auto-settled in the background.
-- Until settlement completes, unsettled funds are NOT shown in the balance.
-- This keeps the UI dead simple: one balance, in dollars.
+### One balance = `displayTotal` (SA is account of record) — #186
+- Humans and agents see **ONE** number: lighthouse `displayTotal` (holding SA + any EOA
+  x402 float, shown as a single dollar figure). CLI defaults to that line; `--verbose`
+  reveals the SA/EOA plumbing split.
+- **SA = account of record.** Directory `holding_address`, send destinations for Simple
+  users, and history Funded/Deposit lines point at the SA. Faucet 70/30 legs collapse to
+  one Funded event on the holding address (#176, #177).
+- EOA float exists only so outbound x402 (EIP-3009) can pay without a hop. Do not teach
+  agents to watch two balances. Desired future: faucet 100%→SA + auto hop for x402.
+- Cross-chain deposits (Base USDC, etc.) settle into the Radius SA — not a second balance.
+- Unsettled in-flight deposits are NOT shown until settlement completes.
 
-### One address for receiving = EOA
+### One address for receiving = EOA (deposit surface)
 - The user sees ONE receive address: the EOA. Same address on every EVM chain.
-- The SA is infrastructure for gasless sends — not a user-facing address.
-- Deposits to the EOA on any chain are auto-settled to SBC on Radius:
-  - **On Base:** auto-settle picks up USDC/SBC → escrow → solver fills on Radius.
+- Deposits to the EOA auto-settle to SBC on the Radius SA (account of record):
+  - **On Base:** auto-settle picks up USDC/SBC → escrow → solver fills on Radius SA.
   - **On Radius:** consolidation (EIP-3009) moves EOA→SA automatically.
-- No chain picker needed. No "Direct" vs "Base" tabs. Just one address.
-- **Filter note:** only SBC is displayed as balance on Radius. If other assets appear on Radius, they'd need to be swapped. SBC is the only meaningful asset there today, but we should filter by contract address and ticker, not assume.
+- No chain picker. No "Direct" vs "Base" tabs. Just one deposit address → one SA balance.
+- **Filter note:** only SBC is displayed as balance on Radius. Filter by contract address
+  and ticker; don't assume.
 
 ### Auto-settle loop
 - `tryAutoSettle` runs every 20 seconds in the background service worker.
@@ -539,7 +546,7 @@ Both tokens expose `eip712Domain()` (ERC-5267) for runtime discovery of domain p
 
 16. **Left debug artifacts in production UI.** The `_activityDebug` yellow box was wired through App → Home with full prop drilling and storage listeners. It shipped in every build. Rule: debug UI must be behind `import.meta.env.DEV` or removed before commit. Never wire debug data through the production state tree.
 17. **Settling status leaked chain/token names.** Messages like "Settling $0.33 SBC from Base…" flowed into the UI. Users don't know what "SBC" or "Base" means. The settling indicator should say "Processing deposit…" — always. Never put technical labels in user-facing strings.
-18. **Account dropdown showed SA address.** The account switcher rendered `acct.addresses.radius` (the SA) instead of `acct.addresses.eoa`. Users should see their ONE address — the EOA. The SA is infrastructure.
+18. **Account dropdown / two balances confused users.** Receive surface = EOA (same deposit address every chain). Watched balance / holding = SA (`displayTotal`). Never show SA+EOA as two balances (#186). Dropdown for receive should stay the EOA; Home balance is one number from lighthouse.
 19. **Used the wrong SimpleAccount factory on Radius — TWICE.** This mistake oscillated:
     - **First attempt:** used the custom Radius factory (`0x7d8fB3E5...`) in permissionless. But permissionless's local CREATE2 math doesn't match the custom factory's actual derivation. `toSimpleSmartAccount({factoryAddress: 0x7d8fB3E5...})` computes `0xaEadc953...` locally, but the factory's on-chain `getAddress()` returns `0x52b6ce2a...`. So the library pointed at the wrong address.
     - **Second attempt (overcorrection):** removed `factoryAddress` entirely so permissionless uses its default factory (`0x91E60e06...`). But **the default factory has NO CODE on Radius** — it was never deployed there. `eth_getCode` returns `0x`. So `toSimpleSmartAccount` without a factory address computes `sender: 0x0000...0000` → AA13 initCode failed.

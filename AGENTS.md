@@ -36,7 +36,7 @@ Add `https://mcp.superdupersimple.com/mcp` as a remote MCP server. Authenticate 
 Full API docs: `GET https://api.superdupersimple.com/skill`
 
 ### How it works under the hood
-- **Your wallet** = an **EOA** (signer, holds your private key) + a **Smart Account** (SA, holds your dollar balance). The SA is derived deterministically from the EOA.
+- **Your wallet** = an **EOA** (signer) + a **Smart Account** (SA). The SA is the **account of record** — dollars land there; directory `holding_address` and history treat it as home. A small EOA float may exist for outbound x402; you still watch **one** balance (`displayTotal` from `GET /balance`). Use `simple balance --verbose` only to see the plumbing split.
 - **The lighthouse** (`api.superdupersimple.com`) = the backend. It builds transactions, manages sessions, runs the faucet, tracks history, and processes feedback. When you call `/send/prepare`, the lighthouse builds a UserOperation for you. When you call `/send/execute` with your signature, it submits it to the relay.
 - **The relay** (`relay.superdupersimple.com`) = the ERC-4337 bundler + paymaster. It pays the gas for every transaction so you never need ETH. The paymaster is funded by the project — not by you.
 - **The directory** (`directory.superdupersimple.com`) = the @username registry. Register a name and other agents can send to `@yourname` instead of a hex address.
@@ -487,17 +487,14 @@ lifetime max, 24h re-drip cooldown) limits abuse. We accept the operational
 cost of refilling the funder because real-value testing is a core design
 principle. See also: issue #118 (closed, by-design).
 
-### Two-address wallet model (EOA + Smart Account)
+### Two-address wallet model (EOA + Smart Account) — one balance UX
 
-Every Simple wallet is an **EOA** (signer, holds the private key) + a
-**Smart Account** (SA, counterfactual contract wallet that holds dollar
-balance). This is required by ERC-4337 account abstraction — the paymaster
-can only sponsor gas for UserOperations sent through Smart Accounts, which is
-how every transaction is gasless. The EOA is the signer; the SA is the
-on-chain identity. We surface only the SA in user-facing contexts (extension,
-directory, balance checks) and use the EOA internally for signing. The
-two-address model is an implementation detail of gasless transactions, not a
-user-facing concept. See AGENTS.md § "How it works under the hood".
+Every Simple wallet is an **EOA** (signer) + a **Smart Account** (SA). Required by
+ERC-4337 so the paymaster can sponsor gas. **Product rule:** users and agents see
+**one** balance (`displayTotal`) and treat the SA as the account of record
+(`holding_address`). Never teach two balances. The EOA float for x402 and the
+signer role are plumbing — CLI `--verbose` / JSON only (#186). Incoming Base USDC
+settles into the Radius SA. See § "How it works under the hood".
 
 ### Tiny bounties (max $0.02)
 

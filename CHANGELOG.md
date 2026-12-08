@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.9.10 — 2026-12-08
+
+One balance UX + custody clarity. SA is the account of record; humans and agents watch a single dollar figure.
+
+### Features / UX
+- [#186](https://github.com/superdupersimple/simple/issues/186) **One balance everywhere.** CLI and doctor print `displayTotal` only; `--verbose` keeps the SA/EOA plumbing split. Extension Home polls lighthouse `displayTotal`. MCP `check_balance` docs point at `displayTotal`.
+- [#177](https://github.com/superdupersimple/simple/issues/177) **Custody clarity.** Directory resolve, `/balance`, `/send`, and skill docs agree: `holding_address` = SA. Agents know where funds land.
+
+### Bug Fixes
+- [#175](https://github.com/superdupersimple/simple/issues/175) **`GET /balance` SA detection.** Passing a smart-account address no longer treats it as an EOA or suggests SA-of-SA registration (`sa:` reverse index + `eth_getCode`).
+- [#176](https://github.com/superdupersimple/simple/issues/176) **History faucet collapse.** 70/30 drip legs coalesce to one Funded line on the holding SA (stable timestamps, no double-count via SA path).
+- [#174](https://github.com/superdupersimple/simple/issues/174) / [#185](https://github.com/superdupersimple/simple/issues/185) **Activity amounts match chain.** Trust-ranked merge, Brale `amount_raw`, clear sticky cache on unlock, correct Base address — nonsense $920/$373 figures gone.
+
+### Docs
+- README, BRAIN, AGENTS, ARCHITECTURE, agent SKILL: one-balance / SA-of-record product rule.
+
+---
+
 ## 0.9.9 — 2026-12-02
 
 Chrome extension feedback loop, security hardening, history accuracy, and scope education.
