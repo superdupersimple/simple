@@ -1728,24 +1728,45 @@ app.get("/history/:eoa", async (c) => {
   const forceOnchain = c.req.query("force_onchain") === "1";
 
   try {
-    // 1. KV history (fast, our logged records)
+    // Resolve account-of-record pair first (path may be EOA or SA)
+    const LIGHTHOUSE_FUNDER_SA = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
+    let ownerEoa = eoa;
+    let holdingSa = eoa;
+    const indexedOwner = await c.env.FUNDED.get(`sa:${eoa}`);
+    const { createPublicClient, http: httpT } = await import("viem");
+    const pc = createPublicClient({ transport: httpT(c.env.RADIUS_RPC) });
+    const code = await pc.getCode({ address: eoa as Hex }).catch(() => undefined);
+    const pathIsSa = !!(indexedOwner) || (code !== undefined && code !== "0x");
+    if (pathIsSa) {
+      holdingSa = eoa;
+      ownerEoa = (indexedOwner ?? eoa).toLowerCase() as Hex;
+    } else {
+      try {
+        holdingSa = (await deriveRecipientSA(eoa, c.env)).toLowerCase() as Hex;
+      } catch { /* keep eoa */ }
+      ownerEoa = eoa;
+    }
+    const own = new Set([ownerEoa.toLowerCase(), holdingSa.toLowerCase()]);
+
+    // 1. KV history (fast) — keyed by owner EOA
     let kvTxs: unknown[] = [];
     if (!forceOnchain) {
-      const prefix = `tx:${eoa}:`;
-      const keys = await c.env.FUNDED.list({ prefix, limit });
-      for (const key of keys.keys) {
-        const data = await c.env.FUNDED.get(key.name);
-        if (data) {
-          try { kvTxs.push(JSON.parse(data)); } catch { /* skip malformed */ }
+      for (const addr of [ownerEoa.toLowerCase(), eoa]) {
+        const prefix = `tx:${addr}:`;
+        const keys = await c.env.FUNDED.list({ prefix, limit });
+        for (const key of keys.keys) {
+          const data = await c.env.FUNDED.get(key.name);
+          if (data) {
+            try { kvTxs.push(JSON.parse(data)); } catch { /* skip malformed */ }
+          }
         }
       }
     }
 
-    // 2. On-chain fallback: scan eth_getLogs for SBC Transfer events (#45)
-    // Triggered when: KV is empty, force_onchain=1, or as a supplement
+    // 2. On-chain scan from owner EOA (derives holding SA) — never treat SA as EOA
     let onchainTxs: unknown[] = [];
     if (forceOnchain || kvTxs.length === 0) {
-      onchainTxs = await scanOnChainTransfers(eoa, c.env.RADIUS_RPC, limit);
+      onchainTxs = await scanOnChainTransfers(ownerEoa as Hex, c.env.RADIUS_RPC, limit);
     }
 
     // 3. Merge and deduplicate by txHash+from+to+amount (a single tx can
@@ -1760,22 +1781,13 @@ app.get("/history/:eoa", async (c) => {
       allTxs.push(tx);
     }
 
-    // SA = account of record: non-faucet legs stay per destination; faucet
-    // 70/30 ($0.007→SA + $0.003→EOA) collapses to one Funded line on the
-    // holding address so history matches the single balance users watch.
-    const LIGHTHOUSE_FUNDER_SA = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
-    let holdingSa: string = eoa;
-    try {
-      holdingSa = (await deriveRecipientSA(eoa, c.env)).toLowerCase();
-    } catch { /* fall back to eoa */ }
-    const eoaLower = eoa;
-    const own = new Set([eoaLower, holdingSa]);
+    // SA = account of record: faucet 70/30 → one Funded on holding address
     const grouped = new Map<string, Record<string, unknown>>();
     for (const raw of allTxs) {
       const tx = raw as { txHash?: string; from?: string; to?: string; amount?: string };
       const fromLower = (tx.from ?? "").toLowerCase();
       const toLower = (tx.to ?? "").toLowerCase();
-      const direction = fromLower === eoaLower || fromLower === holdingSa ? "send" : "receive";
+      const direction = own.has(fromLower) ? "send" : "receive";
       const isFaucetReceive = direction === "receive" && fromLower === LIGHTHOUSE_FUNDER_SA;
       // Faucet → one key per tx (sum both legs onto holding SA). Else per destination.
       const key = isFaucetReceive

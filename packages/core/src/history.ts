@@ -417,16 +417,15 @@ export async function getActivity(
     for (const item of items) mergeItem(all, item);
   }
 
-  // 3. Lighthouse history
-  const lighthouseHistory = await fetchLighthouseHistory(radiusAddress);
+  // 3. Lighthouse history — once, via EOA when known (account-of-record view).
+  // Fetching both EOA + SA double-counted faucet after /history collapsed legs.
+  const historyAddr =
+    radiusEoaAddress && radiusEoaAddress.toLowerCase() !== radiusAddress.toLowerCase()
+      ? radiusEoaAddress
+      : radiusAddress;
+  const lighthouseHistory = await fetchLighthouseHistory(historyAddr);
   if (lighthouseHistory) {
     for (const item of lighthouseHistory) mergeItem(all, item);
-  }
-  if (radiusEoaAddress && radiusEoaAddress.toLowerCase() !== radiusAddress.toLowerCase()) {
-    const eoaHistory = await fetchLighthouseHistory(radiusEoaAddress);
-    if (eoaHistory) {
-      for (const item of eoaHistory) mergeItem(all, item);
-    }
   }
 
   // 4. Brale API (authoritative for historical amounts)
@@ -522,7 +521,16 @@ function coalesceFaucetToHoldingAddress(
   }
 
   for (const [txHash, legs] of faucetByTx) {
-    const sum = legs.reduce((s, l) => s + parseFloat(l.amount), 0);
+    // One amount per destination (avoid SA leg from Brale + onchain + lighthouse)
+    const perDest = new Map<string, number>();
+    for (const leg of legs) {
+      const dest = (leg.to ?? holding).toLowerCase();
+      const amt = parseFloat(leg.amount);
+      if (!Number.isFinite(amt)) continue;
+      perDest.set(dest, Math.max(perDest.get(dest) ?? 0, amt));
+    }
+    // Prefer legs that credit the holding SA / known wallet destinations only
+    const sum = [...perDest.values()].reduce((s, n) => s + n, 0);
     const primary = legs[0]!;
     rest.push({
       ...primary,
