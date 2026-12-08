@@ -10,6 +10,10 @@ routes = [
 
 # Secrets (set via `wrangler secret put`):
 #   DIRECTORY_SIGNING_KEY — Ed25519 private key (base64), generated once offline
+# Optional: RADIUS_RPC — overrides public rpc.radiustech.xyz for holding_address derivation (#177)
+
+[vars]
+RADIUS_RPC = "https://rpc.radiustech.xyz"
 
 [[kv_namespaces]]
 binding = "DIRECTORY"

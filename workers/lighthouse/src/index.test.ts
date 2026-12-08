@@ -38,6 +38,8 @@ function mockTransferReceipt(to: string, amount: bigint) {
   };
 }
 
+const mockGetCode = vi.fn(() => Promise.resolve("0x"));
+
 vi.mock("viem", () => ({
   createPublicClient: () => ({
     readContract: (args: { functionName: string }) => {
@@ -46,7 +48,7 @@ vi.mock("viem", () => ({
       return Promise.resolve(0n);
     },
     getGasPrice: () => Promise.resolve(1000000n),
-    getCode: () => Promise.resolve("0x"),
+    getCode: (...args: unknown[]) => mockGetCode(...args),
     // Mock getTransactionReceipt: returns a Transfer to the test funder SA.
     // Amount defaults to $5 (5_000_000 raw) — matches the most common test escrow amount.
     // Tests that need different amounts should use mockReceiptAmount.
@@ -58,6 +60,8 @@ vi.mock("viem", () => ({
   encodeFunctionData: () => "0xmockdata",
   verifyMessage: () => Promise.resolve(true),
   recoverMessageAddress: () => Promise.resolve("0x1234567890123456789012345678901234567890"),
+  // Pass-through checksum — enough for /balance path normalization (#175)
+  getAddress: (addr: string) => addr,
   toHex: (v: unknown) => typeof v === "bigint" ? `0x${v.toString(16)}` : typeof v === "number" ? `0x${v.toString(16)}` : `0x${Buffer.from(String(v)).toString("hex")}`,
   concat: (...args: string[]) => args.flat().join(""),
   erc20Abi: [],
@@ -4104,6 +4108,140 @@ describe("History — on-chain fallback (#45)", { timeout: 15_000 }, () => {
     expect(body.ok).toBe(true);
     expect(typeof body.existing).toBe("number");
     expect(typeof body.backfilled).toBe("number");
+  });
+
+  it("GET /history does not collapse faucet 70/30 legs into one $0.01 receive (#176)", async () => {
+    const env = makeEnv();
+    const eoa = "0x1234567890abcdef1234567890abcdef12345678";
+    const sa = "0xabcdef1234567890abcdef1234567890abcdef12";
+    const funder = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
+    const txHash = "0xa376926ec0f369579ec72517ed0b546da457355e81974b25e0d3a574f7a96d7d";
+    // Pre-seed KV with both faucet legs (same txHash, different `to`)
+    await env.FUNDED.put(`tx:${eoa}:1`, JSON.stringify({
+      txHash, from: funder, to: sa, amount: "7000",
+      timestamp: "2026-12-08T00:22:23.000Z", source: "kv",
+    }));
+    await env.FUNDED.put(`tx:${eoa}:2`, JSON.stringify({
+      txHash, from: funder, to: eoa, amount: "3000",
+      timestamp: "2026-12-08T00:22:23.000Z", source: "kv",
+    }));
+
+    const res = await app.fetch(new Request(`http://localhost/history/${eoa}`), env as never);
+    expect(res.status).toBe(200);
+    const body = await res.json() as { ok: boolean; transactions: { amount: string; to: string; label?: string }[] };
+    expect(body.ok).toBe(true);
+    expect(body.transactions).toHaveLength(2);
+    const amounts = body.transactions.map((t) => t.amount).sort();
+    expect(amounts).toEqual(["3000", "7000"]);
+    expect(body.transactions.every((t) => t.label === "Funded")).toBe(true);
+  });
+});
+
+describe("Balance custody fields (#175 / #177)", () => {
+  let app: any;
+  let mockKV: ReturnType<typeof createMockKV>;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    mockKV = createMockKV();
+    mockGetCode.mockResolvedValue("0x");
+    mockGetBalance.mockResolvedValue(10_000n);
+    mockGetAddress.mockResolvedValue("0x9999999999999999999999999999999999999999");
+    const mod = await import("./index");
+    app = mod.default;
+  });
+
+  function makeEnv() {
+    return {
+      FUNDED: mockKV as unknown as KVNamespace,
+      REPORTS: createMockKV() as unknown as KVNamespace,
+      LIGHTHOUSE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+      RADIUS_RPC: "https://rpc.radiustech.xyz",
+      RELAY_URL: "https://relay.test",
+      CLAIM_LOCK: createMockClaimLock(),
+      executionCtx: { waitUntil: (p: Promise<unknown>) => p },
+    };
+  }
+
+  it("GET /balance/:eoa includes saAddress and holding_address (#177)", async () => {
+    const env = makeEnv();
+    const eoa = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const sa = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    mockGetAddress.mockResolvedValue(sa);
+    mockGetBalance.mockResolvedValue(10_000n);
+    const res = await app.fetch(new Request(`http://localhost/balance/${eoa}`), env as never);
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body.ok).toBe(true);
+    expect(body.saAddress?.toLowerCase()).toBe(sa);
+    expect(body.holding_address?.toLowerCase()).toBe(sa);
+  });
+
+  it("GET /balance/:sa detects indexed smart account and never suggests /agent (#175)", async () => {
+    const env = makeEnv();
+    const eoa = "0xcccccccccccccccccccccccccccccccccccccccc";
+    const sa = "0xdddddddddddddddddddddddddddddddddddddddd";
+    await env.FUNDED.put(`sa:${sa}`, eoa);
+    mockGetCode.mockResolvedValue("0x"); // counterfactual SA
+    // balanceOf called for SA then EOA
+    mockGetBalance
+      .mockResolvedValueOnce(7000n) // SA balance
+      .mockResolvedValueOnce(3000n); // EOA balance
+
+    const res = await app.fetch(new Request(`http://localhost/balance/${sa}`), env as never);
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body.ok).toBe(true);
+    expect(body.type).toBe("smart_account");
+    expect(body.holding_address?.toLowerCase()).toBe(sa);
+    expect(body.balances?.total).toBe("10000");
+    expect(JSON.stringify(body)).not.toContain("POST /agent with {address}");
+    expect(body.note ?? "").toMatch(/smart account/i);
+  });
+
+  it("GET /balance/:sa with deployed code returns smart_account without inventing grandchild (#175)", async () => {
+    const env = makeEnv();
+    const sa = "0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee";
+    mockGetCode.mockResolvedValue("0x60806040"); // deployed
+    mockGetBalance.mockResolvedValue(7000n);
+    const res = await app.fetch(new Request(`http://localhost/balance/${sa}`), env as never);
+    expect(res.status).toBe(200);
+    const body = await res.json() as any;
+    expect(body.type).toBe("smart_account");
+    expect(body.holding_address?.toLowerCase()).toBe(sa);
+    expect(body.note ?? "").toMatch(/Do not POST \/agent/);
+  });
+});
+
+describe("Skill custody copy (#177)", () => {
+  let app: any;
+
+  beforeEach(async () => {
+    vi.resetModules();
+    const mod = await import("./index");
+    app = mod.default;
+  });
+
+  function makeEnv() {
+    return {
+      FUNDED: createMockKV(),
+      REPORTS: createMockKV(),
+      LIGHTHOUSE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
+      RADIUS_RPC: "https://rpc.radiustech.xyz",
+      RELAY_URL: "https://relay.test",
+      CLAIM_LOCK: createMockClaimLock(),
+    };
+  }
+
+  it("/skill describes faucet split and does not claim funds start only in SA", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(new Request("http://localhost/skill"), env as never);
+    const text = await res.text();
+    expect(text).toContain("0.007");
+    expect(text).toContain("0.003");
+    expect(text).toContain("holding_address");
+    expect(text).toContain("resolvedDestination");
+    expect(text).not.toContain("Your funds start in your **smart account (SA)**");
   });
 });
 

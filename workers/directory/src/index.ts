@@ -14,6 +14,64 @@ import { cors } from "hono/cors";
 interface Env {
   DIRECTORY: KVNamespace;
   DIRECTORY_SIGNING_KEY: string; // base64-encoded Ed25519 private key (32 bytes)
+  RADIUS_RPC?: string; // optional — defaults to public Radius RPC for holding_address (#177)
+}
+
+const RADIUS_FACTORY = "0x7d8fB3E53d345601a02C3214e314f28668510b03";
+// getAddress(address,uint256) selector
+const GET_ADDRESS_SELECTOR = "0x8cb84e18";
+const DEFAULT_RADIUS_RPC = "https://rpc.radiustech.xyz";
+
+/** Derive the SimpleAccount holding address for an EOA via factory.getAddress (#177) */
+async function deriveHoldingAddress(eoa: string, rpcUrl: string): Promise<string | null> {
+  try {
+    const owner = eoa.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+    const salt = "0".repeat(64);
+    const data = `${GET_ADDRESS_SELECTOR}${owner}${salt}`;
+    const res = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "eth_call",
+        params: [{ to: RADIUS_FACTORY, data }, "latest"],
+      }),
+    });
+    const body = (await res.json()) as { result?: string };
+    if (!body.result || body.result === "0x") return null;
+    return `0x${body.result.slice(-40)}`.toLowerCase();
+  } catch {
+    return null;
+  }
+}
+
+/** Check whether an address has deployed code (already an SA / contract) */
+async function hasCode(address: string, rpcUrl: string): Promise<boolean> {
+  try {
+    const res = await fetch(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "eth_getCode",
+        params: [address, "latest"],
+      }),
+    });
+    const body = (await res.json()) as { result?: string };
+    return !!body.result && body.result !== "0x";
+  } catch {
+    return false;
+  }
+}
+
+async function resolveHoldingAddress(destination: string, env: Env): Promise<string> {
+  const rpc = env.RADIUS_RPC || DEFAULT_RADIUS_RPC;
+  // If destination already has code, funds land there directly
+  if (await hasCode(destination, rpc)) return destination.toLowerCase();
+  const sa = await deriveHoldingAddress(destination, rpc);
+  return (sa ?? destination).toLowerCase();
 }
 
 const app = new Hono<{ Bindings: Env }>();
@@ -75,8 +133,11 @@ app.get("/resolve/:name", async (c) => {
     );
   }
 
+  const holdingAddress = await resolveHoldingAddress(walletAddress, c.env);
   const now = Math.floor(Date.now() / 1000);
   const ttl = 300;
+  // Signed payload stays destination-only (backward-compatible verifiers).
+  // holding_address is additive enrichment (#177) — where dollars will land.
   const contract = {
     version: "1.0",
     address: resolveAddress,
@@ -88,7 +149,17 @@ app.get("/resolve/:name", async (c) => {
   const canonicalized = canonicalize(contract);
   const signature = await ed25519Sign(canonicalized, c.env.DIRECTORY_SIGNING_KEY);
 
-  return c.json({ ...contract, signature });
+  return c.json({
+    ...contract,
+    holding_address: holdingAddress,
+    routes: [{
+      destination: walletAddress,
+      holding_address: holdingAddress,
+      transfer_type: "radius",
+      value_type: "SBC",
+    }],
+    signature,
+  });
 });
 
 // ── Resolve (POST) ──
@@ -125,6 +196,7 @@ app.post("/resolve", async (c) => {
     );
   }
 
+  const holdingAddress = await resolveHoldingAddress(walletAddress, c.env);
   const now = Math.floor(Date.now() / 1000);
   const ttl = 300;
 
@@ -150,6 +222,15 @@ app.post("/resolve", async (c) => {
 
   return c.json({
     ...contract,
+    holding_address: holdingAddress,
+    routes: [
+      {
+        destination: walletAddress,
+        holding_address: holdingAddress,
+        transfer_type: "radius",
+        value_type: "SBC",
+      },
+    ],
     signature,
   });
 });

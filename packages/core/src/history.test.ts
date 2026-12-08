@@ -189,4 +189,35 @@ describe("getActivity filtering", () => {
 
     expect(result).toHaveLength(1);
   });
+
+  it("does not collapse faucet 70/30 legs with same txHash (#176)", async () => {
+    const { getActivity } = await import("./history");
+    const LIGHTHOUSE = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
+    const eoa = "0x1234567890123456789012345678901234567890";
+    const sa = "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742";
+    const txHash = "0xa376926ec0f369579ec72517ed0b546da457355e81974b25e0d3a574f7a96d7d";
+
+    const saLeg = makeItem({
+      id: `${txHash}:${LIGHTHOUSE}:${sa}:0.007`,
+      type: "receive",
+      amount: "0.007",
+      counterparty: LIGHTHOUSE,
+      txHash,
+      to: sa,
+    });
+    const eoaLeg = makeItem({
+      id: `${txHash}:${LIGHTHOUSE}:${eoa}:0.003`,
+      type: "receive",
+      amount: "0.003",
+      counterparty: LIGHTHOUSE,
+      txHash,
+      to: eoa,
+    });
+
+    const result = await getActivity(sa as `0x${string}`, undefined, [saLeg, eoaLeg], eoa as `0x${string}`);
+    expect(result).toHaveLength(2);
+    const amounts = result.map((r) => r.amount).sort();
+    expect(amounts).toEqual(["0.003", "0.007"]);
+    expect(result.every((r) => r.label === "Funded")).toBe(true);
+  });
 });

@@ -1135,6 +1135,8 @@ app.post("/fund", async (c) => {
         count: prevCount + 1,
         lastDripAt: Date.now(),
       }));
+      // Reverse index so GET /balance/<sa> detects smart accounts (#175)
+      await indexSaOwner(c.env, address, recipientSA);
 
       // Increment rate limit counters for unsponsored drips
       if (!sponsor) {
@@ -1151,6 +1153,7 @@ app.post("/fund", async (c) => {
         txHash,
         address,                                            // the funded EOA (documented)
         smartAccount: recipientSA,                          // documented name
+        holding_address: recipientSA,                       // where most dollars sit (#177)
         funded: `$${(Number(dripAmount) / 1e6).toFixed(2)}`, // documented display dollars
         split: {                                            // #122: breakdown of where funds went
           sa: `$${(Number(saAmount) / 1e6).toFixed(4)}`,
@@ -1274,6 +1277,7 @@ app.post("/onboard", async (c) => {
     const dedupKey = `escrow-agent:${sponsor}:${eoa.toLowerCase()}`;
     await c.env.FUNDED.put(dedupKey, new Date().toISOString());
     await c.env.FUNDED.put(`funded:${eoa.toLowerCase()}`, new Date().toISOString());
+    await indexSaOwner(c.env, eoa, radiusSA);
 
     // Auto-create a spending grant matching the budget
     const grantKey = `grant:${sponsor.toLowerCase()}:${eoa.toLowerCase()}`;
@@ -1322,7 +1326,7 @@ app.post("/onboard", async (c) => {
           method: "POST",
           url: "https://api.superdupersimple.com/send/prepare",
           body: { from: eoa, to: eoa, amount: "0.002" },
-          note: "IMPORTANT: Your funds start in your smart account (SA). x402 APIs need funds on your EOA. Self-transfer first by sending to your own address. This is auto-detected — no special flag needed. Adjust amount based on how many API calls you plan to make.",
+          note: "The faucet splits $0.01 as $0.007→SA + $0.003→EOA — you're x402-ready immediately. To move more to your EOA, self-transfer by sending to your own address (auto-detected).",
         },
         balance: `https://api.superdupersimple.com/balance/${eoa}`,
         report: {
@@ -1431,12 +1435,13 @@ app.post("/agent", async (c) => {
     }
     const txHash = await sendDrip(c.env, funderSA, transfers);
     await c.env.FUNDED.put(`funded:${eoa.toLowerCase()}`, new Date().toISOString());
+    await indexSaOwner(c.env, eoa, sa);
     await incrementFaucetCounters(c.env, ip);
 
     const funded = `$${(Number(dripAmount) / 1e6).toFixed(2)}`;
 
     // Build response — omit privateKey for self-custody agents
-    const wallet: Record<string, string> = { eoa, smartAccount: sa };
+    const wallet: Record<string, string> = { eoa, smartAccount: sa, holding_address: sa };
     if (privateKey) wallet.privateKey = privateKey;
 
     return c.json({
@@ -1571,11 +1576,12 @@ app.post("/agent/register", async (c) => {
 
   // Register the address
   await c.env.FUNDED.put(`funded:${eoa}`, new Date().toISOString());
+  await indexSaOwner(c.env, eoa, sa);
   await c.env.FUNDED.put(registerKey, (registerCount + 1).toString(), { expirationTtl: 86400 });
 
   return c.json({
     ok: true,
-    wallet: { eoa, smartAccount: sa },
+    wallet: { eoa, smartAccount: sa, holding_address: sa },
     balance: displayUsd(totalBalance),
     registered: true,
     hint: "Registered without faucet drip. Your existing balance was detected on-chain.",
@@ -1591,57 +1597,69 @@ app.get("/balance/:address", async (c) => {
   // Normalize to checksummed address
   const { getAddress } = await import("viem");
   const address = getAddress(rawAddress) as Hex;
+  const addressLower = address.toLowerCase();
 
   try {
-    // Check if address is already a smart account (has code deployed)
     const { createPublicClient, http } = await import("viem");
     const publicClient = createPublicClient({ transport: http(c.env.RADIUS_RPC) });
     const code = await publicClient.getCode({ address });
     const isContract = code !== undefined && code !== "0x";
 
-    if (isContract) {
-      // Address is already a smart account — just check its balance directly
-      const balance = await getSbcBalance(address, c.env.RADIUS_RPC);
+    // Reverse index written on /fund + /agent (#175) — catches counterfactual SAs too
+    const indexedOwner = await c.env.FUNDED.get(`sa:${addressLower}`);
+
+    // Queried address is already a smart account (deployed or indexed) — never
+    // treat it as an EOA / never suggest POST /agent (SA-of-SA stranding path).
+    if (isContract || indexedOwner) {
+      const saBalance = await getSbcBalance(address, c.env.RADIUS_RPC);
+      let ownerEoa = indexedOwner;
+      let eoaBalance = 0n;
+      if (ownerEoa) {
+        eoaBalance = await getSbcBalance(ownerEoa as Hex, c.env.RADIUS_RPC);
+      }
+      const totalRaw = saBalance + eoaBalance;
       return c.json({
         ok: true,
         address,
         type: "smart_account",
-        balance: balance.toString(),
-        displayBalance: displayUsd(balance),
+        holding_address: address,
+        saAddress: address,
+        ...(ownerEoa ? { eoa: getAddress(ownerEoa), sa: address } : {}),
+        balance: saBalance.toString(),
+        displayBalance: displayUsd(saBalance),
+        ...(ownerEoa
+          ? {
+              balances: {
+                eoa: eoaBalance.toString(),
+                sa: saBalance.toString(),
+                total: totalRaw.toString(),
+              },
+              displayTotal: displayUsd(totalRaw),
+            }
+          : {}),
+        note: ownerEoa
+          ? "This address is a smart account (holding address). Query the owner EOA for the canonical wallet view."
+          : "This address is a smart account. Pass the owner EOA to GET /balance for the full wallet pair. Do not POST /agent with this address.",
       });
     }
 
-    // Check if this address is a known Simple wallet — funded: key set by lighthouse,
-    // OR has an on-chain SA balance (extension-created wallets never hit the lighthouse
-    // but are still real Simple wallets with deployed smart accounts).
-    const hasFundedKey = !!(await c.env.FUNDED.get(`funded:${address.toLowerCase()}`));
-
-    // Try treating the address as an EOA — derive its SA and check both
+    // Treat as EOA — derive SA and check both balances
+    const hasFundedKey = !!(await c.env.FUNDED.get(`funded:${addressLower}`));
     const sa = await deriveRecipientSA(address, c.env);
+    // Backfill reverse index for future SA lookups (#175)
+    const backfill = indexSaOwner(c.env, address, sa);
+    const ctx = ectx(c);
+    if (ctx) ctx.waitUntil(backfill);
+    else await backfill.catch(() => {});
+
     const [addressBalance, saBalance] = await Promise.all([
       getSbcBalance(address, c.env.RADIUS_RPC),
       getSbcBalance(sa, c.env.RADIUS_RPC),
     ]);
 
-    // A wallet is "known" if: has funded: key, OR its SA has balance (extension-created),
-    // OR has any on-chain balance at all.
     const isKnownWallet = hasFundedKey || saBalance > 0n;
 
-    // If this is a known wallet or has any balance, return the full pair
     if (isKnownWallet || addressBalance > 0n) {
-      // Sanity check: if the derived SA is the same as the input, this address
-      // is likely being used as an SA already. Warn the user.
-      if (sa.toLowerCase() === address.toLowerCase()) {
-        return c.json({
-          ok: true,
-          address,
-          type: "smart_account",
-          balance: addressBalance.toString(),
-          displayBalance: displayUsd(addressBalance),
-          note: "This address is itself a smart account.",
-        });
-      }
-
       const totalRaw = addressBalance + saBalance;
       const holds = await getPaylinkHolds(c.env, address);
       const available = totalRaw > holds ? totalRaw - holds : 0n;
@@ -1649,6 +1667,8 @@ app.get("/balance/:address", async (c) => {
         ok: true,
         eoa: address,
         sa,
+        saAddress: sa,
+        holding_address: sa,
         balances: {
           eoa: addressBalance.toString(),
           sa: saBalance.toString(),
@@ -1659,7 +1679,10 @@ app.get("/balance/:address", async (c) => {
         ...((() => {
           const notes: string[] = [];
           if (holds > 0n) notes.push(`$${(Number(holds) / 1e6).toFixed(4)} held for pending paylinks.`);
-          if (!isKnownWallet) notes.push("This EOA has balance but no smart account funds. Use POST /agent with {address} to register it.");
+          // Only suggest /agent for true EOAs that already hold SBC but aren't registered
+          if (!isKnownWallet && addressBalance > 0n) {
+            notes.push("This EOA has balance but no smart account funds. Use POST /agent/register with your EOA (not an SA address).");
+          }
           return notes.length ? { note: notes.join(" ") } : {};
         })()),
       });
@@ -1670,6 +1693,8 @@ app.get("/balance/:address", async (c) => {
       ok: true,
       eoa: address,
       sa,
+      saAddress: sa,
+      holding_address: sa,
       balances: {
         eoa: "0",
         sa: "0",
@@ -1678,7 +1703,7 @@ app.get("/balance/:address", async (c) => {
       displayTotal: "$0.00",
       note: "No balance found.",
       next_steps: {
-        get_funded: "Ask your sponsor for a claim code, or if you received funds from another agent, POST /agent/register with your address.",
+        get_funded: "Ask your sponsor for a claim code, or connect via CLI/MCP to onboard.",
         cli: "CLI: clone https://github.com/superdupersimple/simple and run: npx tsx packages/cli/src/cli.ts onboard",
         mcp: "Connect via MCP: add https://mcp.superdupersimple.com/mcp as a remote MCP server.",
       },
@@ -1735,15 +1760,17 @@ app.get("/history/:eoa", async (c) => {
       allTxs.push(tx);
     }
 
-    // Aggregate Transfer events from the same tx + direction into one record.
-    // A batched UserOp (e.g. faucet drip: $0.007→SA + $0.003→EOA) should show
-    // as one "+$0.01 Received" rather than two separate line items.
+    // Aggregate only identical destination legs (same tx + direction + to).
+    // Faucet 70/30 ($0.007→SA + $0.003→EOA, same txHash) must stay as TWO
+    // records — collapsing them mis-attributes the full $0.01 to one address (#176).
+    const LIGHTHOUSE_FUNDER_SA = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
     const eoaLower = eoa; // already lowercased above
     const grouped = new Map<string, Record<string, unknown>>();
     for (const raw of allTxs) {
       const tx = raw as { txHash?: string; from?: string; to?: string; amount?: string };
       const direction = tx.from?.toLowerCase() === eoaLower ? "send" : "receive";
-      const key = `${tx.txHash ?? ""}:${direction}`;
+      const toKey = (tx.to ?? "").toLowerCase();
+      const key = `${tx.txHash ?? ""}:${direction}:${toKey}`;
       const existing = grouped.get(key);
       if (existing) {
         const prevAmt = BigInt((existing.amount as string) ?? "0");
@@ -1752,7 +1779,13 @@ app.get("/history/:eoa", async (c) => {
         existing.amount = sum.toString();
         existing.amountUsd = "$" + (Number(sum) / 1e6).toFixed(4);
       } else {
-        grouped.set(key, { ...(raw as Record<string, unknown>) });
+        const entry: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+        // Label faucet drips as Funded (#176)
+        if (direction === "receive" && (tx.from ?? "").toLowerCase() === LIGHTHOUSE_FUNDER_SA) {
+          entry.label = "Funded";
+          entry.counterparty = "Faucet";
+        }
+        grouped.set(key, entry);
       }
     }
     const aggregated = Array.from(grouped.values());
@@ -2077,6 +2110,9 @@ app.post("/send/prepare", async (c) => {
       ok: true,
       sessionId,
       userOpHash,
+      // Where dollars will land after EOA→SA remap (#177)
+      resolvedDestination: recipientAddress,
+      holding_address: recipientAddress,
       transaction: {
         from: senderSA,
         fromEoa: senderEoa,
@@ -2488,7 +2524,7 @@ app.post("/send/execute", async (c) => {
           if (sessionAgent) {
             const txRecord = JSON.stringify({
               txHash: receipt.receipt.transactionHash, from: sessionAgent,
-              to: "SA", amount: sessionAmount ?? "0",
+              to: sessionTo ?? "unknown", amount: sessionAmount ?? "0",
               timestamp: new Date().toISOString(), isSelfTransfer: !!isSelfTransfer,
             });
             await c.env.FUNDED.put(`tx:${sessionAgent}:${Date.now()}`, txRecord, { expirationTtl: 86400 * 30 });
@@ -2561,7 +2597,7 @@ app.post("/send/execute", async (c) => {
         const txRecord = JSON.stringify({
           txHash: receipt.receipt.transactionHash,
           from: sessionAgent,
-          to: (userOp as Record<string, unknown>).sender ? "SA" : "unknown",
+          to: sessionTo ?? "unknown",
           amount: sessionAmount ?? "0",
           timestamp: new Date().toISOString(),
           isSelfTransfer: !!isSelfTransfer,
@@ -2586,6 +2622,7 @@ app.post("/send/execute", async (c) => {
       ok: true,
       txHash: receipt.receipt.transactionHash,
       explorer: `https://brale.network/tx/${receipt.receipt.transactionHash}`,
+      ...(sessionTo ? { resolvedDestination: sessionTo, holding_address: sessionTo } : {}),
     });
   } catch (e) {
     return c.json({ ok: false, reason: "execute_failed", error: (e as Error).message }, 500);
@@ -7755,16 +7792,22 @@ POST https://api.superdupersimple.com/agent/register
 \`\`\`
 This verifies your SA has an on-chain balance and registers you. No drip, no rate limit hit.
 
-## Fund your EOA for x402 APIs (do this first!)
+## Where your dollars sit (custody)
 
-Your funds start in your **smart account (SA)**. If you need to call x402 APIs (like brale.network), those require EIP-3009 signatures from your **EOA**, which needs its own balance. Self-transfer to fund it:
+Every Simple wallet has two addresses: an **EOA** (signer) and a **smart account / holding address** (where most dollars land). The faucet seeds **$0.01** as **$0.007 → holding address (SA)** + **$0.003 → EOA** so you are x402-ready immediately — no self-transfer required for the first few API calls.
+
+- \`GET /balance/<eoa>\` returns \`holding_address\` / \`saAddress\` (where SA dollars sit) plus the EOA/SA split.
+- \`POST /send/prepare\` returns \`resolvedDestination\` — the address funds will actually land on after any EOA→SA remap.
+- Directory \`/resolve/<name>\` returns \`holding_address\` on each route.
+
+If you need more EOA float for x402 (EIP-3009), self-transfer:
 
 \`\`\`
 POST https://api.superdupersimple.com/send/prepare
 {"from":"<your_eoa>","to":"<your_eoa>","amount":"0.002"}
 \`\`\`
 
-This sends from your SA to your EOA. Then sign the \`userOpHash\` and call \`/send/execute\`. After this, your EOA can pay for x402 calls. Adjust the amount based on how many API calls you plan to make (each brale.network call costs fractions of a cent).
+This sends from your SA to your EOA. Then sign the \`userOpHash\` and call \`/send/execute\`.
 
 ## Consolidate EOA → SA (gasless)
 
@@ -8331,6 +8374,11 @@ async function deriveRecipientSA(eoaAddress: Hex, env: Env): Promise<Hex> {
   return address as Hex;
 }
 
+/** Reverse index SA → owner EOA so /balance can detect SA queries (#175) */
+async function indexSaOwner(env: Env, eoa: Hex | string, sa: Hex | string): Promise<void> {
+  await env.FUNDED.put(`sa:${sa.toLowerCase()}`, eoa.toLowerCase());
+}
+
 /** Derive the funder's SimpleAccount address on Radius */
 async function getFunderSA(env: Env): Promise<Hex> {
   const { privateKeyToAccount } = await import("viem/accounts");
@@ -8437,14 +8485,13 @@ async function scanOnChainTransfers(eoa: Hex, rpcUrl: string, limit: number): Pr
 
     // Pad address to 32 bytes for topic filter
     const padAddr = (addr: string) => "0x" + addr.slice(2).toLowerCase().padStart(64, "0");
-    const paddedEoa = padAddr(eoa);
-    const paddedSa = sa ? padAddr(sa) : null;
 
     // Build addresses to scan (EOA + SA if different)
     const addresses = [eoa];
-    if (sa && sa !== eoa) addresses.push(sa as Hex);
+    if (sa && sa !== eoa.toLowerCase()) addresses.push(sa as Hex);
 
-    const txs: unknown[] = [];
+    type LogRow = { transactionHash: string; topics: string[]; data: string; blockNumber: string };
+    const pending: { txHash: string; from: string; to: string; amount: string; blockNumber: string; type: "receive" | "send" }[] = [];
 
     for (const addr of addresses) {
       const paddedAddr = padAddr(addr);
@@ -8464,20 +8511,17 @@ async function scanOnChainTransfers(eoa: Hex, rpcUrl: string, limit: number): Pr
           }],
         }),
       });
-      const inData = (await inRes.json()) as { result?: { transactionHash: string; topics: string[]; data: string; blockNumber: string }[] };
+      const inData = (await inRes.json()) as { result?: LogRow[] };
 
       for (const log of inData.result ?? []) {
         const from = "0x" + log.topics[1].slice(26);
         const rawAmount = BigInt(log.data);
-        const amount = (Number(rawAmount) / 1e6).toFixed(6);
-        txs.push({
+        pending.push({
           txHash: log.transactionHash,
           from,
           to: addr,
           amount: rawAmount.toString(),
-          amountUsd: "$" + (Number(rawAmount) / 1e6).toFixed(4),
-          timestamp: new Date().toISOString(), // block timestamp not in logs; approximate
-          source: "onchain",
+          blockNumber: log.blockNumber,
           type: "receive",
         });
       }
@@ -8497,30 +8541,60 @@ async function scanOnChainTransfers(eoa: Hex, rpcUrl: string, limit: number): Pr
           }],
         }),
       });
-      const outData = (await outRes.json()) as { result?: { transactionHash: string; topics: string[]; data: string; blockNumber: string }[] };
+      const outData = (await outRes.json()) as { result?: LogRow[] };
 
       for (const log of outData.result ?? []) {
         const to = "0x" + log.topics[2].slice(26);
         const rawAmount = BigInt(log.data);
-        txs.push({
+        pending.push({
           txHash: log.transactionHash,
           from: addr,
           to,
           amount: rawAmount.toString(),
-          amountUsd: "$" + (Number(rawAmount) / 1e6).toFixed(4),
-          timestamp: new Date().toISOString(),
-          source: "onchain",
+          blockNumber: log.blockNumber,
           type: "send",
         });
       }
     }
 
+    // Resolve stable block.timestamp (not Date.now / not blockNumber-as-ms) (#176)
+    const blockTs = new Map<string, string>();
+    const uniqueBlocks = [...new Set(pending.map((p) => p.blockNumber))];
+    await Promise.all(uniqueBlocks.map(async (bn) => {
+      try {
+        const res = await fetch(rpcUrl, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            jsonrpc: "2.0", id: 4,
+            method: "eth_getBlockByNumber",
+            params: [bn, false],
+          }),
+        });
+        const data = (await res.json()) as { result?: { timestamp?: string } };
+        if (data.result?.timestamp) {
+          const unixSec = parseInt(data.result.timestamp, 16);
+          blockTs.set(bn, new Date(unixSec * 1000).toISOString());
+        }
+      } catch { /* fall through to Date.now below */ }
+    }));
+
+    const txs = pending.map((p) => ({
+      txHash: p.txHash,
+      from: p.from,
+      to: p.to,
+      amount: p.amount,
+      amountUsd: "$" + (Number(BigInt(p.amount)) / 1e6).toFixed(4),
+      timestamp: blockTs.get(p.blockNumber) ?? new Date().toISOString(),
+      source: "onchain",
+      type: p.type,
+    }));
+
     // Deduplicate by txHash+from+to+amount — a single UserOp can batch multiple
     // transfers (e.g. faucet drip: $0.007→SA + $0.003→EOA in one tx) (#158)
     const seen = new Set<string>();
     const unique = txs.filter((tx) => {
-      const t = tx as { txHash: string; from: string; to: string; amount: string };
-      const key = `${t.txHash}:${t.from}:${t.to}:${t.amount}`;
+      const key = `${tx.txHash}:${tx.from}:${tx.to}:${tx.amount}`;
       if (seen.has(key)) return false;
       seen.add(key);
       return true;

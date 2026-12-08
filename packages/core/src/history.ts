@@ -22,6 +22,8 @@ export interface ActivityItem {
   detailUrl: string;
   asset: string;
   label?: string; // e.g. "Bounty", "Deposit" — special transaction labels (#170)
+  /** Destination address for this Transfer leg (used to avoid collapsing faucet 70/30) (#176) */
+  to?: string;
 }
 
 /**
@@ -101,6 +103,29 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
       toBlock: currentBlock,
     });
 
+    // Batch-fetch block.timestamp — never treat blockNumber as Date ms (#176)
+    const blockTimestamps = new Map<bigint, bigint>();
+    const uniqueBlocks = new Set<bigint>();
+    for (const log of [...inLogs, ...outLogs]) {
+      if (log.blockNumber != null) uniqueBlocks.add(log.blockNumber);
+    }
+    await Promise.all(
+      [...uniqueBlocks].map(async (bn) => {
+        try {
+          const block = await radiusClient.getBlock({ blockNumber: bn });
+          blockTimestamps.set(bn, block.timestamp);
+        } catch {
+          /* leave missing — caller falls back below */
+        }
+      }),
+    );
+    const tsFor = (bn: bigint | null | undefined): string => {
+      if (bn != null && blockTimestamps.has(bn)) {
+        return new Date(Number(blockTimestamps.get(bn)!) * 1000).toISOString();
+      }
+      return new Date().toISOString();
+    };
+
     const items: ActivityItem[] = [];
 
     for (const log of inLogs) {
@@ -114,10 +139,11 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
         amount: amt,
         chain: "radius",
         counterparty: log.args.from,
-        txHash: log.transactionHash,
-        timestamp: new Date(Number(log.blockNumber)).toISOString(),
+        txHash: log.transactionHash!,
+        timestamp: tsFor(log.blockNumber),
         detailUrl: `https://brale.network/tx/radius/sbc/${log.transactionHash}`,
         asset: "SBC",
+        to: addrLower,
       });
     }
 
@@ -130,10 +156,11 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
         amount: amt,
         chain: "radius",
         counterparty: log.args.to,
-        txHash: log.transactionHash,
-        timestamp: new Date(Number(log.blockNumber)).toISOString(),
+        txHash: log.transactionHash!,
+        timestamp: tsFor(log.blockNumber),
         detailUrl: `https://brale.network/tx/radius/sbc/${log.transactionHash}`,
         asset: "SBC",
+        to: log.args.to.toLowerCase(),
       });
     }
 
@@ -253,6 +280,7 @@ async function fetchLighthouseHistory(address: Hex): Promise<ActivityItem[] | nu
           timestamp: tx.timestamp,
           detailUrl: `https://brale.network/tx/radius/sbc/${tx.txHash}`,
           asset: "SBC",
+          to: tx.to.toLowerCase(),
         };
       });
   } catch {
@@ -360,12 +388,15 @@ export async function getActivity(
     visible.push(item);
   }
 
-  // Aggregate items from the same tx + direction into a single line item.
-  // A batched UserOp (e.g. faucet drip: $0.007→SA + $0.003→EOA) should show
-  // as one "+$0.01 Received" rather than two separate entries.
+  // Aggregate only same-destination legs. Faucet 70/30 ($0.007→SA + $0.003→EOA)
+  // shares a txHash but must remain two ActivityItems (#176 / #174).
   const grouped = new Map<string, ActivityItem>();
   for (const item of visible) {
-    const key = `${item.txHash}:${item.type}`;
+    const dest =
+      item.to?.toLowerCase() ??
+      item.id.split(":")[2]?.toLowerCase() ??
+      item.counterparty.toLowerCase();
+    const key = `${item.txHash}:${item.type}:${dest}`;
     const existing = grouped.get(key);
     if (existing) {
       const summed = parseFloat(existing.amount) + parseFloat(item.amount);
