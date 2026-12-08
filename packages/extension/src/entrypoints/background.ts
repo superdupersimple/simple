@@ -532,6 +532,10 @@ async function handleUnlock(password: string) {
       baseSettleSkippedForAddress = null;
       consolidationSkippedForAddress = null;
 
+      // Drop stale Activity cache on unlock — corrupt amounts (e.g. $920 for a
+      // $5 receive) used to stick in chrome.storage when Brale was rate-limited (#185)
+      await chrome.storage.local.remove("activity");
+
       pollBalance();
       pollActivity();
       tryAutoSettle();
@@ -759,9 +763,12 @@ async function pollActivity() {
     ]);
     if (!addresses?.radius) return;
 
+    // Pass Kernel Base address as baseAddress — never the Radius EOA (#174).
+    // Corrupt Activity amounts were sticky when EOA was wrongly used as Base
+    // and when chrome.storage cache outranked fresh Brale amount_raw.
     const items = await getActivity(
       addresses.radius,
-      addresses.eoa,
+      addresses.base,
       cachedActivity ?? [],
       addresses.eoa,
     );

@@ -3,9 +3,15 @@
  *
  * 1. On-chain: eth_getLogs for SBC Transfer events (last ~16 min window)
  * 2. Brale Network API: historical data beyond the on-chain window
- * 3. Local cache: accumulate all discovered txs in chrome.storage
+ * 3. Lighthouse /history: KV-backed sends from this app
+ * 4. Local cache: previous poll results (lowest trust — never overrides fresh amounts)
  *
  * Detail links point to brale.network for each transaction.
+ *
+ * Amount authority (#174 / activity nonsense):
+ * Prefer amount_raw+decimals from Brale / on-chain logs. Never sum amounts across
+ * different sources for the same leg — that inflated Activity to hundreds of dollars
+ * while /balance stayed correct.
  */
 import { createPublicClient, http, parseAbiItem, formatUnits, type Hex } from "viem";
 import { base } from "viem/chains";
@@ -22,9 +28,18 @@ export interface ActivityItem {
   detailUrl: string;
   asset: string;
   label?: string; // e.g. "Bounty", "Deposit" — special transaction labels (#170)
-  /** Destination address for this Transfer leg (used to avoid collapsing faucet 70/30) (#176) */
+  /** Destination address for this Transfer leg (#176) */
   to?: string;
+  /** Provenance — higher wins on merge; cache never overrides fresh sources */
+  source?: "onchain" | "brale" | "lighthouse" | "cache";
 }
+
+const SOURCE_RANK: Record<NonNullable<ActivityItem["source"]>, number> = {
+  onchain: 4,
+  brale: 3,
+  lighthouse: 2,
+  cache: 1,
+};
 
 /**
  * Known infrastructure addresses — transactions involving these are settlement
@@ -41,6 +56,9 @@ const SOLVER_ADDRESS = "0x75770a6c6746d8b5b1c82c149b61b5bbc3dedde5";
 const BOUNTY_SA = "0x179ed8a4cf4f23a52b585a38df473433d2557a10"; // @bounty wallet SA
 const LIGHTHOUSE_SA = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1"; // @lighthouse funder SA
 
+/** Placeholder counterparties from buggy lighthouse KV rows — never show these */
+const INVALID_COUNTERPARTIES = new Set(["sa", "unknown", ""]);
+
 /** Allowed URL prefixes for activity detail links. Rejects anything else. */
 const ALLOWED_DETAIL_URL_PREFIXES = ["https://brale.network/"];
 
@@ -56,6 +74,20 @@ export function sanitizeDetailUrl(url: string): string {
   } catch {
     return "";
   }
+}
+
+/** Format a dollar amount for Activity — keep sub-cents, trim junk zeros */
+export function formatActivityAmount(usd: number): string {
+  if (!Number.isFinite(usd) || usd < 0) return "0.00";
+  if (usd === 0) return "0.00";
+  if (usd < 0.01) return usd.toFixed(6).replace(/0+$/, "").replace(/\.$/, "") || "0.00";
+  if (usd < 1) return usd.toFixed(4).replace(/0+$/, "").replace(/\.$/, "") || "0.00";
+  return usd.toFixed(2);
+}
+
+function formatRawAmount(raw: bigint | string, decimals = 6): string {
+  const n = typeof raw === "bigint" ? raw : BigInt(raw);
+  return formatActivityAmount(Number(formatUnits(n, decimals)));
 }
 
 const SBC_TRANSFER_EVENT = parseAbiItem(
@@ -76,16 +108,17 @@ const baseClient = createPublicClient({
 
 /**
  * Scan recent SBC Transfer events on Radius for a given address.
- * Radius eth_getLogs is capped at 1,000,000 block range (~16 min).
+ * Radius block numbers are millisecond timestamps; eth_getLogs is capped at
+ * ~1_000_000 ms (~16 min). Historical activity must come from Brale/lighthouse.
  */
 async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
   try {
     const currentBlock = await radiusClient.getBlockNumber();
-    const fromBlock = currentBlock - 900_000n; // ~15 min window (safe under 1M limit)
+    // 900_000 ms ≈ 15 min — safe under the ~1M ms RPC range cap
+    const fromBlock = currentBlock - 900_000n;
 
     const addrLower = address.toLowerCase() as Hex;
 
-    // Transfers TO this address (incoming)
     const inLogs = await radiusClient.getLogs({
       address: CHAINS.radius.sbc.address,
       event: SBC_TRANSFER_EVENT,
@@ -94,7 +127,6 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
       toBlock: currentBlock,
     });
 
-    // Transfers FROM this address (outgoing)
     const outLogs = await radiusClient.getLogs({
       address: CHAINS.radius.sbc.address,
       event: SBC_TRANSFER_EVENT,
@@ -103,7 +135,7 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
       toBlock: currentBlock,
     });
 
-    // Batch-fetch block.timestamp — never treat blockNumber as Date ms (#176)
+    // Batch-fetch block.timestamp (unix seconds) — not blockNumber-as-ms (#176)
     const blockTimestamps = new Map<bigint, bigint>();
     const uniqueBlocks = new Set<bigint>();
     for (const log of [...inLogs, ...outLogs]) {
@@ -115,13 +147,17 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
           const block = await radiusClient.getBlock({ blockNumber: bn });
           blockTimestamps.set(bn, block.timestamp);
         } catch {
-          /* leave missing — caller falls back below */
+          /* leave missing */
         }
       }),
     );
     const tsFor = (bn: bigint | null | undefined): string => {
       if (bn != null && blockTimestamps.has(bn)) {
         return new Date(Number(blockTimestamps.get(bn)!) * 1000).toISOString();
+      }
+      // Radius block numbers are already ms timestamps — usable fallback
+      if (bn != null && bn > 1_000_000_000_000n) {
+        return new Date(Number(bn)).toISOString();
       }
       return new Date().toISOString();
     };
@@ -130,11 +166,9 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
 
     for (const log of inLogs) {
       if (!log.args.from || !log.args.value) continue;
-      // Use txHash:from:to:amount as id — a single UserOp can batch multiple
-      // Transfer events (e.g. faucet drip: $0.007→SA + $0.003→EOA)
-      const amt = formatUnits(log.args.value, 6);
+      const amt = formatRawAmount(log.args.value, 6);
       items.push({
-        id: `${log.transactionHash}:${log.args.from}:${addrLower}:${amt}`,
+        id: `${log.transactionHash}:${log.args.from}:${addrLower}:${log.args.value.toString()}`,
         type: "receive",
         amount: amt,
         chain: "radius",
@@ -144,14 +178,15 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
         detailUrl: `https://brale.network/tx/radius/sbc/${log.transactionHash}`,
         asset: "SBC",
         to: addrLower,
+        source: "onchain",
       });
     }
 
     for (const log of outLogs) {
       if (!log.args.to || !log.args.value) continue;
-      const amt = formatUnits(log.args.value, 6);
+      const amt = formatRawAmount(log.args.value, 6);
       items.push({
-        id: `${log.transactionHash}:${addrLower}:${log.args.to}:${amt}`,
+        id: `${log.transactionHash}:${addrLower}:${log.args.to}:${log.args.value.toString()}`,
         type: "send",
         amount: amt,
         chain: "radius",
@@ -161,6 +196,7 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
         detailUrl: `https://brale.network/tx/radius/sbc/${log.transactionHash}`,
         asset: "SBC",
         to: log.args.to.toLowerCase(),
+        source: "onchain",
       });
     }
 
@@ -181,6 +217,8 @@ interface BraleWalletResponse {
       value_type: string;
       direction: "in" | "out";
       amount: string;
+      amount_raw?: string;
+      decimals?: number;
       counterparty: string;
       block_timestamp: string;
       detail_url: string;
@@ -192,14 +230,19 @@ interface BraleWalletResponse {
 
 /** Rate limiter — space requests at least 20s apart per key */
 const lastFetchTime = new Map<string, number>();
+/** Last successful Brale payload — returned on rate-limit instead of null (#174) */
+const lastBraleResult = new Map<string, ActivityItem[]>();
 
 async function fetchBraleActivity(
   transferType: string,
   address: string,
 ): Promise<ActivityItem[] | null> {
-  const key = `brale:${transferType}:${address}`;
+  const key = `brale:${transferType}:${address.toLowerCase()}`;
   const now = Date.now();
-  if (now - (lastFetchTime.get(key) ?? 0) < 20_000) return null;
+  if (now - (lastFetchTime.get(key) ?? 0) < 20_000) {
+    // Do NOT return null — that left corrupt chrome.storage amounts stuck forever.
+    return lastBraleResult.get(key) ?? null;
+  }
   lastFetchTime.set(key, now);
 
   try {
@@ -211,36 +254,50 @@ async function fetchBraleActivity(
       if (res.status !== 402) {
         console.warn(`[Simple] Brale ${transferType}: HTTP ${res.status}`);
       }
-      return null;
+      return lastBraleResult.get(key) ?? null;
     }
 
     const body = (await res.json()) as BraleWalletResponse;
     if (body.status === "indexing" || body.x402Version) {
       console.warn(`[Simple] Brale ${transferType}: indexing/x402`);
-      return null;
+      return lastBraleResult.get(key) ?? null;
     }
     if (!body.data?.transactions) {
       console.warn(`[Simple] Brale ${transferType}: no transactions array`);
       return [];
     }
 
-    const items = body.data.transactions.map((tx) => ({
-      id: tx.hash,
-      type: tx.direction === "in" ? ("receive" as const) : ("send" as const),
-      amount: parseFloat(tx.amount).toFixed(2),
-      chain: transferType,
-      counterparty: tx.counterparty,
-      txHash: tx.hash,
-      timestamp: tx.block_timestamp,
-      detailUrl: sanitizeDetailUrl(`https://brale.network${tx.detail_url}`),
-      asset: tx.value_type,
-    }));
+    const items = body.data.transactions.map((tx) => {
+      const decimals = tx.decimals ?? 6;
+      // Prefer amount_raw — human `amount` alone once produced nonsense after merges (#174)
+      const amount =
+        tx.amount_raw != null && tx.amount_raw !== ""
+          ? formatRawAmount(tx.amount_raw, decimals)
+          : formatActivityAmount(parseFloat(tx.amount));
+      const type = tx.direction === "in" ? ("receive" as const) : ("send" as const);
+      // For receives, destination is the wallet we queried; for sends, counterparty is `to`
+      const to =
+        type === "receive" ? normalizedAddr : tx.counterparty.toLowerCase();
+      return {
+        id: `${tx.hash}:${type}:${to}:${tx.amount_raw ?? tx.amount}`,
+        type,
+        amount,
+        chain: transferType,
+        counterparty: tx.counterparty,
+        txHash: tx.hash,
+        timestamp: tx.block_timestamp,
+        detailUrl: sanitizeDetailUrl(`https://brale.network${tx.detail_url}`),
+        asset: tx.value_type,
+        to,
+        source: "brale" as const,
+      };
+    });
 
-    // Only log when items change to reduce console noise
+    lastBraleResult.set(key, items);
     return items;
   } catch (e) {
     console.warn(`[Simple] Brale fetch failed (${transferType}):`, (e as Error).message?.slice(0, 120));
-    return null;
+    return lastBraleResult.get(key) ?? null;
   }
 }
 
@@ -265,22 +322,33 @@ async function fetchLighthouseHistory(address: Hex): Promise<ActivityItem[] | nu
     if (!body.ok || !body.transactions) return null;
 
     return body.transactions
-      .filter(tx => !tx.isSelfTransfer)
-      .map(tx => {
-        const type = tx.from.toLowerCase() === address.toLowerCase() ? "send" as const : "receive" as const;
-        const amt = (Number(tx.amount) / 1e6).toFixed(4);
+      .filter((tx) => !tx.isSelfTransfer)
+      .filter((tx) => {
+        // Drop placeholder destinations from older lighthouse bugs (to: "SA")
+        const to = (tx.to ?? "").toLowerCase();
+        return !INVALID_COUNTERPARTIES.has(to) && /^0x[0-9a-f]{40}$/.test(to);
+      })
+      .map((tx) => {
+        const type =
+          tx.from.toLowerCase() === address.toLowerCase()
+            ? ("send" as const)
+            : ("receive" as const);
+        // Lighthouse stores raw 6-dp units
+        const amt = formatRawAmount(tx.amount, 6);
+        const to = tx.to.toLowerCase();
         return {
-          // Use composite id — a single tx can contain multiple Transfer events
-          id: `${tx.txHash}:${tx.from.toLowerCase()}:${tx.to.toLowerCase()}:${tx.amount}`,
+          id: `${tx.txHash}:${tx.from.toLowerCase()}:${to}:${tx.amount}`,
           type,
           amount: amt,
           chain: "radius",
-          counterparty: tx.from.toLowerCase() === address.toLowerCase() ? tx.to : tx.from,
+          counterparty:
+            tx.from.toLowerCase() === address.toLowerCase() ? tx.to : tx.from,
           txHash: tx.txHash,
           timestamp: tx.timestamp,
           detailUrl: `https://brale.network/tx/radius/sbc/${tx.txHash}`,
           asset: "SBC",
-          to: tx.to.toLowerCase(),
+          to,
+          source: "lighthouse" as const,
         };
       });
   } catch {
@@ -288,12 +356,41 @@ async function fetchLighthouseHistory(address: Hex): Promise<ActivityItem[] | nu
   }
 }
 
+/** Canonical merge key: one Activity row per transfer leg */
+function legKey(item: ActivityItem): string {
+  const dest =
+    item.to?.toLowerCase() ??
+    (item.type === "receive" ? "wallet" : item.counterparty.toLowerCase());
+  return `${item.txHash.toLowerCase()}:${item.type}:${dest}`;
+}
+
+function mergeItem(
+  map: Map<string, ActivityItem>,
+  item: ActivityItem,
+): void {
+  const key = legKey(item);
+  const existing = map.get(key);
+  if (!existing) {
+    map.set(key, { ...item });
+    return;
+  }
+  const existingRank = SOURCE_RANK[existing.source ?? "cache"] ?? 0;
+  const incomingRank = SOURCE_RANK[item.source ?? "cache"] ?? 0;
+  // Higher-trust source wins entirely — never sum across sources (#174)
+  if (incomingRank > existingRank) {
+    map.set(key, { ...item });
+    return;
+  }
+  if (incomingRank < existingRank) return;
+  // Same source: keep existing (first write) — identical legs already share a key
+}
+
 // ── Combined activity ──
 
 /**
  * Fetch recent activity across all sources.
  * Merges on-chain logs (fresh, last ~16 min) with Brale data (historical)
- * and previously cached items. Deduplicates by tx hash.
+ * and previously cached items. Deduplicates by transfer leg; trust-ranked amounts.
  */
 export async function getActivity(
   radiusAddress: Hex,
@@ -303,83 +400,74 @@ export async function getActivity(
 ): Promise<ActivityItem[]> {
   const all = new Map<string, ActivityItem>();
 
-  // 1. Keep previously cached items
+  // 1. Cache first (lowest trust) — fresh sources overwrite by leg key
   if (previousActivity) {
     for (const item of previousActivity) {
-      all.set(item.id, item);
+      mergeItem(all, { ...item, source: item.source ?? "cache" });
     }
   }
 
-  // 2. Scan on-chain logs (Radius — last ~16 min)
-  // Scan both the SA and EOA — sends via directory land on the EOA
+  // 2. On-chain logs (Radius — last ~16 min)
   const scanPromises: Promise<ActivityItem[]>[] = [scanRadiusLogs(radiusAddress)];
   if (radiusEoaAddress && radiusEoaAddress.toLowerCase() !== radiusAddress.toLowerCase()) {
     scanPromises.push(scanRadiusLogs(radiusEoaAddress));
   }
   const scanResults = await Promise.all(scanPromises);
   for (const items of scanResults) {
-    for (const item of items) {
-      all.set(item.id, item);
-    }
+    for (const item of items) mergeItem(all, item);
   }
 
-  // 3. Lighthouse history (primary — replaces Brale x402 paywalled API)
+  // 3. Lighthouse history
   const lighthouseHistory = await fetchLighthouseHistory(radiusAddress);
   if (lighthouseHistory) {
-    for (const item of lighthouseHistory) all.set(item.id, item);
+    for (const item of lighthouseHistory) mergeItem(all, item);
   }
   if (radiusEoaAddress && radiusEoaAddress.toLowerCase() !== radiusAddress.toLowerCase()) {
     const eoaHistory = await fetchLighthouseHistory(radiusEoaAddress);
     if (eoaHistory) {
-      for (const item of eoaHistory) all.set(item.id, item);
+      for (const item of eoaHistory) mergeItem(all, item);
     }
   }
 
-  // 4. Brale API (historical — may fail with 402 paywall)
+  // 4. Brale API (authoritative for historical amounts)
   const [braleRadius, braleBase] = await Promise.all([
     fetchBraleActivity("radius", radiusAddress),
-    baseAddress ? fetchBraleActivity("base", baseAddress) : Promise.resolve(null),
+    // Only fetch Base for a real Base address — never the Radius EOA (#174)
+    baseAddress &&
+    baseAddress.toLowerCase() !== radiusAddress.toLowerCase() &&
+    baseAddress.toLowerCase() !== radiusEoaAddress?.toLowerCase()
+      ? fetchBraleActivity("base", baseAddress)
+      : Promise.resolve(null),
   ]);
 
   if (braleRadius) {
-    for (const item of braleRadius) all.set(item.id, item);
+    for (const item of braleRadius) mergeItem(all, item);
   }
   if (braleBase) {
-    for (const item of braleBase) all.set(item.id, item);
+    for (const item of braleBase) mergeItem(all, item);
   }
 
-  // Build set of own addresses to hide internal consolidation transfers
   const ownAddresses = new Set<string>();
   ownAddresses.add(radiusAddress.toLowerCase());
   if (radiusEoaAddress) ownAddresses.add(radiusEoaAddress.toLowerCase());
 
-  // Filter and relabel settlement plumbing
   const visible: ActivityItem[] = [];
   for (const item of all.values()) {
     const cp = item.counterparty.toLowerCase();
 
-    // Hide all Base activity — it's settlement plumbing, not user-facing
     if (item.chain === "base") continue;
-
-    // Hide sends to infrastructure (escrow, settlement contracts)
+    if (INVALID_COUNTERPARTIES.has(cp)) continue;
     if (item.type === "send" && INFRA_ADDRESSES.has(cp)) continue;
-
-    // Hide internal consolidation (EOA→SA or SA→EOA transfers to self)
     if (ownAddresses.has(cp)) continue;
 
-    // Relabel solver fills as "Deposit" (settlement arrived)
     if (item.type === "receive" && cp === SOLVER_ADDRESS) {
       visible.push({ ...item, counterparty: "Deposit", label: "Deposit" });
       continue;
     }
-
-    // Label bounty payments (#170)
     if (item.type === "receive" && cp === BOUNTY_SA) {
       visible.push({ ...item, counterparty: "Bounty", label: "Bounty" });
       continue;
     }
-
-    // Label lighthouse faucet drips (#170)
     if (item.type === "receive" && cp === LIGHTHOUSE_SA) {
       visible.push({ ...item, counterparty: "Faucet", label: "Funded" });
       continue;
@@ -388,31 +476,11 @@ export async function getActivity(
     visible.push(item);
   }
 
-  // Aggregate only same-destination legs. Faucet 70/30 ($0.007→SA + $0.003→EOA)
-  // shares a txHash but must remain two ActivityItems (#176 / #174).
-  const grouped = new Map<string, ActivityItem>();
-  for (const item of visible) {
-    const dest =
-      item.to?.toLowerCase() ??
-      item.id.split(":")[2]?.toLowerCase() ??
-      item.counterparty.toLowerCase();
-    const key = `${item.txHash}:${item.type}:${dest}`;
-    const existing = grouped.get(key);
-    if (existing) {
-      const summed = parseFloat(existing.amount) + parseFloat(item.amount);
-      existing.amount = summed.toFixed(summed < 0.01 ? 6 : summed < 1 ? 4 : 2);
-    } else {
-      grouped.set(key, { ...item });
-    }
-  }
-  const aggregated = Array.from(grouped.values());
-
-  // Sort by timestamp descending
-  aggregated.sort((a, b) => {
+  visible.sort((a, b) => {
     return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
   });
 
-  return aggregated;
+  return visible;
 }
 
 /** @deprecated No longer needed — fetches directly from Brale */
