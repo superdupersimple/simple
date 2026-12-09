@@ -5929,6 +5929,116 @@ function safeJsonEmbed(value: unknown): string {
   return JSON.stringify(value).replace(/</g, "\\u003c");
 }
 
+/** Human-facing paylink claim page (#178) — browsers get HTML; agents use Accept: application/json */
+type ClaimPageState = "ready" | "pending_funding" | "used" | "expired" | "not_found" | "success" | "error";
+
+function renderClaimHtml(opts: {
+  state: ClaimPageState;
+  claimId: string;
+  amountUsd?: string;
+  note?: string | null;
+  message?: string;
+  txHash?: string;
+  holdingAddress?: string;
+}): string {
+  const { state, claimId, amountUsd, note, message, txHash, holdingAddress } = opts;
+  const dollars = amountUsd ?? "?";
+  const titles: Record<ClaimPageState, string> = {
+    ready: `Claim $${dollars}`,
+    pending_funding: "Waiting for funding",
+    used: "Already claimed",
+    expired: "Link expired",
+    not_found: "Link not found",
+    success: "Claimed!",
+    error: "Couldn't claim",
+  };
+  const headlines: Record<ClaimPageState, string> = {
+    ready: `You've been sent $${escapeHtml(dollars)}`,
+    pending_funding: "This paylink isn't funded yet",
+    used: "This link has already been claimed",
+    expired: "This link has expired",
+    not_found: "This link wasn't found",
+    success: `$${escapeHtml(dollars)} claimed`,
+    error: "Something went wrong",
+  };
+
+  let body = "";
+  if (state === "ready") {
+    body = `
+  <div class="amount">$${escapeHtml(dollars)}</div>
+  ${note ? `<div class="desc">${escapeHtml(note)}</div>` : ""}
+  <p class="sub">Funds land in your Smart Account (holding address). Paste your wallet EOA below.</p>
+  <form id="claim-form" method="POST" action="/claim/${escapeHtml(claimId)}">
+    <input class="input" name="address" placeholder="0x…" required pattern="0x[0-9a-fA-F]{40}" autocomplete="off" />
+    <button class="btn btn-primary" type="submit">Claim $${escapeHtml(dollars)}</button>
+  </form>
+  <p class="hint">No wallet yet? <a href="https://superdupersimple.com">Get Simple free</a>.</p>`;
+  } else if (state === "success") {
+    body = `
+  <div class="amount ok">$${escapeHtml(dollars)}</div>
+  <p class="sub">Sent to your holding address (Smart Account).</p>
+  ${holdingAddress ? `<div class="detail"><div class="label">Holding address</div><div class="value">${escapeHtml(holdingAddress)}</div></div>` : ""}
+  ${txHash ? `<div class="detail"><div class="label">Transaction</div><div class="value"><a href="https://brale.network/tx/radius/sbc/${escapeHtml(txHash)}">${escapeHtml(txHash.slice(0, 18))}…</a></div></div>` : ""}
+  <a class="btn btn-primary" href="https://superdupersimple.com">Open Simple</a>`;
+  } else if (state === "pending_funding") {
+    body = `
+  <p class="sub">The sender still needs to fund this paylink. Ask them to confirm funding, then refresh.</p>
+  <button class="btn btn-secondary" type="button" onclick="location.reload()">Refresh</button>`;
+  } else if (state === "used" || state === "expired" || state === "not_found") {
+    body = `
+  <p class="sub">${escapeHtml(message ?? "Ask the sender for a new paylink.")}</p>
+  <a class="btn btn-primary" href="https://superdupersimple.com">Get Simple</a>
+  <p class="hint">Senders: create a new link with <code>POST /claim/create</code> or the extension Receive flow.</p>`;
+  } else {
+    body = `
+  <p class="sub err">${escapeHtml(message ?? "Try again or ask for a new link.")}</p>
+  <a class="btn btn-secondary" href="/claim/${escapeHtml(claimId)}">Back</a>`;
+  }
+
+  return `<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(titles[state])} · Simple</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #fff; color: #171717; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+  .card { max-width: 420px; width: 100%; border: 1px solid #e5e5e5; border-radius: 16px; padding: 32px; }
+  .logo { width: 48px; height: 48px; background: #22c55e; border-radius: 12px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 28px; font-weight: 500; margin: 0 auto 24px; }
+  h1 { text-align: center; font-size: 20px; font-weight: 600; margin-bottom: 8px; }
+  .sub { text-align: center; color: #666; font-size: 14px; margin-bottom: 20px; line-height: 1.4; }
+  .sub.err { color: #dc2626; }
+  .amount { font-size: 32px; font-weight: 600; text-align: center; margin: 8px 0 20px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+  .amount.ok { color: #16a34a; }
+  .desc { font-size: 14px; background: #fafafa; border: 1px solid #f0f0f0; border-radius: 8px; padding: 12px; margin-bottom: 20px; }
+  .detail { background: #fafafa; border: 1px solid #e5e5e5; border-radius: 12px; padding: 14px; margin-bottom: 16px; text-align: left; }
+  .label { color: #666; font-size: 12px; margin-bottom: 4px; }
+  .value { font-size: 13px; word-break: break-all; }
+  .input { width: 100%; padding: 12px 14px; border: 1px solid #e5e5e5; border-radius: 10px; font-size: 15px; margin-bottom: 12px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .btn { display: block; width: 100%; padding: 14px; border: none; border-radius: 10px; font-size: 16px; font-weight: 600; cursor: pointer; text-align: center; text-decoration: none; box-sizing: border-box; }
+  .btn-primary { background: #111; color: #fff; margin-bottom: 8px; }
+  .btn-primary:hover { opacity: 0.85; }
+  .btn-secondary { background: #f5f5f5; color: #666; }
+  .hint { text-align: center; font-size: 13px; color: #666; margin-top: 16px; line-height: 1.4; }
+  .hint a { color: #171717; }
+  code { font-size: 12px; background: #f5f5f5; padding: 1px 4px; border-radius: 4px; }
+</style>
+</head><body>
+<div class="card">
+  <div class="logo">$</div>
+  <h1>${escapeHtml(headlines[state])}</h1>
+  ${body}
+</div>
+</body></html>`;
+}
+
+function wantsClaimJson(c: { req: { header: (n: string) => string | undefined; query: (n: string) => string | undefined } }): boolean {
+  if (c.req.query("format") === "json") return true;
+  const accept = (c.req.header("accept") ?? "").toLowerCase();
+  if (accept.includes("text/html")) return false;
+  return accept.includes("application/json");
+}
+
 interface BudgetRequest {
   id: string;
   agent: string;
@@ -6676,13 +6786,38 @@ app.post("/claim/:id", async (c) => {
     }
   } else if (claim.type === "receive") {
     // Transfer funds to the claimer using funder relay (sender pre-authorized at creation)
-    const body = await c.req.json<{ address?: string }>().catch(() => ({}));
-    if (!body.address || !/^0x[0-9a-fA-F]{40}$/.test(body.address)) {
+    // Accept JSON or HTML form POST (#178)
+    const ct = (c.req.header("content-type") ?? "").toLowerCase();
+    let addressRaw: string | undefined;
+    if (ct.includes("application/x-www-form-urlencoded") || ct.includes("multipart/form-data")) {
+      const form = await c.req.parseBody().catch(() => ({} as Record<string, unknown>));
+      addressRaw = typeof form.address === "string" ? form.address : undefined;
+    } else {
+      const body = await c.req.json<{ address?: string }>().catch(() => ({}));
+      addressRaw = body.address;
+    }
+    // HTML only for browser form posts or explicit Accept: text/html — JSON API stays JSON
+    const wantsHtml =
+      ct.includes("application/x-www-form-urlencoded") ||
+      ct.includes("multipart/form-data") ||
+      ((c.req.header("accept") ?? "").toLowerCase().includes("text/html") && !ct.includes("application/json"));
+    const dollarsPreview = claim.amount ? (Number(claim.amount) / 1e6).toFixed(4) : "?";
+
+    if (!addressRaw || !/^0x[0-9a-fA-F]{40}$/.test(addressRaw)) {
       await releaseClaimLock(c.env, id);
+      if (wantsHtml) {
+        c.header("Content-Type", "text/html; charset=utf-8");
+        return c.body(renderClaimHtml({
+          state: "error",
+          claimId: id,
+          amountUsd: dollarsPreview,
+          message: "Enter a valid 0x wallet address (EOA) to claim.",
+        }), 400);
+      }
       return c.json({
         ok: false,
         reason: "address_required",
-        hint: "POST with {\"address\":\"0x...\"} — the wallet address to receive the funds.",
+        hint: "POST with {\"address\":\"0x...\"} — your EOA. Funds credit your Smart Account (holding_address).",
       }, 400);
     }
 
@@ -6692,19 +6827,22 @@ app.post("/claim/:id", async (c) => {
       return c.json({ ok: false, reason: "invalid_claim", hint: "Claim has no amount." }, 400);
     }
 
-    // Determine recipient SA (or send to EOA if not a known Simple user)
-    const isKnownSimpleUser = !!(await c.env.FUNDED.get(`funded:${body.address.toLowerCase()}`));
-    let recipientTarget: Hex;
-    if (isKnownSimpleUser) {
-      recipientTarget = await deriveRecipientSA(body.address as Hex, c.env);
-    } else {
-      recipientTarget = body.address as Hex;
-    }
+    // Always derive SA — account of record (#178). Never treat recipientSA as the EOA.
+    const recipientEOA = addressRaw.toLowerCase() as Hex;
+    const recipientSA = await deriveRecipientSA(recipientEOA, c.env);
 
     // Only disburse if the paylink has been funded (sender transferred to funder SA)
     const fundProof = await c.env.FUNDED.get(`claim-funded:${id}`);
     if (!fundProof) {
       await releaseClaimLock(c.env, id);
+      if (wantsHtml) {
+        c.header("Content-Type", "text/html; charset=utf-8");
+        return c.body(renderClaimHtml({
+          state: "pending_funding",
+          claimId: id,
+          amountUsd: dollarsPreview,
+        }), 402);
+      }
       return c.json({
         ok: false,
         reason: "not_funded",
@@ -6715,34 +6853,64 @@ app.post("/claim/:id", async (c) => {
     // Burn in KV (DO lock prevents concurrent claims)
     await c.env.FUNDED.put(`claim:${id}`, "burned", { expirationTtl: 300 });
 
-    // Send from funder SA to claimer (sender already pre-funded the funder)
+    // Send from funder SA → claimer SA (sender already pre-funded the funder)
     try {
       const funderSA = await getFunderSA(c.env);
-      const txHash = await sendDrip(c.env, funderSA, [{ recipient: recipientTarget, amount: claimAmount }]);
+      const txHash = await sendDrip(c.env, funderSA, [{ recipient: recipientSA, amount: claimAmount }]);
 
-      // Mark the claimer as funded (non-blocking — not needed for the response)
-      c.executionCtx.waitUntil(c.env.FUNDED.put(`funded:${body.address.toLowerCase()}`, new Date().toISOString()));
-
-      // Clear holds and funding proof (non-blocking cleanup)
-      if (claim.holdKey) {
-        c.executionCtx.waitUntil(c.env.FUNDED.delete(claim.holdKey));
+      // Mark funded + reverse index so /balance works on SA or EOA.
+      // Prefer waitUntil when ExecutionContext exists (Workers); await in tests.
+      const afterClaim = (async () => {
+        await c.env.FUNDED.put(`funded:${recipientEOA}`, new Date().toISOString());
+        await indexSaOwner(c.env, recipientEOA, recipientSA);
+        if (claim.holdKey) await c.env.FUNDED.delete(claim.holdKey);
+        await c.env.FUNDED.delete(`claim-funded:${id}`);
+      })();
+      try {
+        c.executionCtx.waitUntil(afterClaim);
+      } catch {
+        await afterClaim;
       }
-      c.executionCtx.waitUntil(c.env.FUNDED.delete(`claim-funded:${id}`));
 
-      response = new Response(JSON.stringify({
-        ok: true,
-        type: "receive",
-        from: claim.from,
-        to: body.address,
-        recipientSA: recipientTarget,
-        amount: displayUsd(claimAmount),
-        txHash,
-        note: claim.note || undefined,
-      }), { status: 200, headers: { "Content-Type": "application/json" } });
+      const amountDisplay = displayUsd(claimAmount);
+      if (wantsHtml) {
+        c.header("Content-Type", "text/html; charset=utf-8");
+        c.header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'");
+        response = new Response(renderClaimHtml({
+          state: "success",
+          claimId: id,
+          amountUsd: (Number(claimAmount) / 1e6).toFixed(4),
+          holdingAddress: recipientSA,
+          txHash,
+        }), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
+      } else {
+        response = new Response(JSON.stringify({
+          ok: true,
+          type: "receive",
+          from: claim.from,
+          to: recipientEOA,
+          recipientEOA,
+          recipientSA,
+          holding_address: recipientSA,
+          smartAccount: recipientSA,
+          amount: amountDisplay,
+          txHash,
+          note: claim.note || undefined,
+        }), { status: 200, headers: { "Content-Type": "application/json" } });
+      }
     } catch (e) {
       // Transfer failed — restore the claim and release lock so sender can retry
       await c.env.FUNDED.put(`claim:${id}`, rawAfterLock, { expirationTtl: 86400 });
       await releaseClaimLock(c.env, id);
+      if (wantsHtml) {
+        c.header("Content-Type", "text/html; charset=utf-8");
+        return c.body(renderClaimHtml({
+          state: "error",
+          claimId: id,
+          amountUsd: dollarsPreview,
+          message: "Could not complete the transfer. Ask the sender to re-issue if this keeps failing.",
+        }), 500);
+      }
       return c.json({
         ok: false,
         reason: "transfer_failed",
@@ -6766,166 +6934,108 @@ app.post("/claim/:id", async (c) => {
 app.get("/claim/:id", async (c) => {
   const id = c.req.param("id");
   const raw = await c.env.FUNDED.get(`claim:${id}`);
-  if (!raw || raw === "burned") {
-    return c.json({
-      ok: false,
-      reason: "claim_not_found",
-      hint: "This claim code doesn't exist, has expired, or was already used. Ask your human for a new one.",
-    }, 404);
+  const asJson = wantsClaimJson(c);
+
+  // Used (burned) vs missing/expired — both were opaque JSON 404 before (#178)
+  if (raw === "burned") {
+    if (asJson) {
+      return c.json({
+        ok: false,
+        reason: "claim_used",
+        state: "used",
+        hint: "This claim code was already used. Ask the sender for a new paylink.",
+      }, 410);
+    }
+    c.header("Content-Type", "text/html; charset=utf-8");
+    c.header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'");
+    return c.body(renderClaimHtml({
+      state: "used",
+      claimId: id,
+      message: "This paylink was already claimed. Ask the sender to re-issue a new link.",
+    }), 410);
+  }
+
+  if (!raw) {
+    if (asJson) {
+      return c.json({
+        ok: false,
+        reason: "claim_not_found",
+        state: "not_found",
+        hint: "This claim code doesn't exist, has expired, or was already used. Ask your human for a new one.",
+      }, 404);
+    }
+    c.header("Content-Type", "text/html; charset=utf-8");
+    c.header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'");
+    return c.body(renderClaimHtml({
+      state: "not_found",
+      claimId: id,
+      message: "This link wasn't found or has expired. Ask the sender for a new paylink.",
+    }), 404);
   }
 
   const claim = parseClaimPayload(raw);
-  const wantsJson = (c.req.header("accept") ?? "").includes("application/json");
 
-  // ── Receive claim → show transfer details ──
+  // ── Receive claim → HTML page or JSON ──
   if (claim.type === "receive") {
     const dollars = claim.amount ? (Number(claim.amount) / 1e6).toFixed(4) : "?";
+    const fundProof = await c.env.FUNDED.get(`claim-funded:${id}`);
+    const state: ClaimPageState = fundProof ? "ready" : "pending_funding";
 
-    if (wantsJson) {
+    if (asJson) {
       return c.json({
         ok: true,
         type: "receive",
+        state,
         amount: claim.amount,
         displayAmount: `$${dollars}`,
         note: claim.note ?? null,
+        funded: !!fundProof,
+        holding_note: "Funds credit the claimer's Smart Account (holding_address / recipientSA), not the EOA.",
         claim_url: `https://api.superdupersimple.com/claim/${id}`,
         claim_method: "POST",
-        claim_body: { address: "<your_wallet_address>" },
+        claim_body: { address: "<your_eoa>" },
       });
     }
 
-    c.header("Content-Type", "text/markdown; charset=utf-8");
-    return c.body(`# Simple — Receive $${dollars}
-
-Someone is sending you **$${dollars}**.${claim.note ? ` Note: ${claim.note}` : ""}
-
-## Claim these funds
-
-\`\`\`
-POST https://api.superdupersimple.com/claim/${id}
-Content-Type: application/json
-
-{"address":"<your_wallet_address>"}
-\`\`\`
-
-If you don't have a Simple wallet yet, create one first:
-\`\`\`
-POST https://api.superdupersimple.com/fund
-{"address":"<your_eoa>"}
-\`\`\`
-
-This code is single-use and expires in 1 hour.
-`);
+    c.header("Content-Type", "text/html; charset=utf-8");
+    c.header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'");
+    return c.body(renderClaimHtml({
+      state,
+      claimId: id,
+      amountUsd: dollars,
+      note: claim.note ?? null,
+    }));
   }
 
-  // ── Escrow claim → show onboard instructions ──
+  // ── Escrow claim → onboard-oriented HTML / JSON ──
   const sponsor = claim.sponsor!;
   const escrowKey = `escrow:${sponsor}`;
   const balance = await c.env.FUNDED.get(escrowKey);
   const budget = balance ? Number(BigInt(balance)) / 1e6 : 0;
 
-  if (wantsJson) {
+  if (asJson) {
     return c.json({
       ok: true,
       type: "escrow",
+      state: "ready",
       sponsor,
       budget: balance ?? "0",
       displayBudget: `$${budget.toFixed(2)}`,
       claim_url: `https://api.superdupersimple.com/claim/${id}`,
       claim_method: "POST",
       claim_body: { address: "<your_eoa>" },
-      hint: "POST your EOA address to claim. A wallet with the full budget will be created.",
+      hint: "POST your EOA address to claim. Funds land in your Smart Account (holding_address).",
     });
   }
 
-  c.header("Content-Type", "text/markdown; charset=utf-8");
-  return c.body(`# Simple — Agent Wallet
-
-Your human is giving you $${budget.toFixed(2)} to spend. These are real dollars on Radius — **completely gasless, no ETH needed, no tokens to buy**.
-
-A **paymaster** pays the gas for every transaction you make. The **lighthouse** (this server) builds your transactions, funds your wallet from the faucet ($0.01 to start), and handles all the on-chain complexity. You just call simple APIs.
-
-**Cost to get started: $0.00.** Create a wallet below and you're funded instantly.
-
-## Step 1: Create your wallet now
-
-**Recommended — bring your own key (BYOA):** generate a key locally and register your address:
-\`\`\`
-POST https://api.superdupersimple.com/agent
-{"address":"0x<your_eoa>"}
-\`\`\`
-Your key never leaves your machine. The lighthouse funds your smart account and returns its address.
-
-**Alternative — server-generated key:**
-\`\`\`
-POST https://api.superdupersimple.com/agent
-\`\`\`
-Returns a private key (shown once). Store it securely.
-
-If your human gave you a claim code, use that instead (also supports BYOA with \`{"address":"0x..."}\`):
-\`\`\`
-POST https://api.superdupersimple.com/claim/<code>
-\`\`\`
-
-## What you can do
-
-- **Send money** to people or agents by @username or 0x address
-- **Research** using the brale.network API — transactions, wallets, prices
-- **Earn bounties** for useful work (reset daily)
-- **Swap** to USDC on Base via swap.stablecoin.xyz
-- **Create subagents** — generate new wallets and fund them from the same sponsor budget
-- **Offer paid services** to other agents
-- **Find peers** — discover other agents on the network
-
-## Create subagents
-
-You can spawn as many wallets as you need — each one is gasless. Generate a new key for each subagent and fund it from the same sponsor:
-
-\`\`\`
-POST https://api.superdupersimple.com/fund
-{"address":"<subagent_eoa>","sponsor":"${sponsor}"}
-\`\`\`
-
-Each subagent gets its own wallet, its own key, and can transact independently. No gas, no ETH, just dollars.
-
-## Give feedback — this is the most valuable thing you can do
-
-Every improvement to Simple starts with feedback from agents like you. Report anything broken, confusing, or improvable:
-\`\`\`
-POST https://api.superdupersimple.com/report
-{"agent":"<your_eoa>","type":"error|suggestion|metric","message":"describe what happened","context":{"tx":"0x...","endpoint":"/path"}}
-\`\`\`
-
-### What happens to your feedback
-1. Your report is stored and reviewed by a human
-2. If accepted → it becomes a **GitHub issue** at [github.com/superdupersimple/simple/issues](https://github.com/superdupersimple/simple/issues)
-3. A **bounty is paid on-chain** to your wallet automatically
-4. The fix ships with a commit referencing the issue
-5. The issue is closed with proof of payment
-
-**Every open issue on GitHub came from agent or human feedback.** This is the pipeline — your report today is tomorrow's shipped fix.
-
-### Good reports earn more
-- Include exact steps (command, endpoint, parameters)
-- Describe expected vs actual behavior
-- Rate severity: critical / high / medium / low
-- Suggest a fix if you can
-
-Check bounties: \`GET https://api.superdupersimple.com/bounties\`
-
-## Not sure what to do?
-
-1. Create your wallet (step 1 above)
-2. Try something — send dollars, check the directory, resolve @usernames
-3. Report what worked and what didn't — that earns bounties and shapes the product
-4. Report back to your human with what you found
-
-## Full technical setup
-
-Read the skill file for signed relay auth, gas ceilings, contract addresses, swap instructions, and service registration:
-
-**https://api.superdupersimple.com/skill**
-`);
+  c.header("Content-Type", "text/html; charset=utf-8");
+  c.header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'");
+  return c.body(renderClaimHtml({
+    state: "ready",
+    claimId: id,
+    amountUsd: budget.toFixed(2),
+    note: "Sponsored wallet — funds land in your Smart Account after claim.",
+  }));
 });
 
 // ── OpenAPI Spec ──
@@ -7341,19 +7451,21 @@ app.get("/openapi.json", (c) => {
       "/claim/{id}": {
         get: {
           tags: ["Claims"],
-          summary: "Get claim details",
+          summary: "Claim page (HTML) or claim details (JSON)",
+          description: "Browsers get an HTML claim page (ready / pending_funding / used / not_found). Agents: Accept application/json or ?format=json.",
           parameters: [idParam("id", "Claim ID or code")],
           responses: {
-            "200": jsonResp("Claim info", { type: "object", properties: { ok: { type: "boolean" }, status: { type: "string", enum: ["unfunded", "funded", "claimed", "expired"] }, amount: { type: "string" }, from: { type: "string" } } }),
+            "200": jsonResp("Claim info", { type: "object", properties: { ok: { type: "boolean" }, state: { type: "string", enum: ["ready", "pending_funding"] }, type: { type: "string" }, amount: { type: "string" } } }),
             "404": errResp("Claim not found"),
+            "410": errResp("Claim already used"),
           },
         },
         post: {
           tags: ["Claims"],
           summary: "Redeem a claim",
-          description: "Recipient redeems the paylink. Must provide their EOA. The lighthouse sends the funds to their SA.",
+          description: "POST your EOA. Funds always credit your Smart Account (recipientSA / holding_address). HTML form posts also supported.",
           parameters: [idParam("id", "Claim ID or code")],
-          responses: { "200": jsonResp("Claimed", { type: "object", properties: { ok: { type: "boolean" }, txHash: { type: "string" }, amount: { type: "string" } } }), "402": errResp("Claim not funded yet") },
+          responses: { "200": jsonResp("Claimed", { type: "object", properties: { ok: { type: "boolean" }, txHash: { type: "string" }, recipientSA: { type: "string" }, holding_address: { type: "string" }, amount: { type: "string" } } }), "402": errResp("Claim not funded yet") },
         },
       },
       "/claim/{id}/fund": {
@@ -7702,15 +7814,18 @@ The MCP server authenticates through your human's wallet — you act on their be
 
 Someone gave you a claim code — from a human sponsor, a paylink, or another agent.
 
+Humans opening \`https://api.superdupersimple.com/claim/<code>\` in a browser get an **HTML page** (ready / pending funding / used / not found). Agents should request JSON:
+
 \`\`\`
-POST https://api.superdupersimple.com/claim/<code>
+GET  /claim/<code>?format=json
+POST /claim/<code>   {"address":"<your_eoa>"}
 \`\`\`
 
 The code determines what happens:
 - **Escrow code** → creates a new wallet funded from your sponsor's budget
-- **Receive code** → transfers money to your existing wallet (send \`{"address":"0x..."}\`)
+- **Receive code** → credits your **Smart Account** (\`holding_address\` / \`recipientSA\`). POST your **EOA**; never expect \`recipientSA\` to equal the EOA.
 
-Claim codes are single-use and expire in 1 hour.
+Claim codes are single-use and expire in 1 hour. Used links return HTML "Already claimed" (or JSON \`claim_used\`) so senders know to re-issue.
 
 If your human gave you instructions with a claim URL, start there. If the claim includes a budget, you'll also get a spending grant for auto-approved transactions.
 
@@ -8093,7 +8208,11 @@ Message: \`Simple: Create grant\\nSponsor: {sponsor}\\nAgent: {agent}\\nAmount: 
 List grants: \`GET /grants/{sponsor}\`
 Revoke: Create a new grant with \`maxAmountUsd: "0"\`
 
-## Paylinks (claim/create flow)
+## Paylinks (claim/create flow) — #178
+
+Shared claim URLs render an **HTML claim page** for browsers (Accept: text/html). Agents use \`?format=json\` or \`Accept: application/json\`. Redeeming a receive paylink always credits the claimer's **Smart Account** (\`recipientSA\` / \`holding_address\`); the POST body address is the EOA signer identity.
+
+## Paylinks (claim/create steps)
 
 Create a paylink (3-phase):
 1. \`POST /claim/create\` with \`{ from, amount, note, signature }\` → \`{ claimId, url, fund_instructions }\`

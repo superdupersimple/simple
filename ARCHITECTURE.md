@@ -132,7 +132,7 @@ Funds wallets, manages escrow, provides agent-facing API, and processes feedback
 | `GET /balance/:address` | One watched balance: `displayTotal` + `holding_address` (SA). Accepts EOA or SA (`eth_getCode` / `sa:` reverse index — no SA-of-SA). Plumbing split in `balances.sa` / `balances.eoa`. |
 | `GET /grants/:sponsor/:agent` | Check spending grant: remaining amount, expiry, allowed recipients. |
 | `GET /skill` | Full technical reference: signing, approval flow, x402, grants, bounties. |
-| `GET /claim/:id` | Short claim page from sponsor prompt. Explicit permission to create wallet. |
+| `GET /claim/:id` | HTML claim page for browsers (ready/used/not found); JSON with `?format=json`. Redeem credits SA (`holding_address`). |
 
 **Escrow & funding:**
 | Endpoint | What |

@@ -3631,62 +3631,129 @@ describe("Regression: report round 2 fixes", () => {
     expect(body.ok).toBe(true);
   });
 
-  // ── Fix: paylink GET returns JSON when Accept: application/json ──
+  // ── #178: paylink GET HTML page + JSON for agents ──
   it("GET /claim/:id returns JSON for Accept: application/json", async () => {
     const env = makeEnv();
-    // Seed a receive-type claim
     const claimId = "testjsonresp";
     await (env.FUNDED as unknown as ReturnType<typeof createMockKV>).put(
       `claim:${claimId}`,
       JSON.stringify({
         type: "receive",
-        to: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        from: "0x1111111111111111111111111111111111111111",
         amount: "1000",
-        label: "test",
-        createdAt: Date.now(),
       }),
     );
+    await (env.FUNDED as unknown as ReturnType<typeof createMockKV>).put(`claim-funded:${claimId}`, "0xproof");
     const res = await app.fetch(
       new Request(`http://localhost/claim/${claimId}`, {
         headers: { Accept: "application/json" },
       }),
       env as never,
     );
-    // Should be JSON, not Markdown
-    const contentType = res.headers.get("Content-Type") ?? "";
-    const text = await res.text();
-    // If JSON was returned, it should parse
-    try {
-      const json = JSON.parse(text);
-      expect(json.ok).toBe(true);
-      expect(json.type).toBe("receive");
-    } catch {
-      // If we got HTML/Markdown, that's the bug
-      expect(contentType).toContain("json");
-    }
+    expect(res.status).toBe(200);
+    const json = await res.json() as { ok: boolean; type: string; state: string; holding_note?: string };
+    expect(json.ok).toBe(true);
+    expect(json.type).toBe("receive");
+    expect(json.state).toBe("ready");
+    expect(json.holding_note).toMatch(/Smart Account/i);
   });
 
-  it("GET /claim/:id returns Markdown/HTML by default (no Accept header)", async () => {
+  it("GET /claim/:id returns HTML for browsers (Accept: text/html)", async () => {
     const env = makeEnv();
     const claimId = "testhtmlresp";
     await (env.FUNDED as unknown as ReturnType<typeof createMockKV>).put(
       `claim:${claimId}`,
       JSON.stringify({
         type: "receive",
-        to: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        amount: "1000",
-        label: "test",
-        createdAt: Date.now(),
+        from: "0x1111111111111111111111111111111111111111",
+        amount: "5000",
+        note: "coffee",
       }),
     );
+    await (env.FUNDED as unknown as ReturnType<typeof createMockKV>).put(`claim-funded:${claimId}`, "0xproof");
     const res = await app.fetch(
-      new Request(`http://localhost/claim/${claimId}`),
+      new Request(`http://localhost/claim/${claimId}`, {
+        headers: { Accept: "text/html" },
+      }),
       env as never,
     );
-    // Default should NOT be JSON — should be HTML or Markdown
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
     const text = await res.text();
-    // Should not be parseable JSON (it's a page)
-    expect(text).not.toMatch(/^\s*\{/);
+    expect(text).toContain("<!DOCTYPE html>");
+    expect(text).toContain("been sent");
+    expect(text).toContain('name="address"');
+    expect(text).toContain("Claim $0.0050");
+    expect(text).toContain("Smart Account");
+  });
+
+  it("GET /claim/:id missing code returns HTML 404 for browsers", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(
+      new Request("http://localhost/claim/does-not-exist-178", {
+        headers: { Accept: "text/html" },
+      }),
+      env as never,
+    );
+    expect(res.status).toBe(404);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
+    const text = await res.text();
+    expect(text).toMatch(/wasn.?t found|not found/i);
+    expect(text).toContain("new paylink");
+  });
+
+  it("GET /claim/:id burned returns HTML 410 used state", async () => {
+    const env = makeEnv();
+    const claimId = "burnedhtml";
+    await (env.FUNDED as unknown as ReturnType<typeof createMockKV>).put(`claim:${claimId}`, "burned");
+    const res = await app.fetch(
+      new Request(`http://localhost/claim/${claimId}`, {
+        headers: { Accept: "text/html" },
+      }),
+      env as never,
+    );
+    expect(res.status).toBe(410);
+    const text = await res.text();
+    expect(text).toContain("already been claimed");
+    expect(text).toContain("re-issue");
+  });
+
+  it("POST /claim/:id always credits SA (recipientSA !== EOA) (#178)", async () => {
+    const env = makeEnv();
+    const claimId = "sa-of-record-claim";
+    const eoa = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const sa = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    mockGetAddress.mockResolvedValue(sa);
+    await (env.FUNDED as unknown as ReturnType<typeof createMockKV>).put(
+      `claim:${claimId}`,
+      JSON.stringify({
+        type: "receive",
+        from: "0x1111111111111111111111111111111111111111",
+        amount: "10000",
+      }),
+    );
+    await (env.FUNDED as unknown as ReturnType<typeof createMockKV>).put(`claim-funded:${claimId}`, "0xproof");
+
+    const res = await app.fetch(
+      new Request(`http://localhost/claim/${claimId}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ address: eoa }),
+      }),
+      env as never,
+    );
+    const body = await res.json() as {
+      ok: boolean;
+      recipientEOA: string;
+      recipientSA: string;
+      holding_address: string;
+    };
+    expect(res.status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.recipientEOA.toLowerCase()).toBe(eoa);
+    expect(body.recipientSA.toLowerCase()).toBe(sa);
+    expect(body.holding_address.toLowerCase()).toBe(sa);
+    expect(body.recipientSA.toLowerCase()).not.toBe(body.recipientEOA.toLowerCase());
   });
 });
 

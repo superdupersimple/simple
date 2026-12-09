@@ -4,6 +4,10 @@
 
 One balance UX + custody clarity. SA is the account of record; humans and agents watch a single dollar figure.
 
+### Paylinks (#178)
+- **HTML claim page.** `GET /claim/<code>` renders a human page (ready / pending funding / used / not found) for browsers; agents use `?format=json` or `Accept: application/json`.
+- **recipientSA = Smart Account.** Redeem always credits the claimer's SA (`holding_address` / `recipientSA`); POST body is the EOA. Form POSTs from the HTML page supported.
+
 ### Features / UX
 - [#186](https://github.com/superdupersimple/simple/issues/186) **One balance everywhere.** CLI and doctor print `displayTotal` only; `--verbose` keeps the SA/EOA plumbing split. Extension Home polls lighthouse `displayTotal`. MCP `check_balance` docs point at `displayTotal`.
 - [#177](https://github.com/superdupersimple/simple/issues/177) **Custody clarity.** Directory resolve, `/balance`, `/send`, and skill docs agree: `holding_address` = SA. Agents know where funds land.
