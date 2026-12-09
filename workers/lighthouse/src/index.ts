@@ -5987,8 +5987,7 @@ function renderClaimHtml(opts: {
   } else if (state === "used" || state === "expired" || state === "not_found") {
     body = `
   <p class="sub">${escapeHtml(message ?? "Ask the sender for a new paylink.")}</p>
-  <a class="btn btn-primary" href="https://superdupersimple.com">Get Simple</a>
-  <p class="hint">Senders: create a new link with <code>POST /claim/create</code> or the extension Receive flow.</p>`;
+  <a class="btn btn-primary" href="https://superdupersimple.com">Get Simple</a>`;
   } else {
     body = `
   <p class="sub err">${escapeHtml(message ?? "Try again or ask for a new link.")}</p>
@@ -6032,12 +6031,30 @@ function renderClaimHtml(opts: {
 </body></html>`;
 }
 
-function wantsClaimJson(c: { req: { header: (n: string) => string | undefined; query: (n: string) => string | undefined } }): boolean {
+/**
+ * Content negotiation for GET /claim/:id (#178 / #189).
+ * Shared claim URLs are human-first → default HTML.
+ * Agents opt into JSON via ?format=json or Accept: application/json (without text/html).
+ * Browser navigations (Sec-Fetch-Dest: document) always get HTML.
+ */
+function wantsClaimJson(c: {
+  req: { header: (n: string) => string | undefined; query: (n: string) => string | undefined };
+}): boolean {
   if (c.req.query("format") === "json") return true;
-  const accept = (c.req.header("accept") ?? "").toLowerCase();
+  const dest = (c.req.header("sec-fetch-dest") ?? "").toLowerCase();
+  const mode = (c.req.header("sec-fetch-mode") ?? "").toLowerCase();
+  if (dest === "document" || mode === "navigate") return false;
+  const accept = (c.req.header("accept") ?? "").toLowerCase().trim();
+  if (!accept || accept === "*/*") return false;
   if (accept.includes("text/html")) return false;
   return accept.includes("application/json");
 }
+
+/** Permanent demo paylink pages for docs / screenshots — not backed by KV (#189) */
+const DEMO_CLAIMS: Record<string, { state: ClaimPageState; amountUsd: string; note: string }> = {
+  demo178ready: { state: "ready", amountUsd: "0.0050", note: "#178 demo — ready to claim" },
+  demo178used: { state: "used", amountUsd: "0.0050", note: "#178 demo — already claimed" },
+};
 
 interface BudgetRequest {
   id: string;
@@ -6933,8 +6950,43 @@ app.post("/claim/:id", async (c) => {
 
 app.get("/claim/:id", async (c) => {
   const id = c.req.param("id");
-  const raw = await c.env.FUNDED.get(`claim:${id}`);
   const asJson = wantsClaimJson(c);
+
+  // Permanent demo pages (always available; ignore KV) (#189)
+  const demo = DEMO_CLAIMS[id];
+  if (demo) {
+    if (asJson) {
+      const status = demo.state === "used" ? 410 : 200;
+      return c.json({
+        ok: demo.state === "ready",
+        type: "receive",
+        state: demo.state,
+        amount: String(Math.round(parseFloat(demo.amountUsd) * 1e6)),
+        displayAmount: `$${demo.amountUsd}`,
+        note: demo.note,
+        funded: demo.state === "ready",
+        demo: true,
+        holding_note: "Funds credit the claimer's Smart Account (holding_address / recipientSA), not the EOA.",
+        claim_url: `https://api.superdupersimple.com/claim/${id}`,
+        claim_method: "POST",
+        claim_body: { address: "<your_eoa>" },
+      }, status);
+    }
+    c.header("Content-Type", "text/html; charset=utf-8");
+    c.header("Content-Security-Policy", "default-src 'self'; style-src 'unsafe-inline'");
+    const status = demo.state === "used" ? 410 : demo.state === "not_found" ? 404 : 200;
+    return c.body(renderClaimHtml({
+      state: demo.state,
+      claimId: id,
+      amountUsd: demo.amountUsd,
+      note: demo.note,
+      message: demo.state === "used"
+        ? "This paylink was already claimed. Ask the sender to re-issue a new link."
+        : undefined,
+    }), status);
+  }
+
+  const raw = await c.env.FUNDED.get(`claim:${id}`);
 
   // Used (burned) vs missing/expired — both were opaque JSON 404 before (#178)
   if (raw === "burned") {

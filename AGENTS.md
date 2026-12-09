@@ -496,6 +496,14 @@ ERC-4337 so the paymaster can sponsor gas. **Product rule:** users and agents se
 signer role are plumbing — CLI `--verbose` / JSON only (#186). Incoming Base USDC
 settles into the Radius SA. See § "How it works under the hood".
 
+### Paylink claim URLs — HTML for humans, JSON for agents
+
+Shared `GET /claim/<code>` links are human-first: browser navigations always get an
+HTML page (ready / used / not found). Agents use `?format=json` or
+`Accept: application/json`. Redeem credits the claimer's SA (`recipientSA` /
+`holding_address`). Human pages never show API jargon — that stays in `/skill` and
+MCP (`create_receive_code`, `claim`). Refs #178, #189.
+
 ### Tiny bounties (max $0.02)
 
 Bounties are deliberately small — a spam-prevention + reward mechanism, not a

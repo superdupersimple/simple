@@ -475,6 +475,19 @@ Rule of thumb for triage: does the report involve sending, receiving, or managin
 - Cross-chain deposits (Base USDC, etc.) settle into the Radius SA — not a second balance.
 - Unsettled in-flight deposits are NOT shown until settlement completes.
 
+### Paylink claim URLs = human HTML + agent JSON — #178 / #189
+- Shared `/claim/<code>` links are **human-first**. Browser navigations
+  (`Sec-Fetch-Dest: document` / `Sec-Fetch-Mode: navigate`) always get HTML — never a
+  raw JSON blob in Brave/Chrome Pretty-print. Default with no/ambiguous Accept is HTML.
+- Agents opt into JSON with `?format=json` or `Accept: application/json` (without
+  `text/html`). MCP: `create_receive_code`, `claim`, `view_claim`.
+- Redeem always credits the claimer's **Smart Account** (`recipientSA` /
+  `holding_address`); the form/body address is the EOA signer identity.
+- Human copy only on used/not-found pages (“ask the sender for a new link”). No
+  `POST /claim/create` jargon on the page — that belongs in `/skill` and MCP docs.
+- Permanent demos (not KV TTL): `/claim/demo178ready`, `/claim/demo178used`.
+- Done means browser click-through + JSON Accept check in prod, not just unit tests.
+
 ### One address for receiving = EOA (deposit surface)
 - The user sees ONE receive address: the EOA. Same address on every EVM chain.
 - Deposits to the EOA auto-settle to SBC on the Radius SA (account of record):

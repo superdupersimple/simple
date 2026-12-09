@@ -3702,6 +3702,73 @@ describe("Regression: report round 2 fixes", () => {
     expect(text).toContain("new paylink");
   });
 
+  it("GET /claim/:id defaults to HTML with no Accept (#189)", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(
+      new Request("http://localhost/claim/does-not-exist-noaccept"),
+      env as never,
+    );
+    expect(res.status).toBe(404);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
+  });
+
+  it("GET /claim/:id HTML for Sec-Fetch-Dest: document even if Accept has json (#189)", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(
+      new Request("http://localhost/claim/does-not-exist-nav", {
+        headers: {
+          Accept: "application/json",
+          "Sec-Fetch-Dest": "document",
+          "Sec-Fetch-Mode": "navigate",
+        },
+      }),
+      env as never,
+    );
+    expect(res.status).toBe(404);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
+  });
+
+  it("GET /claim/demo178ready permanent HTML demo (#189)", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(
+      new Request("http://localhost/claim/demo178ready", {
+        headers: { Accept: "text/html", "Sec-Fetch-Dest": "document" },
+      }),
+      env as never,
+    );
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("text/html");
+    const text = await res.text();
+    expect(text).toContain("been sent");
+    expect(text).toContain('name="address"');
+  });
+
+  it("GET /claim/demo178used permanent HTML used demo (#189)", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(
+      new Request("http://localhost/claim/demo178used", {
+        headers: { "Sec-Fetch-Dest": "document" },
+      }),
+      env as never,
+    );
+    expect(res.status).toBe(410);
+    const text = await res.text();
+    expect(text).toContain("already been claimed");
+  });
+
+  it("GET /claim/demo178ready ?format=json still machine-readable (#189)", async () => {
+    const env = makeEnv();
+    const res = await app.fetch(
+      new Request("http://localhost/claim/demo178ready?format=json"),
+      env as never,
+    );
+    expect(res.status).toBe(200);
+    const json = await res.json() as { ok: boolean; state: string; demo?: boolean };
+    expect(json.ok).toBe(true);
+    expect(json.state).toBe("ready");
+    expect(json.demo).toBe(true);
+  });
+
   it("GET /claim/:id burned returns HTML 410 used state", async () => {
     const env = makeEnv();
     const claimId = "burnedhtml";

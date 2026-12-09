@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.11 — 2026-12-08
+
+Paylink claim UX: humans get a real page, agents get JSON. Verified with browser click-through.
+
+### Paylinks (#178, #189)
+- **Human-first claim URLs.** Browser navigations (`Sec-Fetch-Dest: document`) always get HTML — never raw JSON Pretty-print. Agents still use `?format=json` or `Accept: application/json`.
+- **HTML claim page.** Ready / pending funding / used / not found, with form POST that credits the claimer's **Smart Account** (`recipientSA` / `holding_address`).
+- **Human copy.** Used/not-found pages say “ask the sender for a new link” — no API jargon on the page.
+- **Permanent demos.** [`/claim/demo178ready`](https://api.superdupersimple.com/claim/demo178ready) · [`/claim/demo178used`](https://api.superdupersimple.com/claim/demo178used).
+
+### Docs
+- README, BRAIN, ARCHITECTURE: paylink human/agent dual responses + SA redeem rule.
+
+---
+
 ## 0.9.10 — 2026-12-08
 
 One balance UX + custody clarity. SA is the account of record; humans and agents watch a single dollar figure.

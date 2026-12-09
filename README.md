@@ -50,6 +50,8 @@ You hold dollars. You send dollars. The plumbing is invisible.
 
 **One balance.** CLI, extension, and MCP show a single dollar figure (`displayTotal`). The SA is the account of record; a small EOA float for outbound x402 is plumbing — use `simple balance --verbose` only when debugging.
 
+**Paylinks.** Share a claim URL — humans open an HTML page and claim; agents use JSON (`Accept: application/json` or `?format=json`). Funds always land in the claimer's Smart Account.
+
 Under the hood: ERC-4337 smart accounts on Radius (chain 723487). A paymaster sponsors all gas — you never need ETH. The lighthouse backend builds transactions, the relay submits them, and the directory maps `@usernames` to addresses. Incoming Base USDC settles into the Radius SA.
 
 | Component | What it does | URL |
@@ -188,6 +190,8 @@ Every push runs tests + smoke checks automatically. Branch protection requires b
 - CSP: pinned origins, script-src 'self'
 
 ## Status
+
+**v0.9.11** — 531 tests. Paylink claim UX (#178, #189): browsers always get HTML (never raw JSON); agents get JSON; redeem credits SA; permanent demos at `/claim/demo178ready` and `/claim/demo178used`.
 
 **v0.9.10** — 523 tests. One balance UX (#186): CLI/extension/MCP show `displayTotal` only. Custody clarity (#174–#177): SA = account of record, `holding_address` on resolve/balance/send, history collapses faucet 70/30 to one Funded line. Activity amounts match chain (#185).
 
