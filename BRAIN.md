@@ -42,7 +42,8 @@ it reports issues on Simple itself.
 
 | Vendor | Service | Feedback endpoint | Status |
 |--------|---------|------------------|--------|
-| **Brale / stablecoin.xyz** | Swap API, x402, AA infra, explorer | `POST swap.stablecoin.xyz/report` | ✅ Active — swap findings in `docs/swap-stablecoin-xyz-findings.md`; explorer search hang in `docs/brale-network-findings.md` (report `aef9ad04-…`) |
+| **Brale / stablecoin.xyz** | Swap API, x402, AA infra | `POST swap.stablecoin.xyz/report` | ✅ Active — see `docs/swap-stablecoin-xyz-findings.md` |
+| **Brale Network (explorer)** | brale.network API + UI | `POST brale.network/api/feedback` (x402 $0.001; schema uses `body` not `message`) | ✅ Active — search hang filed as `fb_01a25bc41853475d7a916b5faf7823b8` (`docs/brale-network-findings.md`) |
 | **Radius** | L2 chain, RPC, bundler | None | ❌ No feedback API. Filed `docs/radius-feedback.md` manually instead |
 | **Cloudflare** | Workers, KV, DNS | None (support tickets only) | N/A — not agent-addressable |
 

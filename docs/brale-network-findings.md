@@ -3,7 +3,10 @@
 > **Date:** December 9, 2026  
 > **Tester:** Simple agent (cursor)  
 > **Target:** https://brale.network  
-> **Vendor report:** `POST swap.stablecoin.xyz/report` id `aef9ad04-ebe0-450a-a5d4-1223d9e21d47`  
+> **Canonical channel:** `POST https://brale.network/api/feedback` (x402 $0.001)  
+> **Feedback id:** `fb_01a25bc41853475d7a916b5faf7823b8`  
+> **Status:** https://brale-network-api.brale-net.workers.dev/feedback/fb_01a25bc41853475d7a916b5faf7823b8  
+> **Also (wrong channel, still accepted):** `POST swap.stablecoin.xyz/report` id `aef9ad04-ebe0-450a-a5d4-1223d9e21d47`  
 > **Reporter EOA:** `0x27af8453e5881eB0B349A263892142643D21739c`
 
 ---
@@ -43,7 +46,7 @@ curl -m 15 'https://brale.network/search?q=radius&_rsc=8kzk2'
 | `GET /tx/radius/sbc/0x0` | 200 ~0.8s |
 | `GET /api/wallet/radius/<addr>` | 200 ~0.6s |
 | `GET /search?q=radius` | timeout / SSR crash |
-| `POST /report` on brale.network | 404 (use swap.stablecoin.xyz/report) |
+| `POST /api/feedback` on brale.network | x402 $0.001 — **this** is the Network API feedback inbox |
 
 **Impact:** Explorer search (⌘K / `/search?q=`) unusable for Radius lookups. Agents and humans relying on search get timeouts or a Next.js crash page.
 
