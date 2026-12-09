@@ -1,6 +1,6 @@
 {
   "name": "@s-i-m-p-l-e/cli",
-  "version": "0.9.11",
+  "version": "0.9.14",
   "description": "CLI for Simple — gasless dollar wallets for AI agents on Radius",
   "repository": {
     "type": "git",
@@ -33,6 +33,7 @@
   },
   "dependencies": {
     "@s-i-m-p-l-e/agent": "^0.9.0",
+    "@simple/core": "workspace:*",
     "@x402/core": "^2.32.0",
     "@x402/evm": "^2.32.0",
     "permissionless": "^0.3.7",

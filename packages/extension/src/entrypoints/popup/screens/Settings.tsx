@@ -1,5 +1,5 @@
 import { useState, useCallback, useEffect, useRef } from "react";
-import { ArrowLeft, LogOut, Loader2, Check, AlertCircle, Bot, ArrowDownToLine, Plus, Copy, Link2, Shield, ShieldAlert, ChevronDown, ChevronUp, Clock, Ban, PanelRight, Minimize2, MessageSquare, Camera, X } from "lucide-react";
+import { ArrowLeft, LogOut, Loader2, Check, AlertCircle, Bot, ArrowDownToLine, Plus, Copy, Link2, Shield, ShieldAlert, ChevronDown, ChevronUp, Clock, Ban, PanelRight, Minimize2, MessageSquare, Camera, X, Globe, Atom } from "lucide-react";
 
 const USERNAME_REGEX = /^[a-z0-9_]+$/;
 const USERNAME_MIN = 3;
@@ -129,6 +129,9 @@ export function Settings({
           )}
         </div>
 
+        {/* Network — mainnet (real money) vs post-quantum testnet */}
+        <NetworkSection />
+
         {/* Display Mode — side panel vs popup (#54) */}
         <DisplayModeToggle />
 
@@ -158,6 +161,103 @@ export function Settings({
           </button>
         </div>
       </div>
+    </div>
+  );
+}
+
+// ── Network Section — mainnet vs post-quantum testnet ──
+// Mainnet is the default (real money, ECDSA). Testnet is the post-quantum
+// dogfood: ML-DSA-87 smart accounts on Radius testnet (chain 72344). Switching
+// is a deliberate, confirmed action and stores a preference the background reads.
+
+type NetworkName = "mainnet" | "testnet";
+
+function NetworkSection() {
+  const [network, setNetwork] = useState<NetworkName>("mainnet");
+  const [confirming, setConfirming] = useState(false);
+
+  useEffect(() => {
+    chrome.storage.local.get("network", ({ network }) => {
+      setNetwork(network === "testnet" ? "testnet" : "mainnet");
+    });
+  }, []);
+
+  const apply = useCallback((next: NetworkName) => {
+    chrome.runtime.sendMessage({ type: "SET_NETWORK", network: next }, () => {
+      setNetwork(next);
+      setConfirming(false);
+      // Background locks the session — parent App will show Unlock/Onboarding
+      // for the selected network's vault.
+    });
+  }, []);
+
+  const handleSelect = useCallback((next: NetworkName) => {
+    if (next === network) return;
+    if (next === "testnet") {
+      setConfirming(true); // require explicit confirm before leaving mainnet
+      return;
+    }
+    apply(next);
+  }, [network, apply]);
+
+  return (
+    <div>
+      <label className="block text-sm font-medium text-text-secondary mb-2">
+        Network
+      </label>
+      <div className="flex gap-2">
+        <button
+          onClick={() => handleSelect("mainnet")}
+          className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-medium transition-all active:scale-[0.98] ${
+            network === "mainnet"
+              ? "bg-[rgb(var(--color-text))] text-white"
+              : "bg-surface border border-border text-text-secondary hover:bg-gray-100"
+          }`}
+        >
+          <Globe size={16} />
+          Mainnet
+        </button>
+        <button
+          onClick={() => handleSelect("testnet")}
+          className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-sm font-medium transition-all active:scale-[0.98] ${
+            network === "testnet"
+              ? "bg-[rgb(var(--color-text))] text-white"
+              : "bg-surface border border-border text-text-secondary hover:bg-gray-100"
+          }`}
+        >
+          <Atom size={16} />
+          Testnet
+        </button>
+      </div>
+      <p className="text-xs text-text-secondary mt-1.5 px-1">
+        {network === "testnet"
+          ? "Post-quantum testnet view — same recovery phrase, ML-DSA-87 SA. Play money."
+          : "Mainnet view — real money. Same recovery phrase also has a testnet PQ wallet."}
+      </p>
+
+      {confirming && (
+        <div className="mt-2 bg-surface border border-amber-200 rounded-xl p-3 space-y-2">
+          <p className="text-xs text-text-secondary">
+            Switch to the <span className="font-medium">post-quantum testnet</span> view?
+            You stay signed in — same password and recovery phrase, separate play-money
+            balance on Radius testnet (ML-DSA-87).
+          </p>
+          <div className="flex gap-2">
+            <button
+              onClick={() => apply("testnet")}
+              className="flex-1 py-2 bg-[rgb(var(--color-text))] text-white rounded-lg text-xs font-medium hover:opacity-90"
+            >
+              Switch to Testnet
+            </button>
+            <button
+              onClick={() => setConfirming(false)}
+              className="px-3 py-2 bg-surface border border-border rounded-lg text-xs hover:bg-gray-100"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

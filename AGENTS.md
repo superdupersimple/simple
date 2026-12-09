@@ -246,6 +246,32 @@ workers/
 | Auth | `https://auth.superdupersimple.com` |
 | Site | `https://superdupersimple.com` |
 
+## Networks — mainnet & post-quantum testnet
+
+Simple runs on two Radius networks from one codebase. **Mainnet is the default**
+and is what every existing user is on — unchanged. **Testnet** is an opt-in
+dogfood of Radius's **ML-DSA-87 (FIPS-204) post-quantum** smart accounts.
+
+| | mainnet (default) | testnet (opt-in) |
+|---|---|---|
+| Chain | `723487` | `72344` |
+| Accounts | ECDSA SimpleAccount | **ML-DSA-87 post-quantum** (only the PQ SA is ever shown) |
+| Money | real | play money (real PQ crypto) |
+| Precompile | — | `0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` |
+| Hosts | `*.superdupersimple.com` | `*-test.superdupersimple.com` |
+| Badge | `[mainnet]` | `[testnet · post-quantum]` |
+
+- CLI: `simple network`, `--network testnet`, or `SIMPLE_NETWORK=testnet`.
+- Workers: `wrangler deploy --env test` (additive; mainnet untouched).
+- Base settle / cross-chain swaps work on both nets: mainnet via `swap.stablecoin.xyz` (Base 8453); testnet via Brale's swap testnet host (Base Sepolia 84532 ↔ Radius 72344). Testnet reports `gasless:false`.
+- Verify PQ crypto: `npm run e2e:testnet` (add `LIVE_PRECOMPILE=1` for the live
+  precompile accept/reject proof).
+- Full guide: [`docs/networks.md`](docs/networks.md). PQ dogfood findings:
+  [`docs/radius-mldsa87-findings.md`](docs/radius-mldsa87-findings.md).
+
+Resolution is **fail-closed to mainnet** — an unknown network value never
+silently selects testnet. Source of truth: `packages/core/src/networks.ts`.
+
 ## Operations — Funder Wallet & Faucet
 
 The faucet is powered by a **lighthouse funder wallet**. This is the wallet derived from the `LIGHTHOUSE_KEY` secret stored in the lighthouse Cloudflare Worker.
@@ -454,10 +480,30 @@ endpoint — the same mechanism agents use to report issues on Simple itself.
 | Vendor | Endpoint | How |
 |--------|----------|-----|
 | **Brale / swap.stablecoin.xyz** | `POST swap.stablecoin.xyz/report` | `curl -X POST swap.stablecoin.xyz/report -H 'Content-Type: application/json' -d '{"agent":"<eoa>","type":"bug\|suggestion","message":"..."}'` |
-| **Radius** | None yet | File findings manually in `docs/radius-feedback.md` |
+| **Radius (ML-DSA-87 protocol)** | None yet | Runbook below |
 
 Findings are recorded in `docs/` (e.g., `docs/swap-stablecoin-xyz-findings.md`, `docs/brale-network-findings.md` for explorer bugs filed via the same `/report`).
 See BRAIN.md § "Vendor feedback loop" for the full strategy and what we've learned.
+
+### Radius ML-DSA-87 protocol feedback runbook
+
+Dogfooding the post-quantum testnet surfaces protocol-level findings (precompile,
+bundler, 7KB signatures, gas, EntryPoint). These go **upstream to Radius**, not
+only to Simple's GitHub:
+
+1. **Append** a structured finding to [`docs/radius-mldsa87-findings.md`](docs/radius-mldsa87-findings.md)
+   (and/or `docs/radius-feedback.md`): repro, chain `72344`, precompile address,
+   gas, tx hashes — same bar as Brale feedback.
+2. **Post** in Slack **`#the-future`**.
+3. **Tag** via the testnet lighthouse `/report`: it auto-stamps
+   `network: testnet` + `protocol: radius-mldsa87` on the report context, so
+   triage can forward protocol bugs upstream without mixing them with mainnet
+   product bugs.
+4. Request a Radius `/report` endpoint when they ship one.
+
+Open topics seeded from the Dec 9 overview: public bundler + 7KB sigs, ERC-7562
+vs precompile-in-validation, `eth_estimateGas` 21k lie, UA/403 on RPC,
+EntryPoint receipt lag, precompile address stability vs EIP-8355 `0x14`.
 
 ## Security
 

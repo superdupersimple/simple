@@ -51,6 +51,20 @@ export {
   RADIUS_CHAIN,
 } from "./constants.js";
 
+// Network profiles (mainnet default, testnet opt-in / post-quantum)
+export {
+  MAINNET,
+  TESTNET,
+  AGENT_NETWORKS,
+  resolveNetwork,
+  activeNetwork,
+  normalizeNetworkName,
+  isPostQuantum,
+  networkLabel,
+  networkBadge,
+} from "./networks.js";
+export type { AgentNetwork, RadiusNetworkName } from "./networks.js";
+
 // Types
 export type {
   AgentCredentials,

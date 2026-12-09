@@ -27,6 +27,16 @@ export default defineConfig({
       "https://rpc.radiustech.xyz/*",
       "https://mainnet.base.org/*",
       "https://swap.stablecoin.xyz/*",
+      "https://settle.superdupersimple.com/*",
+      // ── Post-quantum testnet (opt-in) ──
+      "https://relay-test.superdupersimple.com/*",
+      "https://directory-test.superdupersimple.com/*",
+      "https://api-test.superdupersimple.com/*",
+      "https://settle-test.superdupersimple.com/*",
+      "https://rpc.testnet.radiustech.xyz/*",
+      "https://sepolia.base.org/*",
+      "https://base-sepolia-rpc.publicnode.com/*",
+      "https://better-intents-ui-testnet.stablecoinxyz.workers.dev/*",
     ],
     action: {
       // No default_popup — side panel opens on click via setPanelBehavior (#54)
@@ -39,7 +49,7 @@ export default defineConfig({
       },
     },
     content_security_policy: {
-      extension_pages: "script-src 'self'; object-src 'none'; connect-src 'self' https://relay.superdupersimple.com https://directory.superdupersimple.com https://api.superdupersimple.com https://settle.superdupersimple.com https://rpc.radiustech.xyz https://mainnet.base.org https://base-rpc.publicnode.com https://swap.stablecoin.xyz https://brale.network;",
+      extension_pages: "script-src 'self'; object-src 'none'; connect-src 'self' https://relay.superdupersimple.com https://directory.superdupersimple.com https://api.superdupersimple.com https://settle.superdupersimple.com https://rpc.radiustech.xyz https://mainnet.base.org https://base-rpc.publicnode.com https://swap.stablecoin.xyz https://brale.network https://relay-test.superdupersimple.com https://directory-test.superdupersimple.com https://api-test.superdupersimple.com https://settle-test.superdupersimple.com https://rpc.testnet.radiustech.xyz https://sepolia.base.org https://base-sepolia-rpc.publicnode.com https://better-intents-ui-testnet.stablecoinxyz.workers.dev;",
     },
     web_accessible_resources: [
       {

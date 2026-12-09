@@ -11,9 +11,17 @@
 import { parseArgs } from "node:util";
 import { LIGHTHOUSE_URL, DIRECTORY_URL, type AgentCredentials } from "@s-i-m-p-l-e/agent";
 import { privateKeyToAccount } from "viem/accounts";
+import {
+  walletFromPqKeys,
+  sendPqSbc,
+  getPqBalance,
+  TESTNET_DOGFOOD_KEY,
+} from "@simple/core";
+import { getAddress, type Hex, type Address } from "viem";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
-import type { Hex } from "viem";
+import { resolveCliNetwork, badge, netFields } from "../network.js";
+import { loadPqWallet } from "../pq-store.js";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
@@ -263,6 +271,7 @@ export async function send(args: string[]): Promise<void> {
     args,
     options: {
       store: { type: "string" },
+      network: { type: "string" },
       desc: { type: "string" },
       json: { type: "boolean" },
       direct: { type: "boolean" },
@@ -276,6 +285,75 @@ export async function send(args: string[]): Promise<void> {
   const toEoa = !!values["to-eoa"];
   const sendAll = !!values.all;
   const store = (values.store as string | undefined) ?? resolveStore(args);
+  const net = resolveCliNetwork(args);
+
+  // ── Post-quantum testnet send (self-handleOps, ML-DSA-87) ──
+  if (net.name === "testnet") {
+    const pq = loadPqWallet(store);
+    if (!pq) fail(json, "No post-quantum wallet found. Run 'simple onboard --network testnet' first.");
+    if (!sendAll && positionals.length < 2) fail(json, "Usage: simple send <to> <amount> --network testnet");
+    let rawTo = positionals[0];
+    let amountStr = positionals[1] ?? "";
+    if (sendAll) {
+      if (!rawTo) fail(json, "Usage: simple send <to> --all --network testnet");
+      const raw = await getPqBalance(pq!.smartAccount);
+      amountStr = (Number(raw) / 1e6).toFixed(6);
+      if (Number(amountStr) <= 0) fail(json, "Balance is zero — nothing to send.");
+    }
+    if (amountStr.startsWith("$")) amountStr = amountStr.slice(1);
+    if (!/^\d*\.?\d+$/.test(amountStr)) fail(json, `Invalid amount: "${amountStr}"`);
+    const dollars = parseFloat(amountStr);
+    if (isNaN(dollars) || dollars <= 0) fail(json, `Invalid amount: "${amountStr}"`);
+
+    // Testnet directory isn't required — accept 0x addresses only for now.
+    if (!/^0x[0-9a-fA-F]{40}$/.test(rawTo)) {
+      fail(json, `Testnet send requires a 0x address (directory-test not required for dogfood). Got "${rawTo}".`);
+    }
+    const to = getAddress(rawTo) as Address;
+    // Block sending to EntryPoint / factory / zero / SBC
+    const deny = new Set([
+      "0x0000000000000000000000000000000000000000",
+      "0x33ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb",
+      "0x0000000071727de22e5e9d8baf0edac6f37da032",
+      "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
+    ]);
+    if (deny.has(to.toLowerCase())) fail(json, `Cannot send to ${to} (denylisted).`);
+
+    if (!json) console.log(`📤 Sending $${amountStr} to ${to.slice(0, 10)}...  ${badge(net)}`);
+    const wallet = await walletFromPqKeys(pq!.publicKeyHex, pq!.secretKeyHex);
+    const submitterKey = (process.env.TESTNET_SUBMITTER_KEY as Hex | undefined) ?? TESTNET_DOGFOOD_KEY;
+    const amountRaw = BigInt(Math.round(dollars * 1e6));
+    const t0 = Date.now();
+    try {
+      const result = await sendPqSbc({
+        wallet,
+        to,
+        amountRaw,
+        submitterKey,
+      });
+      const ms = Date.now() - t0;
+      succeed(json, {
+        ...netFields(net),
+        to,
+        amount: amountStr,
+        txHash: result.txHash,
+        userOpHash: result.userOpHash,
+        smartAccount: result.smartAccount,
+        method: "pq-handleOps",
+        firstDeploy: result.deployed || undefined,
+        ms,
+      });
+      if (!json) {
+        console.log(`✅ Sent $${amountStr} via ML-DSA-87 handleOps (${(ms / 1000).toFixed(1)}s)`);
+        console.log(`   tx ${result.txHash}`);
+        if (result.deployed) console.log(`   (first use — account deployed via initCode)`);
+      }
+    } catch (e) {
+      fail(json, (e as Error).message);
+    }
+    return;
+  }
+
   const creds = loadCredentials(store);
   if (!creds) fail(json, "No wallet found. Run 'simple onboard' first.");
 

@@ -26,12 +26,14 @@ interface AppState {
   hasWallet: boolean;
   isUnlocked: boolean;
   balance: string;
-  addresses: { radius: string; base: string; eoa: string } | null;
+  addresses: { radius: string; base: string; eoa: string; accountModel?: string } | null;
   activity: ActivityItem[];
   settling: string | null;
   pendingSend: { userOpHash: string; to: string; amount: string } | null;
   username?: string;
   paylinkHolds?: string;
+  network?: "mainnet" | "testnet";
+  accountModel?: string;
 }
 
 export function App() {
@@ -48,7 +50,22 @@ export function App() {
   }, []);
 
   const refreshBalance = useCallback(() => {
-    chrome.runtime.sendMessage({ type: "REFRESH_BALANCE" });
+    chrome.runtime.sendMessage({ type: "REFRESH_BALANCE" }, () => {
+      chrome.runtime.sendMessage({ type: "GET_STATE" }, (s: AppState) => {
+        if (s) setState(s);
+      });
+    });
+    // Activity scan can land mid-flight via storage — pull again shortly
+    window.setTimeout(() => {
+      chrome.runtime.sendMessage({ type: "GET_STATE" }, (s: AppState) => {
+        if (s) setState(s);
+      });
+    }, 1500);
+    window.setTimeout(() => {
+      chrome.runtime.sendMessage({ type: "GET_STATE" }, (s: AppState) => {
+        if (s) setState(s);
+      });
+    }, 4000);
   }, []);
 
   // Report user activity for auto-lock timer
@@ -86,17 +103,24 @@ export function App() {
     chrome.runtime.sendMessage({ type: "POPUP_OPENED" });
 
     const listener = (changes: Record<string, chrome.storage.StorageChange>) => {
-      if (changes.balance || changes.activity || changes.settling || changes.pendingSend) {
-        setState((prev) => {
-          if (!prev) return prev;
-          return {
-            ...prev,
-            ...(changes.balance ? { balance: changes.balance.newValue } : {}),
-            ...(changes.activity ? { activity: changes.activity.newValue ?? [] } : {}),
-            ...(changes.settling !== undefined ? { settling: changes.settling.newValue ?? null } : {}),
-            ...(changes.pendingSend !== undefined ? { pendingSend: changes.pendingSend.newValue ?? null } : {}),
-          };
+      if (changes.network) {
+        // Stay on home if unlocked — dual wallets share one session
+        void refreshState().then((s) => {
+          if (!s.hasWallet) setScreen("onboarding");
+          else setScreen("home");
         });
+        return;
+      }
+      if (
+        changes.balance ||
+        changes.pqBalance ||
+        changes.activity ||
+        changes.pqActivity ||
+        changes.settling ||
+        changes.pendingSend
+      ) {
+        // Always re-fetch full state so testnet pqActivity can't get stuck empty
+        void refreshState();
       }
     };
     chrome.storage.local.onChanged.addListener(listener);
@@ -210,6 +234,7 @@ export function App() {
           activity={state.activity ?? []}
           settling={state.settling}
           username={state.username}
+          network={state.network}
           onNavigate={setScreen}
           onRefresh={refreshBalance}
         />

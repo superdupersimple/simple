@@ -54,3 +54,50 @@ DRIP_AMOUNT = "10000"
 # not "true". Flip to "true" to charge $0.001 per report (spam gate; fees recirculate
 # to the funder EOA). Optional: set RADIUS_FACILITATOR_KEY via `wrangler secret put`.
 X402_ENABLED = "true"
+
+# ── Testnet (post-quantum ML-DSA-87) — deploy with `wrangler deploy --env test` ──
+# Additive: the default (no --env) deploy stays mainnet and is untouched. Testnet
+# runs the same lighthouse code on Radius testnet (chain 72344) with ML-DSA-87
+# smart accounts. Separate KV + secrets + funder. Cross-chain settle lives on
+# settle-test → Brale swap testnet (Base Sepolia ↔ Radius 72344).
+#
+# Before first deploy, provision and replace the KV ids below:
+#   wrangler kv namespace create FUNDED --env test
+#   wrangler kv namespace create REPORTS --env test
+# and set testnet secrets: `wrangler secret put LIGHTHOUSE_KEY --env test`
+[env.test]
+name = "simple-lighthouse-test"
+routes = [
+  { pattern = "api-test.superdupersimple.com", custom_domain = true }
+]
+
+[env.test.durable_objects]
+bindings = [
+  { name = "CLAIM_LOCK", class_name = "ClaimLock" },
+  { name = "DATA_STORE", class_name = "DataStore" }
+]
+
+[[env.test.kv_namespaces]]
+binding = "FUNDED"
+id = "REPLACE_WITH_TESTNET_FUNDED_KV_ID"
+
+[[env.test.kv_namespaces]]
+binding = "REPORTS"
+id = "REPLACE_WITH_TESTNET_REPORTS_KV_ID"
+
+[[env.test.services]]
+binding = "RELAY_SERVICE"
+service = "simple-relay-test"
+
+[env.test.vars]
+NETWORK = "testnet"
+CHAIN_ID = "72344"
+ENTRY_POINT_ADDRESS = "0x0000000071727De22E5E9d8BAf0edAc6f37da032"
+FACTORY_ADDRESS = "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5"
+SBC_ADDRESS = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb"
+MLDSA_PRECOMPILE = "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22"
+RADIUS_RPC = "https://rpc.testnet.radiustech.xyz"
+RELAY_URL = "https://relay-test.superdupersimple.com/rpc/radius"
+PAYMASTER_HEALTH_URL = "https://relay-test.superdupersimple.com/health/paymaster"
+DRIP_AMOUNT = "10000"
+X402_ENABLED = "true"

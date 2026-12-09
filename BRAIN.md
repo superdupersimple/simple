@@ -66,6 +66,16 @@ No programmatic feedback endpoint exists today. We wrote `docs/radius-feedback.m
 manual document covering 8 findings from scale testing (25K+ txs). If Radius adds a
 `/report` or `/feedback` API, we should wire it into the same agent loop.
 
+**ML-DSA-87 post-quantum dogfood (2026-12-09):** the opt-in Radius testnet
+(chain `72344`) runs our wallet on ML-DSA-87 (FIPS-204) smart accounts. Protocol
+findings go to `docs/radius-mldsa87-findings.md` + Slack `#the-future`, and the
+testnet lighthouse `/report` auto-tags `network: testnet` +
+`protocol: radius-mldsa87` so triage routes them upstream. First proven result:
+the live precompile at `0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` accepts
+`@noble/post-quantum` ML-DSA-87 signatures (`…01`) and rejects tampered ones
+(`…00`) with no revert — interop confirmed. Reproduce with
+`LIVE_PRECOMPILE=1 npm run e2e:testnet`. See `docs/networks.md` for the full toggle.
+
 ### Principle
 Every vendor we depend on should know what's broken from the agent's perspective.
 If they expose a feedback API, we use it. If they don't, we document findings and
@@ -497,10 +507,14 @@ Rule of thumb for triage: does the report involve sending, receiving, or managin
 - **Extension release ≠ site ≠ npm.** Cutting a GitHub Release zip does not update
   [`/extension`](https://superdupersimple.com/extension) (hardcoded zip URL in
   `workers/site`) or publish `@s-i-m-p-l-e/cli`. Do all three when testers need the build.
+- **v0.9.14 distribution:** Release
+  [v0.9.14](https://github.com/superdupersimple/simple/releases/tag/v0.9.14) —
+  post-quantum testnet dual wallet + Activity. Site `/extension` → 0.9.14 zip.
+  CLI version in-repo **0.9.14** (npm publish separate). Agent stayed 0.9.2.
 - **v0.9.11 distribution:** Release
   [v0.9.11](https://github.com/superdupersimple/simple/releases/tag/v0.9.11), site
   `/extension` → 0.9.11 zip, CLI npm `@s-i-m-p-l-e/cli@0.9.11` (verified live on
-  registry). Agent package stayed 0.9.2 (no SDK API change this release).
+  registry). Agent package stayed 0.9.2 (no SDK API change that release).
 - **npm publish note:** registry may return `202` / briefly show “previously staged”
   before the version is readable via `npm view` — wait a minute before bumping.
 

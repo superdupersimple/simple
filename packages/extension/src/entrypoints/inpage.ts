@@ -17,7 +17,8 @@ export default defineUnlistedScript(() => {
   type EventCallback = (...args: unknown[]) => void;
 
   // ── Provider state ──
-  let _chainId = "0xb0a1f"; // Radius: 723487 = 0xb0a1f
+  // Default mainnet; background eth_chainId / chainChanged updates for testnet.
+  let _chainId = "0xb0a1f"; // Radius mainnet 723487; testnet is 0x11a98 (72344)
   let _accounts: string[] = [];
   const _listeners = new Map<string, Set<EventCallback>>();
 
@@ -153,7 +154,14 @@ export default defineUnlistedScript(() => {
   window.addEventListener("eip6963:requestProvider", announceProvider);
   announceProvider();
 
-  // ── Auto-reconnect: restore accounts if origin was previously connected ──
+  // ── Sync chain + auto-reconnect from background ──
+  sendToContentScript("eth_chainId").then((id) => {
+    if (typeof id === "string" && id !== _chainId) {
+      _chainId = id;
+      emit("chainChanged", id);
+    }
+  }).catch(() => {});
+
   sendToContentScript("eth_accounts").then((accts) => {
     const accounts = accts as string[];
     if (accounts.length > 0) {

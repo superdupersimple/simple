@@ -176,6 +176,46 @@ function createMockKV() {
   };
 }
 
+import { getNetworkInfo } from "./index";
+
+describe("Lighthouse network toggle (getNetworkInfo)", () => {
+  it("defaults to mainnet (fail-closed) with real-money constants", () => {
+    const n = getNetworkInfo({} as never);
+    expect(n.network).toBe("mainnet");
+    expect(n.realMoney).toBe(true);
+    expect(n.postQuantum).toBe(false);
+    expect(n.testnetEnabled).toBe(false);
+    expect(n.chainId).toBe(723487);
+    expect(n.entryPoint).toBe("0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F");
+    expect(n.factory).toBe("0x7d8fB3E53d345601a02C3214e314f28668510b03");
+    expect(n.mldsaPrecompile).toBeNull();
+  });
+
+  it("unknown NETWORK stays mainnet (never silently testnet)", () => {
+    expect(getNetworkInfo({ NETWORK: "banana" } as never).network).toBe("mainnet");
+    expect(getNetworkInfo({ NETWORK: "" } as never).network).toBe("mainnet");
+  });
+
+  it("NETWORK=testnet → post-quantum testnet with v0.7 EntryPoint + precompile", () => {
+    const n = getNetworkInfo({ NETWORK: "testnet" } as never);
+    expect(n.network).toBe("testnet");
+    expect(n.realMoney).toBe(false);
+    expect(n.postQuantum).toBe(true);
+    expect(n.testnetEnabled).toBe(true);
+    expect(n.networkLabel).toContain("post-quantum");
+    expect(n.chainId).toBe(72344);
+    expect(n.entryPoint).toBe("0x0000000071727De22E5E9d8BAf0edAc6f37da032");
+    expect(n.mldsaPrecompile).toBe("0xeC97cF6eE789a751B948eB92758a7cbA929E8F22");
+  });
+
+  it("testnet honors env overrides (chainId/entrypoint/factory)", () => {
+    const n = getNetworkInfo({ NETWORK: "testnet", CHAIN_ID: "99999", ENTRY_POINT_ADDRESS: "0xabc", FACTORY_ADDRESS: "0xdef" } as never);
+    expect(n.chainId).toBe(99999);
+    expect(n.entryPoint).toBe("0xabc");
+    expect(n.factory).toBe("0xdef");
+  });
+});
+
 describe("Lighthouse /fund", () => {
   let app: typeof import("./index").default;
   let mockKV: ReturnType<typeof createMockKV>;

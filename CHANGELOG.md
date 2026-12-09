@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.9.14 — 2026-12-09
+
+Post-quantum Radius testnet parity for humans (Chrome extension) and agents (CLI/SDK). One recovery phrase, two networks — real money on mainnet, ML-DSA-87 play money on testnet.
+
+Packages: Extension **v0.9.14** · root / `@s-i-m-p-l-e/cli` **0.9.14** · `@s-i-m-p-l-e/agent` still **0.9.2** (network helpers landed; npm bump optional). 585 tests.
+
+### Post-quantum testnet
+- **Dual wallet from one phrase.** Create/import once → mainnet ECDSA SimpleAccount + testnet ML-DSA-87 PQ SA. Settings toggle mainnet ↔ testnet without locking the session (#190/#191 follow-ups).
+- **Account of record on testnet.** UI shows only the PQ SA; balances use full **6 decimals**; Activity scans on-chain SBC `Transfer` logs (chunked eth_getLogs) so faucet + sends appear.
+- **Activity reliability.** Unlock / popup open / empty feed kick a PQ activity scan; faucet success seeds a Funded row so Home isn’t stuck on “No transactions yet” (#191).
+- **dApp provider.** `eth_chainId` / RPC / `wallet_switchEthereumChain` follow the active network (mainnet `723487` / testnet `72344`).
+- **CLI.** `simple network`, `--network testnet`, `SIMPLE_NETWORK=testnet`; PQ store + onboard/send/balance paths.
+- **Settle / swap.** Testnet uses Brale’s swap testnet host + Base Sepolia; `mainnet_only` removed from settle worker.
+- **Docs.** [`docs/networks.md`](docs/networks.md), [`docs/radius-mldsa87-findings.md`](docs/radius-mldsa87-findings.md), AGENTS/BRAIN updates.
+
+### Distribution
+- Sideload zip: [v0.9.14](https://github.com/superdupersimple/simple/releases/tag/v0.9.14) · site `/extension` points at 0.9.14.
+
+---
+
 ## 0.9.11 — 2026-12-09
 
 Paylink claim UX: humans get a real page, agents get JSON. Verified with browser click-through.

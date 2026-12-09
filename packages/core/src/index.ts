@@ -1,6 +1,67 @@
 export { radius, CHAINS, HOME_CHAIN, RECEIVE_ASSETS, type ChainKey } from "./chains";
 
 export {
+  RADIUS_MAINNET,
+  RADIUS_TESTNET,
+  NETWORKS,
+  normalizeNetworkName,
+  resolveNetwork,
+  activeNetwork,
+  servicesFor,
+  swapApiFor,
+  baseSettleFor,
+  isRealMoney,
+  isPostQuantum,
+  networkLabel,
+  networkBadge,
+  explorerAddressLink,
+  explorerTxLink,
+  type RadiusNetwork,
+  type RadiusNetworkName,
+  type Services,
+  type BaseSettleProfile,
+  type BasePermitToken,
+} from "./networks";
+
+// Post-quantum (ML-DSA-87) — Radius testnet only
+export {
+  MLDSA87,
+  generateMlDsa87Keypair,
+  mlDsa87Sign,
+  mlDsa87Verify,
+  mlDsaPublicKeyHash,
+  encodeMlDsaPrecompileInput,
+  encodeUserOpSignature,
+  decodeUserOpSignature,
+  signUserOpHash,
+  mldsaHexUtils,
+  type MlDsaKeypair,
+} from "./mldsa";
+
+export {
+  mldsaFactoryAbi,
+  encodeCreateAccountCalldata,
+  buildMldsaInitCode,
+  getMldsaAccountAddress,
+  mldsaAccountCommitment,
+} from "./mldsa-account";
+
+export {
+  createPqWallet,
+  walletFromPqKeys,
+  pqSeedFromMnemonic,
+  getPqBalance,
+  isPqDeployed,
+  fundPqAccount,
+  fundPqNative,
+  sendPqSbc,
+  TESTNET_DOGFOOD_KEY,
+  TESTNET_DOGFOOD_EOA,
+  type PqWallet,
+  type PqSendResult,
+} from "./pq-client";
+
+export {
   createMnemonic,
   isValidMnemonic,
   deriveKeys,
@@ -61,6 +122,7 @@ export {
   setActivityProxyUrl,
   truncateAddress,
   sanitizeDetailUrl,
+  formatActivityAmount,
   type ActivityItem,
 } from "./history";
 

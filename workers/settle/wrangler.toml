@@ -31,3 +31,31 @@ service = "simple-relay"
 [vars]
 RADIUS_RPC = "https://rpc.radiustech.xyz"
 RELAY_URL = "https://relay.superdupersimple.com/rpc/radius"
+
+# ── Testnet settle — `wrangler deploy --env test` ──
+# Base Sepolia → Radius 72344 via Brale swap testnet
+# (better-intents-ui-testnet.stablecoinxyz.workers.dev). NETWORK=testnet selects
+# Sepolia tokens + that swap host. Clients must pass radiusAddress (PQ SA).
+[env.test]
+name = "simple-settle-test"
+routes = [
+  { pattern = "settle-test.superdupersimple.com", custom_domain = true }
+]
+
+[env.test.durable_objects]
+bindings = [
+  { name = "SETTLE_WORKFLOW", class_name = "SettleWorkflow" }
+]
+
+[[env.test.kv_namespaces]]
+binding = "SETTLE_KV"
+id = "REPLACE_WITH_TESTNET_SETTLE_KV_ID"
+
+[[env.test.services]]
+binding = "RELAY_SERVICE"
+service = "simple-relay-test"
+
+[env.test.vars]
+NETWORK = "testnet"
+RADIUS_RPC = "https://rpc.testnet.radiustech.xyz"
+RELAY_URL = "https://relay-test.superdupersimple.com/rpc/radius"

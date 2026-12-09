@@ -1,10 +1,13 @@
 /**
- * simple balance [--json] [--verbose]
+ * simple balance [--json] [--verbose] [--network testnet]
  */
 import { parseArgs } from "node:util";
 import { LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
+import { getPqBalance } from "@simple/core";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
+import { resolveCliNetwork, badge, netFields } from "../network.js";
+import { loadPqWallet } from "../pq-store.js";
 
 export async function balance(args: string[]): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
@@ -16,6 +19,7 @@ export async function balance(args: string[]): Promise<void> {
   OPTIONS
     --json          Machine-readable JSON output
     --verbose       Also show SA/EOA plumbing split (for debugging)
+    --network <net> mainnet (default) | testnet (post-quantum)
     --store <path>  Override wallet store
 `);
     return;
@@ -25,6 +29,7 @@ export async function balance(args: string[]): Promise<void> {
     args,
     options: {
       store: { type: "string" },
+      network: { type: "string" },
       json: { type: "boolean" },
       verbose: { type: "boolean", short: "v" },
     },
@@ -34,6 +39,28 @@ export async function balance(args: string[]): Promise<void> {
   const json = !!values.json;
   const verbose = !!values.verbose;
   const store = (values.store as string | undefined) ?? resolveStore(args);
+  const net = resolveCliNetwork(args);
+
+  // ── Post-quantum testnet: read SBC balance of the PQ SA directly ──
+  if (net.name === "testnet") {
+    const pq = loadPqWallet(store);
+    if (!pq) fail(json, "No post-quantum wallet found. Run 'simple onboard --network testnet' first.");
+    const raw = await getPqBalance(pq!.smartAccount);
+    const displayTotal = `$${(Number(raw) / 1e6).toFixed(4).replace(/0+$/, "").replace(/\.$/, "")}`;
+    succeed(json, {
+      ...netFields(net),
+      displayTotal,
+      holding_address: pq!.smartAccount,
+      ...(verbose || json ? { sa: { raw: Number(raw), display: `$${(Number(raw) / 1e6).toFixed(4)}` } } : {}),
+    });
+    console.log(`💰 Balance: ${displayTotal}  ${badge(net)}`);
+    if (verbose) {
+      console.log(`   holding: ${pq!.smartAccount}`);
+      console.log(`   post-quantum ML-DSA-87 smart account (no EOA)`);
+    }
+    return;
+  }
+
   const creds = loadCredentials(store);
   if (!creds) fail(json, "No wallet found. Run 'simple onboard' first.");
 
@@ -53,6 +80,7 @@ export async function balance(args: string[]): Promise<void> {
   const eoa = body.balances?.eoa ? Number(body.balances.eoa) : 0;
 
   succeed(json, {
+    ...netFields(net),
     displayTotal: body.displayTotal,
     holding_address: body.holding_address ?? body.saAddress,
     // Plumbing — agents/debugging only; not the product surface

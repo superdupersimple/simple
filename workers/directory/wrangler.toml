@@ -18,3 +18,21 @@ RADIUS_RPC = "https://rpc.radiustech.xyz"
 [[kv_namespaces]]
 binding = "DIRECTORY"
 id = "0a71d16c6c614a7c9b6bbaef58b2ef0c"
+
+# ── Testnet directory (post-quantum) — `wrangler deploy --env test` ──
+# Additive. Separate DIRECTORY KV so testnet @names resolve to PQ SAs without
+# colliding with production. holding_address derivation uses the testnet RPC.
+# Provision: `wrangler kv namespace create DIRECTORY --env test` then replace id.
+[env.test]
+name = "simple-directory-test"
+routes = [
+  { pattern = "directory-test.superdupersimple.com", custom_domain = true }
+]
+
+[env.test.vars]
+NETWORK = "testnet"
+RADIUS_RPC = "https://rpc.testnet.radiustech.xyz"
+
+[[env.test.kv_namespaces]]
+binding = "DIRECTORY"
+id = "REPLACE_WITH_TESTNET_DIRECTORY_KV_ID"

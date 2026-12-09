@@ -43,6 +43,63 @@ interface Env {
   RADIUS_FACILITATOR_KEY?: string; // optional x-api-key for the Radius x402 facilitator (#52)
   CLAIM_LOCK: DurableObjectNamespace; // Durable Object for atomic claim locking (#36)
   DATA_STORE: DurableObjectNamespace; // DO-backed KV replacement — bypasses daily write limits (#13)
+  // ── Network toggle (mainnet default, testnet = post-quantum ML-DSA-87) ──
+  NETWORK?: string;              // "testnet" switches this deployment to Radius testnet (chain 72344). Unset/anything else = mainnet.
+  CHAIN_ID?: string;             // override chain id (testnet: 72344). Falls back to mainnet 723487.
+  ENTRY_POINT_ADDRESS?: string;  // override EntryPoint (testnet v0.7 canonical). Falls back to mainnet custom EP.
+  FACTORY_ADDRESS?: string;      // override account factory (testnet: ML-DSA account factory).
+  SBC_ADDRESS?: string;          // override SBC token (shares address across Radius nets today).
+  MLDSA_PRECOMPILE?: string;     // Radius ML-DSA-87 verification precompile (testnet only).
+  PAYMASTER_HEALTH_URL?: string; // relay paymaster health URL (per-network).
+}
+
+// ── Network resolution (fail-closed to mainnet) ───────────────────────────
+// Mainnet is the default and keeps the exact production constants. Testnet is
+// opt-in via the `NETWORK=testnet` var set only on the `--env test` deploy.
+const MAINNET_CHAIN_ID = 723487;
+const TESTNET_CHAIN_ID = 72344;
+
+interface NetworkInfo {
+  network: "mainnet" | "testnet";
+  realMoney: boolean;
+  postQuantum: boolean;
+  networkLabel: string;
+  testnetEnabled: boolean;
+  chainId: number;
+  entryPoint: string;
+  factory: string;
+  sbc: string;
+  mldsaPrecompile: string | null;
+}
+
+export function getNetworkInfo(env: Env): NetworkInfo {
+  const isTestnet = String(env.NETWORK ?? "").trim().toLowerCase() === "testnet";
+  if (isTestnet) {
+    return {
+      network: "testnet",
+      realMoney: false,
+      postQuantum: true,
+      networkLabel: "testnet (post-quantum · ML-DSA-87)",
+      testnetEnabled: true,
+      chainId: Number(env.CHAIN_ID ?? TESTNET_CHAIN_ID),
+      entryPoint: env.ENTRY_POINT_ADDRESS ?? "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+      factory: env.FACTORY_ADDRESS ?? FACTORY,
+      sbc: env.SBC_ADDRESS ?? SBC_ADDRESS,
+      mldsaPrecompile: env.MLDSA_PRECOMPILE ?? "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
+    };
+  }
+  return {
+    network: "mainnet",
+    realMoney: true,
+    postQuantum: false,
+    networkLabel: "mainnet (real money)",
+    testnetEnabled: false,
+    chainId: MAINNET_CHAIN_ID,
+    entryPoint: ENTRY_POINT,
+    factory: FACTORY,
+    sbc: SBC_ADDRESS,
+    mldsaPrecompile: null,
+  };
 }
 
 // ── ClaimLock Durable Object (#36) ──
@@ -745,10 +802,16 @@ app.get("/health", async (c) => {
     const globalKey = `faucet-global:${today}`;
     const globalCount = parseInt(await c.env.FUNDED.get(globalKey) ?? "0", 10);
 
-    // Fetch paymaster health from relay (#33)
+    // Fetch paymaster health from relay (#33) — per-network URL
+    const net = getNetworkInfo(c.env);
+    const paymasterHealthUrl =
+      c.env.PAYMASTER_HEALTH_URL ??
+      (net.network === "testnet"
+        ? "https://relay-test.superdupersimple.com/health/paymaster"
+        : "https://relay.superdupersimple.com/health/paymaster");
     let paymaster: Record<string, unknown> = {};
     try {
-      const relayResp = await fetch("https://relay.superdupersimple.com/health/paymaster");
+      const relayResp = await fetch(paymasterHealthUrl);
       if (relayResp.ok) {
         paymaster = (await relayResp.json()) as Record<string, unknown>;
       } else {
@@ -760,6 +823,14 @@ app.get("/health", async (c) => {
 
     return c.json({
       ok: canFund,
+      // Network stamp (#testnet) — clients and ops can tell mainnet from the
+      // post-quantum testnet deployment at a glance.
+      network: net.network,
+      realMoney: net.realMoney,
+      networkLabel: net.networkLabel,
+      testnetEnabled: net.testnetEnabled,
+      postQuantum: net.postQuantum,
+      chainId: net.chainId,
       funderSA,
       balance: balance.toString(),
       balanceUsd: `$${(Number(balance) / 1e6).toFixed(2)}`,
@@ -4426,15 +4497,25 @@ app.post("/report", async (c) => {
     payoutAddress = body.payoutAddress.toLowerCase();
   }
 
+  // Tag the network on every report. On the post-quantum testnet, also stamp
+  // `protocol: radius-mldsa87` so triage can route ML-DSA-87 protocol findings
+  // upstream to Radius (vendor loop) without mixing them with mainnet product
+  // bugs. (#testnet)
+  const reportNet = getNetworkInfo(c.env);
+  const networkContext: Record<string, unknown> = { network: reportNet.network };
+  if (reportNet.network === "testnet") networkContext.protocol = "radius-mldsa87";
+
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const report: Report = {
     id,
     agent: body.agent,
     type: body.type as Report["type"],
     message: body.message,
-    context: payment?.transaction
-      ? { ...(body.context ?? {}), payment_tx: payment.transaction, submission_paid: payment.amount }
-      : body.context,
+    context: {
+      ...networkContext,
+      ...(body.context ?? {}),
+      ...(payment?.transaction ? { payment_tx: payment.transaction, submission_paid: payment.amount } : {}),
+    },
     ts: new Date().toISOString(),
     status: "pending",
     source,

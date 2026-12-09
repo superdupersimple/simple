@@ -1,6 +1,7 @@
 /**
  * Auto-settle: swap any non-SBC-on-Radius deposits into SBC on Radius
- * via the swap.stablecoin.xyz cross-chain API.
+ * via Brale's swap API (mainnet: swap.stablecoin.xyz, testnet: Brale
+ * better-intents-ui-testnet on Base Sepolia ↔ Radius 72344).
  *
  * Flow for each unsettled deposit (e.g. USDC on Base):
  *   1. POST /api/xchain/evm-origin/open/build  → get escrow order
@@ -8,26 +9,31 @@
  *   3. Call escrow.open(order, "0x", fillerData) on Base
  *   4. Solver delivers SBC on Radius (~5s p50)
  *
- * The wallet only needs the EVM private key; gas on Base is paid by the user's
- * EOA or Kernel account. The solver pays gas on Radius.
+ * The wallet only needs the EVM private key; gas on Base is paid by the
+ * paymaster on mainnet (testnet reports gasless:false).
  */
 import {
   createPublicClient,
-  createWalletClient,
   encodeFunctionData,
   http,
   erc20Abi,
   type Hex,
   parseAbi,
+  defineChain,
 } from "viem";
 import { getRadiusAccount } from "./accounts";
-import { base } from "viem/chains";
 import { privateKeyToAccount } from "viem/accounts";
 import { createBundlerClient, createPaymasterClient } from "viem/account-abstraction";
 import { toSimpleSmartAccount } from "permissionless/accounts";
 import { CHAINS } from "./chains";
-
-const SWAP_API = "https://swap.stablecoin.xyz";
+import {
+  activeNetwork,
+  baseSettleFor,
+  resolveNetwork,
+  swapApiFor,
+  type RadiusNetwork,
+  type RadiusNetworkName,
+} from "./networks";
 
 /** ABI for the escrow's `open` function */
 const escrowAbi = parseAbi([
@@ -47,27 +53,45 @@ export interface SettleStatus {
   message?: string;
 }
 
-/** Tokens on Base that should be auto-settled to SBC on Radius */
-const SETTLEABLE_TOKENS = [
-  { symbol: "USDC", address: CHAINS.base.usdc.address, decimals: CHAINS.base.usdc.decimals },
-  { symbol: "SBC", address: CHAINS.base.sbc.address, decimals: CHAINS.base.sbc.decimals },
-] as const;
+export type SettleNetworkOpt = RadiusNetwork | RadiusNetworkName | undefined;
+
+function netFrom(opt?: SettleNetworkOpt): RadiusNetwork {
+  if (opt && typeof opt === "object") return opt;
+  if (typeof opt === "string") return resolveNetwork(opt);
+  return activeNetwork();
+}
+
+function baseChainFor(net: RadiusNetwork) {
+  const b = net.baseSettle;
+  return defineChain({
+    id: b.chainId,
+    name: b.name,
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+    rpcUrls: { default: { http: [...b.rpcs] } },
+    blockExplorers: { default: { name: b.name, url: b.explorer } },
+  });
+}
 
 /**
  * Check if there are unsettled deposits on Base that should be swept to Radius.
  * Returns the total unsettled amount in 6-decimal USD terms.
  */
-export async function getUnsettledBalance(baseAddress: Hex): Promise<{
+export async function getUnsettledBalance(
+  baseAddress: Hex,
+  network?: SettleNetworkOpt,
+): Promise<{
   tokens: { symbol: string; address: Hex; balance: bigint; usdAmount: string }[];
   totalUsd: string;
 }> {
+  const net = netFrom(network);
+  const profile = baseSettleFor(net);
   const client = createPublicClient({
-    chain: base,
-    transport: http("https://mainnet.base.org"),
+    chain: baseChainFor(net),
+    transport: http(profile.rpcs[0]),
   });
 
   const results = await Promise.all(
-    SETTLEABLE_TOKENS.map(async (token) => {
+    profile.tokens.map(async (token) => {
       const balance = await client.readContract({
         address: token.address,
         abi: erc20Abi,
@@ -94,8 +118,9 @@ export async function getUnsettledBalance(baseAddress: Hex): Promise<{
     });
 
   const totalNormalized = tokens.reduce((sum, t) => {
-    const norm =
-      t.symbol === "USDC" ? t.balance : t.balance / 10n ** 12n;
+    const meta = profile.tokens.find((x) => x.symbol === t.symbol);
+    const decimals = meta?.decimals ?? 6;
+    const norm = decimals === 6 ? t.balance : t.balance / 10n ** BigInt(decimals - 6);
     return sum + norm;
   }, 0n);
 
@@ -115,12 +140,6 @@ const PERMIT_TYPES = {
     { name: "deadline", type: "uint256" },
   ],
 } as const;
-
-/** EIP-712 domain config per token on Base */
-const BASE_PERMIT_DOMAINS: Record<string, { name: string; version: string }> = {
-  [CHAINS.base.usdc.address.toLowerCase()]: { name: "USD Coin", version: "2" },
-  [CHAINS.base.sbc.address.toLowerCase()]: { name: "Stable Coin", version: "1" },
-};
 
 const permitAbi = parseAbi([
   "function permit(address owner, address spender, uint256 value, uint256 deadline, uint8 v, bytes32 r, bytes32 s) external",
@@ -158,7 +177,13 @@ export async function settleToRadius(
   tokenSymbol: string,
   amount: number,
   relayUrl?: string,
+  network?: SettleNetworkOpt,
 ): Promise<SettleResult> {
+  const net = netFrom(network);
+  const profile = baseSettleFor(net);
+  const swapApi = swapApiFor(net);
+  const chain = baseChainFor(net);
+
   const account = privateKeyToAccount(evmPrivateKey);
   const eoaAddress = account.address;
 
@@ -167,20 +192,20 @@ export async function settleToRadius(
   }
 
   const publicClient = createPublicClient({
-    chain: base,
-    transport: http("https://mainnet.base.org"),
+    chain,
+    transport: http(profile.rpcs[0]),
   });
 
   // 0. Derive the SA address on Base (this is the swapper for the order)
   const saAccount = await toSimpleSmartAccount({
     client: publicClient,
     owner: account,
-    entryPoint: { address: CHAINS.base.entryPoint, version: "0.7" },
+    entryPoint: { address: profile.entryPoint, version: "0.7" },
   });
   const saAddress = saAccount.address;
 
   // 1. Build the cross-chain order with the SA as user/swapper
-  const buildRes = await fetch(`${SWAP_API}/api/xchain/evm-origin/open/build`, {
+  const buildRes = await fetch(`${swapApi}/api/xchain/evm-origin/open/build`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -216,14 +241,18 @@ export async function settleToRadius(
 
   const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
 
-  const permitDomain = BASE_PERMIT_DOMAINS[inputToken.toLowerCase()]
-    ?? { name: "USD Coin", version: "2" }; // fallback for unknown tokens
+  const tokenMeta = profile.tokens.find(
+    (t) => t.address.toLowerCase() === inputToken.toLowerCase(),
+  );
+  const permitDomain = tokenMeta
+    ? { name: tokenMeta.permitName, version: tokenMeta.permitVersion }
+    : { name: "USD Coin", version: "2" };
 
   const permitSig = await account.signTypedData({
     domain: {
       name: permitDomain.name,
       version: permitDomain.version,
-      chainId: 8453,
+      chainId: profile.chainId,
       verifyingContract: inputToken,
     },
     types: PERMIT_TYPES,
@@ -305,7 +334,7 @@ export async function settleToRadius(
     const bundler = createBundlerClient({
       account: saAccount,
       client: publicClient,
-      chain: base,
+      chain,
       transport: http(relayUrl),
       paymaster,
     });
@@ -523,10 +552,14 @@ export async function consolidateEoaToSimpleAccount(
 /**
  * Check the status of a cross-chain settlement order.
  */
-export async function checkSettleStatus(orderId: string): Promise<SettleStatus> {
+export async function checkSettleStatus(
+  orderId: string,
+  network?: SettleNetworkOpt,
+): Promise<SettleStatus> {
+  const swapApi = swapApiFor(netFrom(network));
   try {
     const res = await fetch(
-      `${SWAP_API}/api/xchain/status/${orderId}?rail=base-%3Eradius`,
+      `${swapApi}/api/xchain/status/${orderId}?rail=base-%3Eradius`,
     );
     if (!res.ok) return { status: "pending", orderId };
 

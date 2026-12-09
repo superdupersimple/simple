@@ -1,6 +1,19 @@
 import { ArrowUp, ArrowDown, ArrowDownLeft, ArrowUpRight, Settings } from "lucide-react";
 import type { Screen } from "../App";
 
+/** Shows a `testnet · post-quantum` badge when the wallet is on the PQ testnet. */
+function NetworkBadge({ network }: { network?: "mainnet" | "testnet" }) {
+  if (network !== "testnet") return null;
+  return (
+    <span
+      className="ml-2 inline-flex items-center rounded-full bg-amber-100 text-amber-700 text-[10px] font-semibold px-2 py-0.5 align-middle"
+      title="Post-quantum testnet — ML-DSA-87 smart accounts on Radius testnet"
+    >
+      testnet · post-quantum
+    </span>
+  );
+}
+
 interface ActivityItem {
   id: string;
   type: "receive" | "send";
@@ -43,6 +56,7 @@ export function Home({
   activity,
   settling,
   username,
+  network,
   onNavigate,
   onRefresh,
 }: {
@@ -51,6 +65,7 @@ export function Home({
   activity: ActivityItem[];
   settling: string | null;
   username?: string;
+  network?: "mainnet" | "testnet";
   onNavigate: (s: Screen) => void;
   onRefresh: () => void;
 }) {
@@ -60,6 +75,7 @@ export function Home({
       <div className="px-6 pt-5 pb-2 flex items-center justify-between relative z-10">
         <span className="text-lg font-bold text-accent">
           ${username || ""}
+          <NetworkBadge network={network} />
         </span>
         <button
           onClick={() => onNavigate("settings")}
@@ -114,7 +130,7 @@ export function Home({
       </div>
 
       {/* Activity — expands in side panel mode */}
-      <div className="activity-list border-t border-border px-6 pt-4 pb-6 flex-shrink-0 overflow-y-auto max-h-60">
+      <div className="activity-list border-t border-border px-6 pt-4 pb-6 flex-1 min-h-0 overflow-y-auto">
         <p className="text-sm font-medium text-text-secondary mb-3">Activity</p>
 
         {activity.length === 0 ? (

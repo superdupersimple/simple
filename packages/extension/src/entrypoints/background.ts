@@ -32,9 +32,19 @@ import {
   setSignedFetchConfig,
   buildSignedFetchConfig,
   createSignedFetch,
+  createPqWallet,
+  pqSeedFromMnemonic,
+  getPqBalance,
+  fundPqAccount,
+  fundPqNative,
+  sendPqSbc,
+  TESTNET_DOGFOOD_KEY,
+  TESTNET_DOGFOOD_EOA,
+  RADIUS_TESTNET,
   type VaultCiphertext,
   type DerivedKeys,
   type LockoutState,
+  type Hex,
 } from "@simple/core";
 import {
   handleFundAgentBudget as _fundBudget,
@@ -49,10 +59,20 @@ import {
   handleRejectApproval as _rejectApproval,
   type BudgetDeps,
 } from "../lib/budget-handlers";
+import {
+  getStoredNetwork,
+  setStoredNetwork,
+  servicesForNetwork,
+  networkProfile,
+  type ExtNetworkName,
+} from "../lib/network";
 
-// The relay Worker URL — proxies to the AA paymaster/bundler, keeps API keys server-side.
-const RELAY_URL = "https://relay.superdupersimple.com";
-const RELAY_URL_RADIUS = `${RELAY_URL}/rpc/radius`;
+// Service URLs — mainnet by default; refreshed from chrome.storage `network`.
+let ACTIVE_NETWORK: ExtNetworkName = "mainnet";
+let RELAY_URL = "https://relay.superdupersimple.com";
+let RELAY_URL_RADIUS = `${RELAY_URL}/rpc/radius`;
+let LIGHTHOUSE_URL = "https://api.superdupersimple.com";
+let SETTLE_URL = "https://settle.superdupersimple.com";
 
 const AUTO_LOCK_MS = 5 * 60 * 1000; // 5 minutes
 const AUTO_LOCK_ALARM = "simple-auto-lock";
@@ -60,10 +80,30 @@ const AUTO_LOCK_ALARM = "simple-auto-lock";
 // Patch globalThis.fetch so viem's http() transports get auth headers on relay requests.
 // Pass the original fetch to avoid infinite recursion.
 const _originalFetch = globalThis.fetch.bind(globalThis);
-globalThis.fetch = createSignedFetch(RELAY_URL, _originalFetch);
+let _signedFetch = createSignedFetch(RELAY_URL, _originalFetch);
+globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) =>
+  _signedFetch(input, init)) as typeof fetch;
+
+async function refreshNetworkServices(): Promise<ExtNetworkName> {
+  ACTIVE_NETWORK = await getStoredNetwork();
+  const s = servicesForNetwork(ACTIVE_NETWORK);
+  RELAY_URL = s.relay.replace(/\/rpc\/radius$/, "");
+  RELAY_URL_RADIUS = s.relay;
+  LIGHTHOUSE_URL = s.lighthouse;
+  SETTLE_URL = s.settle;
+  _signedFetch = createSignedFetch(RELAY_URL, _originalFetch);
+  return ACTIVE_NETWORK;
+}
+
+function isTestnet(): boolean {
+  return ACTIVE_NETWORK === "testnet";
+}
 
 export default defineBackground(() => {
   console.log("[Simple] Background service worker started");
+
+  // Load network preference (mainnet default) before handling messages.
+  void refreshNetworkServices();
 
   // ── Side panel: open on toolbar click instead of popup (#54) ──
   // Read saved preference, default to side panel
@@ -140,9 +180,10 @@ export default defineBackground(() => {
         return true;
 
       case "REFRESH_BALANCE":
-        pollBalance();
-        pollActivity();
-        return false;
+        Promise.all([pollBalance(), pollActivity()])
+          .then(() => sendResponse({ ok: true }))
+          .catch((e: Error) => sendResponse({ ok: false, error: e.message }));
+        return true;
 
       case "GET_ACTIVITY":
         handleGetActivity().then(sendResponse);
@@ -154,6 +195,10 @@ export default defineBackground(() => {
 
       case "POPUP_OPENED":
         chrome.action.setBadgeText({ text: "" });
+        // Side panel / popup open — refresh testnet activity immediately
+        void refreshNetworkServices().then(() => {
+          if (isTestnet()) void pollActivity();
+        });
         return false;
 
       case "UPGRADE_PASSWORD":
@@ -260,6 +305,13 @@ export default defineBackground(() => {
       case "SET_DISPLAY_MODE":
         setDisplayMode(msg.mode as "panel" | "popup");
         return false;
+
+      // ── Network: mainnet ↔ post-quantum testnet ──
+      case "SET_NETWORK":
+        handleSetNetwork(msg.network as string).then(sendResponse).catch((e: Error) =>
+          sendResponse({ ok: false, error: e.message }),
+        );
+        return true;
 
       // ── Human feedback submission ──
       case "SUBMIT_FEEDBACK":
@@ -383,11 +435,97 @@ async function setLockout(state: LockoutState) {
   await chrome.storage.local.set({ lockout: state });
 }
 
+/** Derive mainnet ECDSA + testnet PQ addresses from one mnemonic. */
+async function deriveDualAddresses(mnemonic: string) {
+  const keys = deriveKeys(mnemonic);
+  try {
+    const addresses = await deriveAddresses(keys.evmPrivateKeyHex);
+    const pq = await createPqWallet({ seed: pqSeedFromMnemonic(mnemonic) });
+    const pqAddresses = {
+      radius: pq.smartAccount,
+      base: "",
+      eoa: "",
+      accountModel: "mldsa87" as const,
+    };
+    return { addresses, pqAddresses, keys };
+  } catch (e) {
+    zeroKeys(keys);
+    throw e;
+  }
+}
+
+/** Persist both address sets; caller owns key zeroing. */
+async function persistDualWallet(opts: {
+  mnemonic: string;
+  password: string;
+  storeTempMnemonic?: boolean;
+}) {
+  const { addresses, pqAddresses, keys } = await deriveDualAddresses(opts.mnemonic);
+  try {
+    const { vault, aesKeyExported } = await encryptVault(opts.mnemonic, opts.password);
+    await chrome.storage.local.set({
+      vault,
+      addresses,
+      balance: "0.00",
+      pqAddresses,
+      pqBalance: "0.00",
+      pqActivity: [],
+    });
+    // Drop legacy separate PQ vault if present
+    await chrome.storage.local.remove(["pqVault", "pqUsername"]);
+    const session: Record<string, unknown> = { aesKey: aesKeyExported };
+    if (opts.storeTempMnemonic) session.tempMnemonic = opts.mnemonic;
+    await chrome.storage.session.set(session);
+    await chrome.storage.session.remove("pqUnlocked");
+    setSignedFetchConfig(buildSignedFetchConfig(keys.evmPrivateKeyHex, addresses.eoa));
+    resetAutoLockTimer();
+    requestLighthouseFunding(addresses.eoa);
+    void requestPqDogfoodFunding(pqAddresses.radius);
+    pollBalance();
+    // Always scan activity (mainnet lighthouse/on-chain + testnet PQ logs).
+    void pollActivity();
+    if (!isTestnet()) {
+      tryAutoSettle();
+    }
+    return { addresses, pqAddresses };
+  } finally {
+    zeroKeys(keys);
+  }
+}
+
+/** If unlocked and pqAddresses missing (pre-dual wallets), derive from mnemonic. */
+async function ensurePqAddressesFromSession(): Promise<void> {
+  const { pqAddresses } = await chrome.storage.local.get("pqAddresses");
+  if (pqAddresses?.radius) return;
+  const { aesKey } = await chrome.storage.session.get("aesKey");
+  const { vault } = (await chrome.storage.local.get("vault")) as { vault?: VaultCiphertext };
+  if (!aesKey || !vault) return;
+  try {
+    const mnemonic = await decryptVaultWithKey(vault, aesKey);
+    const pq = await createPqWallet({ seed: pqSeedFromMnemonic(mnemonic) });
+    await chrome.storage.local.set({
+      pqAddresses: {
+        radius: pq.smartAccount,
+        base: "",
+        eoa: "",
+        accountModel: "mldsa87",
+      },
+      pqBalance: "0.00",
+    });
+    void requestPqDogfoodFunding(pq.smartAccount);
+  } catch (e) {
+    console.warn("[Simple] ensurePqAddresses failed:", (e as Error).message?.slice(0, 100));
+  }
+}
+
 // ── CREATE_WALLET ──
+// One mnemonic → mainnet ECDSA SA + testnet PQ SA. Network toggle just switches view.
 async function handleCreateWallet(password: string) {
   if (!password || password.length < 12) {
     return { ok: false, error: "Password must be at least 12 characters" };
   }
+
+  await refreshNetworkServices();
 
   const { vault: existing } = await chrome.storage.local.get("vault");
   if (existing && typeof existing.ct === "string") {
@@ -395,36 +533,83 @@ async function handleCreateWallet(password: string) {
   }
 
   const mnemonic = createMnemonic();
-  const keys = deriveKeys(mnemonic);
+  const { addresses, pqAddresses } = await persistDualWallet({
+    mnemonic,
+    password,
+    storeTempMnemonic: true,
+  });
 
+  return {
+    ok: true,
+    addresses: isTestnet() ? pqAddresses : addresses,
+  };
+}
+
+type PqActivityItem = {
+  id: string;
+  type: "receive" | "send";
+  amount: string;
+  chain: string;
+  counterparty: string;
+  txHash: string;
+  timestamp: string;
+  detailUrl: string;
+  asset: string;
+  label?: string;
+};
+
+/** Always show all 6 SBC decimals on testnet. */
+function formatUnits6(raw: bigint): string {
+  const neg = raw < 0n;
+  const v = neg ? -raw : raw;
+  const whole = v / 1_000_000n;
+  const frac = (v % 1_000_000n).toString().padStart(6, "0");
+  return `${neg ? "-" : ""}${whole}.${frac}`;
+}
+
+async function appendPqActivity(item: PqActivityItem) {
+  const { pqActivity } = await chrome.storage.local.get("pqActivity");
+  const prev = (pqActivity ?? []) as PqActivityItem[];
+  if (prev.some((x) => x.id === item.id || (item.txHash && x.txHash === item.txHash && x.type === item.type))) {
+    return;
+  }
+  await chrome.storage.local.set({ pqActivity: [item, ...prev].slice(0, 50) });
+}
+
+/** Seed a new PQ SA with SBC + native RUSD from the testnet dogfood key. */
+async function requestPqDogfoodFunding(smartAccount: string) {
   try {
-    const addresses = await deriveAddresses(keys.evmPrivateKeyHex);
-    const { vault, aesKeyExported } = await encryptVault(mnemonic, password);
-
-    await chrome.storage.local.set({
-      vault,
-      addresses,
-      balance: "0.00",
+    await fundPqNative({
+      to: smartAccount as Hex,
+      amountWei: 10_000_000_000_000_000n, // 0.01 RUSD
+      funderKey: TESTNET_DOGFOOD_KEY,
     });
-
-    await chrome.storage.session.set({ aesKey: aesKeyExported, tempMnemonic: mnemonic });
-    setSignedFetchConfig(buildSignedFetchConfig(keys.evmPrivateKeyHex, addresses.eoa));
-    resetAutoLockTimer();
-
+    const sbcTx = await fundPqAccount({
+      to: smartAccount as Hex,
+      amountRaw: 10_000n, // $0.01
+      funderKey: TESTNET_DOGFOOD_KEY,
+    });
+    console.warn("[Simple] PQ dogfood funded", smartAccount);
+    await appendPqActivity({
+      id: `fund:${sbcTx}`,
+      type: "receive",
+      amount: "0.010000",
+      chain: "radius",
+      counterparty: "Faucet",
+      txHash: sbcTx,
+      timestamp: new Date().toISOString(),
+      detailUrl: `${RADIUS_TESTNET.explorer}/tx/${sbcTx}`,
+      asset: "SBC",
+      label: "Funded",
+    });
     pollBalance();
-    pollActivity();
-    tryAutoSettle();
-
-    // Fire-and-forget: fund the new wallet via lighthouse
-    requestLighthouseFunding(addresses.eoa);
-
-    return { ok: true, addresses };
-  } finally {
-    zeroKeys(keys);
+    void pollActivity();
+  } catch (e) {
+    console.warn("[Simple] PQ dogfood fund failed:", (e as Error).message?.slice(0, 120));
   }
 }
 
-/** Request $0.11 SBC from the lighthouse for a new wallet. Fire-and-forget — failures are logged but don't block. */
+/** Request faucet drip from the lighthouse. Seeds Activity so the feed isn't empty while on-chain scan catches up. */
 function requestLighthouseFunding(eoaAddress: string) {
   _originalFetch(`${LIGHTHOUSE_URL}/fund`, {
     method: "POST",
@@ -432,10 +617,32 @@ function requestLighthouseFunding(eoaAddress: string) {
     body: JSON.stringify({ address: eoaAddress }),
   })
     .then((r) => r.json())
-    .then((res: unknown) => {
-      const result = res as { ok?: boolean; reason?: string };
+    .then(async (res: unknown) => {
+      const result = res as { ok?: boolean; reason?: string; txHash?: string; funded?: string };
       if (result.ok) {
         console.warn("[Simple] Lighthouse funded new wallet");
+        const txHash = result.txHash || `fund:${eoaAddress}:${Date.now()}`;
+        const { activity } = await chrome.storage.local.get("activity");
+        const prev = (activity ?? []) as PqActivityItem[];
+        if (!prev.some((x) => x.label === "Funded" || x.txHash === txHash)) {
+          const item: PqActivityItem = {
+            id: `fund:${txHash}`,
+            type: "receive",
+            amount: (result.funded ?? "0.01").replace(/^\$/, "") || "0.01",
+            chain: "radius",
+            counterparty: "Faucet",
+            txHash,
+            timestamp: new Date().toISOString(),
+            detailUrl: txHash.startsWith("0x")
+              ? `https://brale.network/tx/radius/sbc/${txHash}`
+              : "",
+            asset: "SBC",
+            label: "Funded",
+          };
+          await chrome.storage.local.set({ activity: [item, ...prev].slice(0, 50) });
+        }
+        pollBalance();
+        void pollActivity();
       } else {
         console.warn("[Simple] Lighthouse declined:", result.reason);
       }
@@ -454,52 +661,39 @@ async function handleImportWallet(mnemonic: string, password: string) {
     return { ok: false, error: "Invalid recovery phrase" };
   }
 
+  await refreshNetworkServices();
+  const trimmed = mnemonic.trim();
+
   const { vault: existing } = await chrome.storage.local.get("vault");
   if (existing && typeof existing.ct === "string") {
     return { ok: false, error: "Wallet already exists" };
   }
 
-  const trimmed = mnemonic.trim();
-  const keys = deriveKeys(trimmed);
+  const { addresses, pqAddresses } = await persistDualWallet({
+    mnemonic: trimmed,
+    password,
+  });
 
-  try {
-    const addresses = await deriveAddresses(keys.evmPrivateKeyHex);
-    const { vault, aesKeyExported } = await encryptVault(trimmed, password);
-
-    await chrome.storage.local.set({
-      vault,
-      addresses,
-      balance: "0.00",
-    });
-
-    await chrome.storage.session.set({ aesKey: aesKeyExported });
-    setSignedFetchConfig(buildSignedFetchConfig(keys.evmPrivateKeyHex, addresses.eoa));
-    resetAutoLockTimer();
-
-    pollBalance();
-    pollActivity();
-    tryAutoSettle();
-
-    return { ok: true, addresses };
-  } finally {
-    zeroKeys(keys);
-  }
+  return {
+    ok: true,
+    addresses: isTestnet() ? pqAddresses : addresses,
+  };
 }
 
 // ── UNLOCK (with brute-force protection) ──
 async function handleUnlock(password: string) {
-  const { vault } = (await chrome.storage.local.get("vault")) as {
-    vault?: VaultCiphertext;
-  };
-  if (!vault) return { ok: false, error: "No wallet found" };
+  await refreshNetworkServices();
 
   // Check lockout state
   const lockout = await getLockout();
   const decision = canAttempt(lockout, Date.now());
 
   if (decision.wipe) {
-    await chrome.storage.local.remove(["vault", "balance", "addresses", "activity", "settling", "pendingSettle", "pendingSend", "lockout"]);
-    await chrome.storage.session.remove("aesKey");
+    await chrome.storage.local.remove([
+      "vault", "balance", "addresses", "activity", "settling", "pendingSettle", "pendingSend", "lockout",
+      "pqVault", "pqAddresses", "pqBalance", "pqActivity",
+    ]);
+    await chrome.storage.session.remove(["aesKey", "pqUnlocked"]);
     setSignedFetchConfig(null);
     return { ok: false, error: "Too many failed attempts. Wallet wiped for security." };
   }
@@ -509,14 +703,36 @@ async function handleUnlock(password: string) {
     return { ok: false, error: `Too many attempts. Try again in ${secs}s.` };
   }
 
+  const { vault } = (await chrome.storage.local.get("vault")) as {
+    vault?: VaultCiphertext;
+  };
+  if (!vault) return { ok: false, error: "No wallet found" };
+
   try {
     const { mnemonic, aesKeyExported } = await decryptVault(vault, password);
     const keys = deriveKeys(mnemonic);
 
     try {
       await chrome.storage.session.set({ aesKey: aesKeyExported });
+      await chrome.storage.session.remove("pqUnlocked");
       await setLockout(recordSuccess());
       resetAutoLockTimer();
+
+      // Ensure PQ addresses exist (new installs get both; older vaults migrate here)
+      const { pqAddresses } = await chrome.storage.local.get("pqAddresses");
+      if (!pqAddresses?.radius) {
+        const pq = await createPqWallet({ seed: pqSeedFromMnemonic(mnemonic) });
+        await chrome.storage.local.set({
+          pqAddresses: {
+            radius: pq.smartAccount,
+            base: "",
+            eoa: "",
+            accountModel: "mldsa87",
+          },
+          pqBalance: "0.00",
+        });
+        void requestPqDogfoodFunding(pq.smartAccount);
+      }
 
       // Repair stale addresses (e.g. wrong factory from older code), then poll
       await repairAddresses();
@@ -537,9 +753,13 @@ async function handleUnlock(password: string) {
       await chrome.storage.local.remove("activity");
 
       pollBalance();
-      pollActivity();
-      tryAutoSettle();
-      verifyDirectoryRegistration();
+      // Always scan activity — testnet uses on-chain PQ Transfer logs (pollPqActivity).
+      // Skipping this left the Activity feed stuck on "No transactions yet".
+      void pollActivity();
+      if (!isTestnet()) {
+        tryAutoSettle();
+        verifyDirectoryRegistration();
+      }
 
       const needsUpgrade = isLegacyPasswordLength(password);
       return { ok: true, passwordUpgradeRequired: needsUpgrade };
@@ -551,8 +771,11 @@ async function handleUnlock(password: string) {
     await setLockout(newLockout);
 
     if (newLockout.fails >= 10) {
-      await chrome.storage.local.remove(["vault", "balance", "addresses", "activity", "settling", "pendingSettle", "pendingSend", "lockout"]);
-      await chrome.storage.session.remove("aesKey");
+      await chrome.storage.local.remove([
+        "vault", "balance", "addresses", "activity", "settling", "pendingSettle", "pendingSend", "lockout",
+        "pqVault", "pqAddresses", "pqBalance", "pqActivity",
+      ]);
+      await chrome.storage.session.remove(["aesKey", "pqUnlocked"]);
       setSignedFetchConfig(null);
       return { ok: false, error: "Too many failed attempts. Wallet wiped for security." };
     }
@@ -563,7 +786,7 @@ async function handleUnlock(password: string) {
 
 // ── AUTO-LOCK — clears session key, requires password to re-enter ──
 async function handleLock() {
-  await chrome.storage.session.remove("aesKey");
+  await chrome.storage.session.remove(["aesKey", "pqUnlocked"]);
   setSignedFetchConfig(null);
   chrome.alarms.clear(AUTO_LOCK_ALARM);
 }
@@ -625,7 +848,22 @@ async function handleSubmitFeedback(message: string, type?: string, screenshot?:
 
 // ── GET_STATE ──
 async function handleGetState() {
-  const { vault, balance, addresses, activity, settling, pendingSend, username, paylinkHolds } = await chrome.storage.local.get([
+  await refreshNetworkServices();
+  const { aesKey } = await chrome.storage.session.get("aesKey");
+
+  const {
+    vault,
+    balance,
+    addresses,
+    activity,
+    settling,
+    pendingSend,
+    username,
+    paylinkHolds,
+    pqAddresses,
+    pqBalance,
+    pqActivity,
+  } = await chrome.storage.local.get([
     "vault",
     "balance",
     "addresses",
@@ -634,6 +872,9 @@ async function handleGetState() {
     "pendingSend",
     "username",
     "paylinkHolds",
+    "pqAddresses",
+    "pqBalance",
+    "pqActivity",
   ]);
 
   const validVault = vault && typeof vault.ct === "string";
@@ -641,7 +882,29 @@ async function handleGetState() {
     await chrome.storage.local.remove(["vault", "balance", "addresses"]);
   }
 
-  const { aesKey } = await chrome.storage.session.get("aesKey");
+  // One vault = both networks. Toggle only changes which address/balance we surface.
+  if (isTestnet()) {
+    const act = validVault ? ((pqActivity as PqActivityItem[] | undefined) ?? []) : [];
+    // If unlocked with a PQ SA but no activity yet, kick a scan now (storage
+    // listener + next GET_STATE will paint the feed).
+    if (validVault && aesKey && pqAddresses?.radius && act.length === 0) {
+      void pollActivity();
+    }
+    return {
+      hasWallet: !!validVault,
+      isUnlocked: !!aesKey,
+      balance: validVault ? (pqBalance ?? "0.00") : "0.00",
+      addresses: validVault ? (pqAddresses ?? null) : null,
+      activity: act,
+      settling: null,
+      pendingSend: null,
+      username: validVault ? (username ?? undefined) : undefined,
+      paylinkHolds: "0",
+      network: "testnet" as const,
+      accountModel: "mldsa87" as const,
+    };
+  }
+
   return {
     hasWallet: !!validVault,
     isUnlocked: !!aesKey,
@@ -652,7 +915,23 @@ async function handleGetState() {
     pendingSend: validVault ? (pendingSend ?? null) : null,
     username: validVault ? (username ?? undefined) : undefined,
     paylinkHolds: validVault ? (paylinkHolds ?? "0") : "0",
+    network: "mainnet" as const,
+    accountModel: "ecdsa-simple" as const,
   };
+}
+
+/** Switch mainnet ↔ testnet without locking — both wallets share one vault. */
+async function handleSetNetwork(raw: string) {
+  const next: ExtNetworkName = raw === "testnet" ? "testnet" : "mainnet";
+  await setStoredNetwork(next);
+  await refreshNetworkServices();
+  if (next === "testnet") {
+    await ensurePqAddressesFromSession();
+  }
+  pollBalance();
+  pollActivity();
+  console.warn(`[Simple] Network set to ${next} (session kept)`);
+  return { ok: true, network: next };
 }
 
 // ── GET_ACTIVITY ──
@@ -685,6 +964,12 @@ async function handleUpgradePassword(oldPassword: string, newPassword: string) {
 async function handleSend(to: string, amount: string) {
   if (!/^0x[0-9a-fA-F]{40}$/.test(to)) {
     return { ok: false, error: "Invalid recipient address" };
+  }
+
+  await refreshNetworkServices();
+
+  if (isTestnet()) {
+    return handleSendPq(to, amount);
   }
 
   // Block send if there's a pending UserOp
@@ -727,9 +1012,68 @@ async function handleSend(to: string, amount: string) {
   }
 }
 
+/** Send SBC from the PQ smart account via self-handleOps (dogfood submitter). */
+async function handleSendPq(to: string, amount: string) {
+  const { aesKey } = await chrome.storage.session.get("aesKey");
+  if (!aesKey) return { ok: false, error: "Wallet is locked" };
+
+  const { vault } = (await chrome.storage.local.get("vault")) as { vault?: VaultCiphertext };
+  if (!vault) return { ok: false, error: "No wallet" };
+
+  const mnemonic = await decryptVaultWithKey(vault, aesKey);
+  const seed = pqSeedFromMnemonic(mnemonic);
+  const wallet = await createPqWallet({ seed });
+
+  const amountRaw = BigInt(Math.round(parseFloat(amount) * 1e6));
+  if (!(amountRaw > 0n)) return { ok: false, error: "Invalid amount" };
+
+  try {
+    const result = await sendPqSbc({
+      wallet,
+      to: to as Hex,
+      amountRaw,
+      submitterKey: TESTNET_DOGFOOD_KEY,
+    });
+    await appendPqActivity({
+      id: `send:${result.txHash}`,
+      type: "send",
+      amount: formatUnits6(amountRaw),
+      chain: "radius",
+      counterparty: to,
+      txHash: result.txHash,
+      timestamp: new Date().toISOString(),
+      detailUrl: `${RADIUS_TESTNET.explorer}/tx/${result.txHash}`,
+      asset: "SBC",
+    });
+    resetAutoLockTimer();
+    pollBalance();
+    void pollActivity();
+    return {
+      ok: true,
+      success: true,
+      txHash: result.txHash,
+      userOpHash: result.userOpHash,
+    };
+  } catch (e) {
+    return { ok: false, error: (e as Error).message?.slice(0, 160) ?? "Send failed" };
+  }
+}
+
 // ── Balance polling ──
 async function pollBalance() {
   try {
+    await refreshNetworkServices();
+
+    if (isTestnet()) {
+      const { pqAddresses } = await chrome.storage.local.get("pqAddresses");
+      if (!pqAddresses?.radius) return;
+      const raw = await getPqBalance(pqAddresses.radius as Hex);
+      // Full 6-decimal precision on testnet (dogfood amounts are tiny).
+      const pqBalance = formatUnits6(raw);
+      await chrome.storage.local.set({ pqBalance });
+      return;
+    }
+
     const { addresses } = await chrome.storage.local.get("addresses");
     if (!addresses?.radius) return;
 
@@ -756,6 +1100,32 @@ async function pollBalance() {
     } catch { /* lighthouse unavailable — fall back to on-chain SA balance */ }
 
     await chrome.storage.local.set({ balance, paylinkHolds });
+
+    // If we have dollars but no Activity rows yet (common right after faucet —
+    // /fund doesn't write lighthouse history KV), seed a Funded line so Home
+    // isn't stuck on "No transactions yet".
+    const balNum = parseFloat(balance);
+    if (Number.isFinite(balNum) && balNum > 0) {
+      const { activity } = await chrome.storage.local.get("activity");
+      const prev = (activity ?? []) as PqActivityItem[];
+      if (prev.length === 0) {
+        await chrome.storage.local.set({
+          activity: [{
+            id: `funded-stub:${addresses.radius}`,
+            type: "receive",
+            amount: balance,
+            chain: "radius",
+            counterparty: "Faucet",
+            txHash: "",
+            timestamp: new Date().toISOString(),
+            detailUrl: "",
+            asset: "SBC",
+            label: "Funded",
+          }],
+        });
+        void pollActivity(); // upgrade stub with on-chain/lighthouse rows when available
+      }
+    }
   } catch (e) {
     console.warn("[Simple] Balance poll failed:", e);
   }
@@ -764,6 +1134,12 @@ async function pollBalance() {
 // ── Activity polling ──
 async function pollActivity() {
   try {
+    await refreshNetworkServices();
+    if (isTestnet()) {
+      await pollPqActivity();
+      return;
+    }
+
     const { addresses, activity: cachedActivity } = await chrome.storage.local.get([
       "addresses",
       "activity",
@@ -797,6 +1173,142 @@ async function pollActivity() {
   }
 }
 
+/** Testnet activity: on-chain SBC Transfer logs + local cache (no Brale). */
+async function pollPqActivity() {
+  const { pqAddresses, pqActivity: cached } = await chrome.storage.local.get([
+    "pqAddresses",
+    "pqActivity",
+  ]);
+  if (!pqAddresses?.radius) {
+    console.warn("[Simple] pollPqActivity: no pqAddresses.radius");
+    return;
+  }
+
+  const { createPublicClient, http, parseAbiItem, getAddress } = await import("viem");
+  const client = createPublicClient({
+    transport: http(RADIUS_TESTNET.rpc),
+  });
+  const transferEvent = parseAbiItem(
+    "event Transfer(address indexed from, address indexed to, uint256 value)",
+  );
+  // Checksum SA + token — eth_getLogs topic matching is picky about encoding
+  let sa: `0x${string}`;
+  let sbc: `0x${string}`;
+  try {
+    sa = getAddress(pqAddresses.radius);
+    sbc = getAddress(RADIUS_TESTNET.sbc);
+  } catch (e) {
+    console.warn("[Simple] pollPqActivity bad address:", (e as Error).message?.slice(0, 80));
+    return;
+  }
+  const current = await client.getBlockNumber();
+  // Radius testnet block numbers are ms timestamps; RPC caps ~1M ms (~15 min).
+  // Scan in 14-minute chunks walking back ~24h so faucet + sends still show.
+  const CHUNK = 840_000n;
+  const LOOKBACK = 86_400_000n; // ~24h
+  const earliest = current > LOOKBACK ? current - LOOKBACK : 0n;
+
+  const dogfood = TESTNET_DOGFOOD_EOA.toLowerCase();
+  const fromChain: PqActivityItem[] = [];
+  const seenTx = new Set<string>();
+  const prev = (cached ?? []) as PqActivityItem[];
+
+  async function persist() {
+    const byId = new Map<string, PqActivityItem>();
+    for (const item of [...fromChain, ...prev]) {
+      if (!byId.has(item.id)) byId.set(item.id, item);
+    }
+    const byTx = new Map<string, PqActivityItem>();
+    for (const item of byId.values()) {
+      const key = `${item.txHash}:${item.type}`;
+      const existing = byTx.get(key);
+      if (!existing || (item.amount.includes(".") && item.amount.split(".")[1]?.length === 6)) {
+        byTx.set(key, item);
+      }
+    }
+    const merged = [...byTx.values()].sort(
+      (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime(),
+    );
+    await chrome.storage.local.set({ pqActivity: merged.slice(0, 100) });
+  }
+
+  let chunks = 0;
+  for (let toBlock = current; toBlock > earliest; ) {
+    const fromBlock = toBlock > CHUNK ? toBlock - CHUNK : earliest;
+    try {
+      const [inLogs, outLogs] = await Promise.all([
+        client.getLogs({
+          address: sbc,
+          event: transferEvent,
+          args: { to: sa },
+          fromBlock,
+          toBlock,
+        }),
+        client.getLogs({
+          address: sbc,
+          event: transferEvent,
+          args: { from: sa },
+          fromBlock,
+          toBlock,
+        }),
+      ]);
+
+      let added = 0;
+      for (const log of inLogs) {
+        if (!log.args.from || log.args.value == null || !log.transactionHash) continue;
+        const id = `${log.transactionHash}:in:${log.args.value}`;
+        if (seenTx.has(id)) continue;
+        seenTx.add(id);
+        added++;
+        const from = (log.args.from as string).toLowerCase();
+        const isFaucet = from === dogfood;
+        fromChain.push({
+          id,
+          type: "receive",
+          amount: formatUnits6(log.args.value as bigint),
+          chain: "radius",
+          counterparty: isFaucet ? "Faucet" : (log.args.from as string),
+          txHash: log.transactionHash,
+          timestamp: new Date(Number(log.blockNumber)).toISOString(),
+          detailUrl: `${RADIUS_TESTNET.explorer}/tx/${log.transactionHash}`,
+          asset: "SBC",
+          label: isFaucet ? "Funded" : undefined,
+        });
+      }
+      for (const log of outLogs) {
+        if (!log.args.to || log.args.value == null || !log.transactionHash) continue;
+        const id = `${log.transactionHash}:out:${log.args.value}`;
+        if (seenTx.has(id)) continue;
+        seenTx.add(id);
+        added++;
+        fromChain.push({
+          id,
+          type: "send",
+          amount: formatUnits6(log.args.value as bigint),
+          chain: "radius",
+          counterparty: log.args.to as string,
+          txHash: log.transactionHash,
+          timestamp: new Date(Number(log.blockNumber)).toISOString(),
+          detailUrl: `${RADIUS_TESTNET.explorer}/tx/${log.transactionHash}`,
+          asset: "SBC",
+        });
+      }
+      // Paint the UI as soon as the newest chunk finds anything
+      if (added > 0) await persist();
+    } catch (e) {
+      console.warn("[Simple] pollPqActivity chunk failed:", (e as Error).message?.slice(0, 100));
+    }
+    chunks++;
+    // Stop early once we have recent history — don't burn the SW on a full-day scan
+    if (fromChain.length > 0 && chunks >= 8) break;
+    if (fromBlock === earliest) break;
+    toBlock = fromBlock > 0n ? fromBlock - 1n : 0n;
+  }
+
+  console.warn(`[Simple] pollPqActivity ${sa}: ${fromChain.length} on-chain transfers (${chunks} chunks)`);
+  await persist();
+}
+
 // ── Auto-settle ──
 let settleInProgress = false;
 // Track consolidation failures to avoid retrying every 20s when EIP-3009 isn't supported.
@@ -820,6 +1332,12 @@ async function getKeys(aesKey: JsonWebKey): Promise<DerivedKeys> {
 
 async function tryAutoSettle() {
   if (settleInProgress) return;
+  await refreshNetworkServices();
+  // Base Sepolia → Radius PQ settle is available via settle-test, but the
+  // extension auto-settle path still assumes an ECDSA Base SA + mainnet AA.
+  // Skip until that path is PQ/Sepolia-aware.
+  if (isTestnet()) return;
+
   settleInProgress = true;
 
   try {
@@ -943,9 +1461,6 @@ async function tryAutoSettle() {
 
 // ── Username registration ──
 
-const SIMPLE_DIRECTORY_URL = "https://directory.superdupersimple.com";
-const LIGHTHOUSE_URL = "https://api.superdupersimple.com";
-
 /** Sign a message with the unlocked wallet key (EIP-191 personal_sign, internal use) */
 async function signMessageInternal(message: string): Promise<string> {
   const keys = await getUnlockedKeys();
@@ -974,7 +1489,8 @@ async function handleRegisterUsername(username: string) {
   const signature = await signMessageInternal(message);
 
   try {
-    const res = await _originalFetch(`${SIMPLE_DIRECTORY_URL}/register`, {
+    const directoryUrl = servicesForNetwork(ACTIVE_NETWORK).directory;
+    const res = await _originalFetch(`${directoryUrl}/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ username, walletAddress, signature }),
@@ -1002,7 +1518,8 @@ async function verifyDirectoryRegistration() {
     const { username, addresses } = await chrome.storage.local.get(["username", "addresses"]);
     if (!username || !addresses?.eoa) return;
 
-    const res = await _originalFetch(`${SIMPLE_DIRECTORY_URL}/resolve/${encodeURIComponent(username)}`);
+    const directoryUrl = servicesForNetwork(ACTIVE_NETWORK).directory;
+    const res = await _originalFetch(`${directoryUrl}/resolve/${encodeURIComponent(username)}`);
     if (res.ok) {
       const data = await res.json() as { routes?: { destination: string }[] };
       const dest = data.routes?.[0]?.destination?.toLowerCase();
@@ -1206,24 +1723,48 @@ async function requestApproval(method: string, params: unknown, origin: string):
   });
 }
 
+/** Active chain for dApp provider — follows extension network toggle. */
+function dappChain(): { chainIdHex: string; chainIdDec: string; rpc: string } {
+  const net = networkProfile(ACTIVE_NETWORK);
+  return {
+    chainIdHex: net.chainIdHex,
+    chainIdDec: String(net.chainId),
+    rpc: net.rpc,
+  };
+}
+
+/**
+ * Address shown to dApps. Always the ECDSA EOA — Privy / SIWE and personal_sign
+ * require a secp256k1 signer. On testnet the PQ SA is the balance account of
+ * record in the extension UI; explorers should be opened at that SA address
+ * (activity detailUrl → testnet.radiustech.xyz).
+ */
+async function dappAccountAddress(): Promise<string | null> {
+  const { addresses } = await chrome.storage.local.get("addresses");
+  return addresses?.eoa ?? null;
+}
+
 /** Handle a dApp JSON-RPC request from the content script */
 async function handleDappRequest(
   method: string,
   params: unknown,
   origin: string,
 ): Promise<unknown> {
+  await refreshNetworkServices();
   const { addresses } = await chrome.storage.local.get("addresses");
   const { aesKey } = await chrome.storage.session.get("aesKey");
   const isUnlocked = !!aesKey;
   const eoaAddress = addresses?.eoa;
+  const displayAddress = await dappAccountAddress();
+  const chain = dappChain();
 
   switch (method) {
     case "eth_requestAccounts": {
       // If already unlocked and already connected, return immediately
-      if (isUnlocked && eoaAddress) {
+      if (isUnlocked && displayAddress) {
         const connected = await getConnectedOrigins();
         if (connected.has(origin)) {
-          return [eoaAddress];
+          return [displayAddress];
         }
       }
 
@@ -1237,29 +1778,29 @@ async function handleDappRequest(
       await requestApproval("eth_requestAccounts", { origin }, origin);
 
       // After approval, re-read state (user may have unlocked during the flow)
-      const { addresses: postAddrs } = await chrome.storage.local.get("addresses");
       const { aesKey: postKey } = await chrome.storage.session.get("aesKey");
-      if (!postKey || !postAddrs?.eoa) {
+      const postDisplay = await dappAccountAddress();
+      if (!postKey || !postDisplay) {
         throw Object.assign(new Error("Wallet is locked"), { code: 4100 });
       }
 
       const connected = await getConnectedOrigins();
       connected.add(origin);
       await saveConnectedOrigins(connected);
-      return [postAddrs.eoa];
+      return [postDisplay];
     }
 
     case "eth_accounts": {
-      if (!isUnlocked || !eoaAddress) return [];
+      if (!isUnlocked || !displayAddress) return [];
       const connected = await getConnectedOrigins();
-      return connected.has(origin) ? [eoaAddress] : [];
+      return connected.has(origin) ? [displayAddress] : [];
     }
 
     case "eth_chainId":
-      return "0xb0a1f"; // Radius: 723487
+      return chain.chainIdHex;
 
     case "net_version":
-      return "723487";
+      return chain.chainIdDec;
 
     case "personal_sign": {
       if (!isUnlocked || !eoaAddress) {
@@ -1316,17 +1857,34 @@ async function handleDappRequest(
 
     case "wallet_switchEthereumChain": {
       const [{ chainId }] = params as [{ chainId: string }];
-      if (chainId !== "0xb0a1f") {
-        throw Object.assign(new Error("Simple only supports Radius (chainId 723487)"), { code: 4902 });
+      const wanted = (chainId || "").toLowerCase();
+      // Accept the active network's chain, or the other Radius net (auto-switch).
+      if (wanted === chain.chainIdHex.toLowerCase()) return null;
+      if (wanted === "0xb0a1f") {
+        // dApp asked for mainnet
+        if (ACTIVE_NETWORK !== "mainnet") await handleSetNetwork("mainnet");
+        return null;
       }
-      return null;
+      if (wanted === "0x11a98") {
+        if (ACTIVE_NETWORK !== "testnet") await handleSetNetwork("testnet");
+        return null;
+      }
+      throw Object.assign(
+        new Error(`Simple only supports Radius (mainnet 723487 / testnet 72344), got ${chainId}`),
+        { code: 4902 },
+      );
     }
 
     case "wallet_addEthereumChain": {
-      throw Object.assign(new Error("Simple only supports Radius"), { code: 4902 });
+      // Allow adding either Radius net; switch to it.
+      const [{ chainId }] = (params as [{ chainId?: string }] ) ?? [{}];
+      if (!chainId) {
+        throw Object.assign(new Error("Simple only supports Radius"), { code: 4902 });
+      }
+      return handleDappRequest("wallet_switchEthereumChain", [{ chainId }], origin);
     }
 
-    // Read-only RPC methods — proxy to Radius
+    // Read-only RPC methods — proxy to the active Radius network
     case "eth_blockNumber":
     case "eth_getBalance":
     case "eth_getCode":
@@ -1336,7 +1894,7 @@ async function handleDappRequest(
     case "eth_call":
     case "eth_estimateGas":
     case "eth_gasPrice": {
-      const res = await fetch("https://rpc.radiustech.xyz", {
+      const res = await fetch(chain.rpc, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", method, params, id: 1 }),

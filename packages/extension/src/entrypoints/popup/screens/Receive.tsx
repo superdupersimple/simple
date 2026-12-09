@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { ArrowLeft, Copy, Check } from "lucide-react";
 import { QRCodeSVG } from "qrcode.react";
 
@@ -6,11 +6,20 @@ export function Receive({
   addresses,
   onBack,
 }: {
-  addresses: { radius: string; base: string; eoa: string } | null;
+  addresses: { radius: string; base: string; eoa: string; accountModel?: string } | null;
   onBack: () => void;
 }) {
   const [copied, setCopied] = useState(false);
-  const address = addresses?.eoa ?? "";
+  const [network, setNetwork] = useState<"mainnet" | "testnet">("mainnet");
+  useEffect(() => {
+    chrome.storage.local.get("network", ({ network }) => {
+      setNetwork(network === "testnet" ? "testnet" : "mainnet");
+    });
+  }, []);
+
+  // Account of record = Radius SA (PQ SA on testnet). Never show a signer key.
+  const address = addresses?.radius ?? "";
+  const isPq = network === "testnet" || addresses?.accountModel === "mldsa87";
 
   const handleCopy = () => {
     if (!address) return;
@@ -70,16 +79,19 @@ export function Receive({
           <div className="flex flex-wrap gap-2">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-green-50 border border-green-200 rounded-full text-xs font-medium text-green-800">
               <span className="w-1.5 h-1.5 bg-green-500 rounded-full" />
-              Dollars
+              {isPq ? "SBC on Radius testnet" : "Dollars"}
               <span className="text-green-600 font-normal">· primary</span>
             </span>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-full text-xs font-medium text-blue-700">
-              USDC on Base
-            </span>
+            {!isPq && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-full text-xs font-medium text-blue-700">
+                USDC on Base
+              </span>
+            )}
           </div>
           <p className="text-sm text-text-secondary leading-relaxed">
-            Send dollars to this address. They'll appear in your
-            balance automatically.
+            {isPq
+              ? "This is your post-quantum smart account. Only the SA address is shown — send SBC on Radius testnet here."
+              : "Send dollars to this address. They'll appear in your balance automatically."}
           </p>
         </div>
       </div>

@@ -16,3 +16,21 @@ MCP_SERVER_URL = "https://mcp.superdupersimple.com/mcp"
 [[kv_namespaces]]
 binding = "OAUTH_KV"
 id = "15c67c3b20f741db90cb59f3177817b9"
+
+# ── Testnet auth (post-quantum) — `wrangler deploy --env test` ──
+# Additive. Separate OAUTH_KV so testnet sessions never mix with production.
+# Provision: `wrangler kv namespace create OAUTH_KV --env test` then replace id.
+[env.test]
+name = "simple-auth-test"
+routes = [
+  { pattern = "auth-test.superdupersimple.com", custom_domain = true }
+]
+
+[env.test.vars]
+NETWORK = "testnet"
+ISSUER = "https://auth-test.superdupersimple.com"
+MCP_SERVER_URL = "https://mcp-test.superdupersimple.com/mcp"
+
+[[env.test.kv_namespaces]]
+binding = "OAUTH_KV"
+id = "REPLACE_WITH_TESTNET_OAUTH_KV_ID"

@@ -26,3 +26,31 @@ service = "simple-lighthouse"
 [[services]]
 binding = "DIRECTORY_SERVICE"
 service = "simple-directory"
+
+# ── Testnet MCP (post-quantum) — `wrangler deploy --env test` ──
+# Additive. Same tools, pointed at the -test lighthouse/auth/directory. The MCP
+# surface stamps networkLabel so agents see "testnet (post-quantum · ML-DSA-87)".
+[env.test]
+name = "simple-mcp-test"
+routes = [
+  { pattern = "mcp-test.superdupersimple.com", custom_domain = true }
+]
+
+[env.test.vars]
+NETWORK = "testnet"
+AUTH_SERVER_URL = "https://auth-test.superdupersimple.com"
+MCP_SERVER_URL = "https://mcp-test.superdupersimple.com/mcp"
+LIGHTHOUSE_URL = "https://api-test.superdupersimple.com"
+DIRECTORY_URL = "https://directory-test.superdupersimple.com"
+
+[[env.test.services]]
+binding = "AUTH_SERVER"
+service = "simple-auth-test"
+
+[[env.test.services]]
+binding = "LIGHTHOUSE_SERVICE"
+service = "simple-lighthouse-test"
+
+[[env.test.services]]
+binding = "DIRECTORY_SERVICE"
+service = "simple-directory-test"

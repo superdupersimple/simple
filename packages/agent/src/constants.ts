@@ -1,18 +1,38 @@
 /**
  * Network constants for the Simple agent SDK.
- * All addresses are on Radius (chain ID 723487).
+ *
+ * These top-level constants are the **mainnet** defaults (Radius chain 723487)
+ * and are kept for backward compatibility — existing imports get the exact same
+ * values. They are derived from the mainnet network profile so there is a single
+ * source of truth (see `./networks`). For network-aware code, prefer importing a
+ * profile via `resolveNetwork()` / `activeNetwork()`.
  */
 import type { Hex } from "viem";
+import { MAINNET } from "./networks";
 
-export const CHAIN_ID = 723487;
-export const RADIUS_RPC = "https://rpc.radiustech.xyz";
-export const RELAY_URL = "https://relay.superdupersimple.com/rpc/radius";
-export const LIGHTHOUSE_URL = "https://api.superdupersimple.com";
-export const DIRECTORY_URL = "https://directory.superdupersimple.com";
+export {
+  MAINNET,
+  TESTNET,
+  AGENT_NETWORKS,
+  resolveNetwork,
+  activeNetwork,
+  normalizeNetworkName,
+  isPostQuantum,
+  networkLabel,
+  networkBadge,
+  type AgentNetwork,
+  type RadiusNetworkName,
+} from "./networks";
 
-export const SBC: Hex = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb";
-export const ENTRY_POINT: Hex = "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F";
-export const FACTORY: Hex = "0x7d8fB3E53d345601a02C3214e314f28668510b03";
+export const CHAIN_ID = MAINNET.chainId;
+export const RADIUS_RPC = MAINNET.rpc;
+export const RELAY_URL = MAINNET.relay;
+export const LIGHTHOUSE_URL = MAINNET.lighthouse;
+export const DIRECTORY_URL = MAINNET.directory;
+
+export const SBC: Hex = MAINNET.sbc;
+export const ENTRY_POINT: Hex = MAINNET.entryPoint;
+export const FACTORY: Hex = MAINNET.factory as Hex;
 
 /** Gas ceilings — always set these to avoid AA95 on new accounts */
 export const GAS_CEILINGS = {

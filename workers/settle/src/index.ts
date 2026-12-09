@@ -1,9 +1,13 @@
 /**
- * Simple Settle Worker — Cross-chain Base → Radius via swap.stablecoin.xyz
+ * Simple Settle Worker — Cross-chain Base → Radius via Brale swap
+ *
+ * Mainnet: Base 8453 → Radius 723487 via https://swap.stablecoin.xyz
+ * Testnet: Base Sepolia 84532 → Radius 72344 via Brale swap testnet
+ *          (https://better-intents-ui-testnet.stablecoinxyz.workers.dev)
  *
  * Watches for stablecoin deposits on Base (USDC, SBC) and settles them to
- * SBC on Radius through the swap escrow. Fully gasless — the paymaster
- * sponsors the Base UserOp, the solver delivers on Radius.
+ * SBC on Radius through the swap escrow. On mainnet the paymaster sponsors
+ * the Base UserOp; on testnet Brale reports gasless:false (AA may reject).
  *
  * Endpoints:
  *   GET  /check/:eoa       — detect unsettled Base balances
@@ -24,6 +28,11 @@ import {
   parseAbi,
   type Hex,
 } from "viem";
+import {
+  settleConfigFor,
+  permitDomainsFor,
+  type SettleNetworkConfig,
+} from "./config";
 
 interface Env {
   SETTLE_KV: KVNamespace;
@@ -32,20 +41,10 @@ interface Env {
   RADIUS_RPC: string;
   RELAY_URL: string;
   RELAY_SERVICE?: Fetcher;
+  NETWORK?: string; // "testnet" → Base Sepolia + Brale swap testnet
 }
 
 // ── Constants ──
-
-const SWAP_API = "https://swap.stablecoin.xyz";
-const BASE_CHAIN_ID = 8453;
-const BASE_ENTRY_POINT = "0x0000000071727De22E5E9d8BAf0edAc6f37da032" as const;
-const BASE_SA_FACTORY = "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985" as const;
-const RADIUS_FACTORY = "0x7d8fB3E53d345601a02C3214e314f28668510b03" as const;
-
-const SETTLEABLE_TOKENS: { symbol: string; address: Hex; decimals: number }[] = [
-  { symbol: "USDC", address: "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913", decimals: 6 },
-  { symbol: "SBC", address: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798", decimals: 18 },
-];
 
 const PERMIT_TYPES = {
   Permit: [
@@ -56,11 +55,6 @@ const PERMIT_TYPES = {
     { name: "deadline", type: "uint256" },
   ],
 } as const;
-
-const BASE_PERMIT_DOMAINS: Record<string, { name: string; version: string }> = {
-  "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": { name: "USD Coin", version: "2" },
-  "0xfdcc3dd6671eab0709a4c0f3f53de9a333d80798": { name: "Stable Coin", version: "1" },
-};
 
 const escrowOpenAbi = parseAbi([
   "function open((address settlementContract, address swapper, uint256 nonce, uint256 originChainId, uint256 initiateDeadline, uint256 fillDeadline, bytes32 orderDataType, bytes orderData) order, bytes signature, bytes fillerData) external",
@@ -153,10 +147,15 @@ export class SettleWorkflow implements DurableObject {
 
 // ── Helpers ──
 
-function createBaseClient() {
-  const rpcs = ["https://base-rpc.publicnode.com", "https://base-mainnet.public.blastapi.io", "https://mainnet.base.org"];
+function createBaseClient(cfg: SettleNetworkConfig) {
+  const rpcs = cfg.baseRpcs;
   return createPublicClient({
-    chain: { id: BASE_CHAIN_ID, name: "Base", nativeCurrency: { name: "ETH", symbol: "ETH", decimals: 18 }, rpcUrls: { default: { http: [rpcs[0]] } } },
+    chain: {
+      id: cfg.baseChainId,
+      name: cfg.baseName,
+      nativeCurrency: { name: "ETH", symbol: "ETH", decimals: 18 },
+      rpcUrls: { default: { http: [rpcs[0]] } },
+    },
     transport: fallback(rpcs.map((url) => http(url, { timeout: 10_000, retryCount: 1 }))),
   });
 }
@@ -166,13 +165,27 @@ function getPrivateKey(env: Env): Hex {
   return (key.startsWith("0x") ? key : `0x${key}`) as Hex;
 }
 
-async function deriveRadiusSA(eoaAddress: Hex, radiusRpc: string): Promise<Hex> {
+/** Derive ECDSA SimpleAccount on Radius mainnet. Testnet PQ SAs require an
+ * explicit `radiusAddress` (factory needs the ML-DSA public key). */
+async function deriveRadiusSA(
+  eoaAddress: Hex,
+  radiusRpc: string,
+  cfg: SettleNetworkConfig,
+): Promise<Hex> {
+  if (!cfg.radiusFactory) {
+    throw new Error("radius_address_required");
+  }
   const client = createPublicClient({
-    chain: { id: 723487, name: "Radius", nativeCurrency: { name: "RUSD", symbol: "RUSD", decimals: 18 }, rpcUrls: { default: { http: [radiusRpc] } } },
+    chain: {
+      id: cfg.radiusChainId,
+      name: "Radius",
+      nativeCurrency: { name: "RUSD", symbol: "RUSD", decimals: 18 },
+      rpcUrls: { default: { http: [radiusRpc] } },
+    },
     transport: http(radiusRpc),
   });
   return await client.readContract({
-    address: RADIUS_FACTORY,
+    address: cfg.radiusFactory,
     abi: factoryAbi,
     functionName: "getAddress",
     args: [eoaAddress, 0n],
@@ -237,7 +250,20 @@ const app = new Hono<{ Bindings: Env }>();
 app.use("*", cors());
 
 // GET /health
-app.get("/health", (c) => c.json({ ok: true, service: "settle", ts: Date.now() }));
+app.get("/health", (c) => {
+  const cfg = settleConfigFor(c.env);
+  return c.json({
+    ok: true,
+    service: "settle",
+    network: cfg.name,
+    swapApi: cfg.swapApi,
+    baseChainId: cfg.baseChainId,
+    base: cfg.baseName,
+    gasless: cfg.gasless,
+    radiusChainId: cfg.radiusChainId,
+    ts: Date.now(),
+  });
+});
 
 // GET /check/:eoa — detect unsettled Base balances
 app.get("/check/:eoa", async (c) => {
@@ -246,11 +272,12 @@ app.get("/check/:eoa", async (c) => {
     return c.json({ ok: false, reason: "invalid_address" }, 400);
   }
 
+  const cfg = settleConfigFor(c.env);
   try {
-    const baseClient = createBaseClient();
+    const baseClient = createBaseClient(cfg);
 
     const results = await Promise.all(
-      SETTLEABLE_TOKENS.map(async (token) => {
+      cfg.tokens.map(async (token) => {
         const balance = await baseClient.readContract({
           address: token.address,
           abi: erc20Abi,
@@ -274,16 +301,19 @@ app.get("/check/:eoa", async (c) => {
       });
 
     const totalUsd = tokens.reduce((sum, t) => sum + parseFloat(t.usdAmount), 0);
+    const gasHint = cfg.gasless ? " — gasless." : " (Base Sepolia; gas sponsorship may be unavailable).";
 
     return c.json({
       ok: true,
       eoa,
+      network: cfg.name,
       chain: "base",
+      chainId: cfg.baseChainId,
       tokens,
       totalUsd: totalUsd.toFixed(2),
       hint: tokens.length > 0
-        ? `You have $${totalUsd.toFixed(2)} on Base. Call POST /prepare to swap it to SBC on Radius — gasless.`
-        : "No unsettled balances on Base.",
+        ? `You have $${totalUsd.toFixed(2)} on ${cfg.baseName}. Call POST /prepare to swap it to SBC on Radius${gasHint}`
+        : `No unsettled balances on ${cfg.baseName}.`,
     });
   } catch (e) {
     return c.json({ ok: false, reason: "check_failed", error: (e as Error).message }, 500);
@@ -297,13 +327,27 @@ app.post("/prepare", async (c) => {
     return c.json({ ok: false, reason: "missing_from", hint: 'POST {"from":"0x<your_eoa>"}' }, 400);
   }
 
+  const cfg = settleConfigFor(c.env);
   const eoaAddress = body.from.toLowerCase() as Hex;
+  const permitDomains = permitDomainsFor(cfg);
+
+  // Testnet PQ SAs can't be derived from EOA alone — require the holding address.
+  if (cfg.name === "testnet" && !body.radiusAddress) {
+    return c.json({
+      ok: false,
+      reason: "radius_address_required",
+      hint: 'On testnet pass your PQ smart-account address: POST {"from":"0x<eoa>","radiusAddress":"0x<pq_sa>"}',
+    }, 400);
+  }
+  if (body.radiusAddress && !/^0x[0-9a-fA-F]{40}$/.test(body.radiusAddress)) {
+    return c.json({ ok: false, reason: "invalid_radius_address" }, 400);
+  }
 
   try {
-    const baseClient = createBaseClient();
+    const baseClient = createBaseClient(cfg);
 
     const balances = await Promise.all(
-      SETTLEABLE_TOKENS.map(async (token) => {
+      cfg.tokens.map(async (token) => {
         const bal = await baseClient.readContract({
           address: token.address,
           abi: erc20Abi,
@@ -320,7 +364,11 @@ app.post("/prepare", async (c) => {
       : balances.filter((t) => t.balance > 0n).sort((a, b) => b.usdAmount - a.usdAmount)[0];
 
     if (!chosen || chosen.balance === 0n) {
-      return c.json({ ok: false, reason: "nothing_to_settle", hint: "No settleable tokens found on Base for this EOA." }, 400);
+      return c.json({
+        ok: false,
+        reason: "nothing_to_settle",
+        hint: `No settleable tokens found on ${cfg.baseName} for this EOA.`,
+      }, 400);
     }
 
     if (chosen.usdAmount < 0.001) {
@@ -329,19 +377,19 @@ app.post("/prepare", async (c) => {
 
     // Derive Base SA address
     const baseSA = await baseClient.readContract({
-      address: BASE_SA_FACTORY,
+      address: cfg.baseSaFactory,
       abi: factoryAbi,
       functionName: "getAddress",
       args: [eoaAddress, 0n],
     }) as Hex;
 
-    // Derive Radius SA for the recipient
+    // Radius recipient: explicit address, else ECDSA SA (mainnet only)
     const radiusSA = body.radiusAddress
       ? body.radiusAddress.toLowerCase() as Hex
-      : await deriveRadiusSA(eoaAddress, c.env.RADIUS_RPC);
+      : await deriveRadiusSA(eoaAddress, c.env.RADIUS_RPC, cfg);
 
-    // Build cross-chain order
-    const buildRes = await fetch(`${SWAP_API}/api/xchain/evm-origin/open/build`, {
+    // Build cross-chain order against the network's Brale swap host
+    const buildRes = await fetch(`${cfg.swapApi}/api/xchain/evm-origin/open/build`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -379,7 +427,7 @@ app.post("/prepare", async (c) => {
       args: [eoaAddress],
     });
     const deadline = BigInt(Math.floor(Date.now() / 1000) + 3600);
-    const permitDomain = BASE_PERMIT_DOMAINS[inputToken] ?? { name: "USD Coin", version: "2" };
+    const permitDomain = permitDomains[inputToken] ?? { name: "USD Coin", version: "2" };
 
     // Create DO to track this settle
     const settleId = crypto.randomUUID();
@@ -414,11 +462,14 @@ app.post("/prepare", async (c) => {
     return c.json({
       ok: true,
       settleId,
+      network: cfg.name,
       token: chosen.symbol,
       amount: `$${chosen.usdAmount.toFixed(2)}`,
       baseSA,
       radiusSA,
       escrow: build.escrow,
+      chainId: cfg.baseChainId,
+      gasless: cfg.gasless,
       sign_instructions: {
         method: "EIP-712 signTypedData",
         note: "Sign this permit with your EOA key, then POST to /execute with {settleId, permitSignature}.",
@@ -427,7 +478,7 @@ app.post("/prepare", async (c) => {
         domain: {
           name: permitDomain.name,
           version: permitDomain.version,
-          chainId: BASE_CHAIN_ID,
+          chainId: cfg.baseChainId,
           verifyingContract: inputToken,
         },
         types: PERMIT_TYPES,
@@ -443,7 +494,15 @@ app.post("/prepare", async (c) => {
       expires_in: 3600,
     });
   } catch (e) {
-    return c.json({ ok: false, reason: "prepare_failed", error: (e as Error).message }, 500);
+    const msg = (e as Error).message;
+    if (msg === "radius_address_required") {
+      return c.json({
+        ok: false,
+        reason: "radius_address_required",
+        hint: 'On testnet pass your PQ smart-account address: POST {"from":"0x<eoa>","radiusAddress":"0x<pq_sa>"}',
+      }, 400);
+    }
+    return c.json({ ok: false, reason: "prepare_failed", error: msg }, 500);
   }
 });
 
@@ -470,6 +529,8 @@ app.post("/execute", async (c) => {
   if (settle.status !== "permit_signing") {
     return c.json({ ok: false, reason: "wrong_state", current: settle.status }, 400);
   }
+
+  const cfg = settleConfigFor(c.env);
 
   try {
     const { toHex, concat } = await import("viem");
@@ -535,10 +596,10 @@ app.post("/execute", async (c) => {
     });
 
     // Build Base UserOp
-    const baseClient = createBaseClient();
+    const baseClient = createBaseClient(cfg);
 
     const userOpNonce = await baseClient.readContract({
-      address: BASE_ENTRY_POINT,
+      address: cfg.baseEntryPoint,
       abi: [{ name: "getNonce", type: "function", inputs: [{ name: "sender", type: "address" }, { name: "key", type: "uint192" }], outputs: [{ name: "", type: "uint256" }], stateMutability: "view" }],
       functionName: "getNonce",
       args: [baseSA, 0n],
@@ -554,7 +615,7 @@ app.post("/execute", async (c) => {
         functionName: "createAccount",
         args: [eoaAddress, 0n],
       });
-      initCode = concat([BASE_SA_FACTORY, factoryCalldata]);
+      initCode = concat([cfg.baseSaFactory, factoryCalldata]);
     }
 
     const feeData = await baseClient.estimateFeesPerGas();
@@ -568,7 +629,7 @@ app.post("/execute", async (c) => {
       maxFeePerGas: feeData.maxFeePerGas ?? 1_000_000n,
       maxPriorityFeePerGas: feeData.maxPriorityFeePerGas ?? 1_000_000n,
       signature: "0x" as Hex,
-      ...(initCode !== "0x" ? { factory: BASE_SA_FACTORY, factoryData: `0x${initCode.slice(42)}` as Hex } : {}),
+      ...(initCode !== "0x" ? { factory: cfg.baseSaFactory, factoryData: `0x${initCode.slice(42)}` as Hex } : {}),
     };
 
     // Get paymaster sponsorship
@@ -593,7 +654,7 @@ app.post("/execute", async (c) => {
           maxPriorityFeePerGas: toHex(userOp.maxPriorityFeePerGas),
           signature: userOp.signature,
           ...(userOp.factory ? { factory: userOp.factory, factoryData: userOp.factoryData } : {}),
-        }, BASE_ENTRY_POINT, toHex(BASE_CHAIN_ID), {}],
+        }, cfg.baseEntryPoint, toHex(cfg.baseChainId), {}],
       }),
     });
     const pmData = await paymasterResp.json() as { result?: { paymaster: Hex; paymasterData: Hex; paymasterVerificationGasLimit: Hex; paymasterPostOpGasLimit: Hex }; error?: unknown };
@@ -602,7 +663,14 @@ app.post("/execute", async (c) => {
       if (isPaymasterRateLimit(pmData)) {
         return c.json({ ok: false, reason: "paymaster_rate_limited" }, 429);
       }
-      return c.json({ ok: false, reason: "paymaster_error", detail: pmData }, 502);
+      return c.json({
+        ok: false,
+        reason: "paymaster_error",
+        detail: pmData,
+        hint: cfg.gasless
+          ? undefined
+          : "Brale testnet reports gasless:false for Base Sepolia — AA sponsorship may be unavailable.",
+      }, 502);
     }
 
     const fullUserOp = {
@@ -615,9 +683,9 @@ app.post("/execute", async (c) => {
 
     const userOpHash = getUserOperationHash({
       userOperation: fullUserOp,
-      entryPointAddress: BASE_ENTRY_POINT,
+      entryPointAddress: cfg.baseEntryPoint,
       entryPointVersion: "0.7",
-      chainId: BASE_CHAIN_ID,
+      chainId: cfg.baseChainId,
     });
 
     const serialized = JSON.stringify(fullUserOp, (_key, value) =>
@@ -638,10 +706,11 @@ app.post("/execute", async (c) => {
     return c.json({
       ok: true,
       settleId: body.settleId,
+      network: cfg.name,
       userOpHash,
       chain: "base",
-      chainId: BASE_CHAIN_ID,
-      entryPoint: BASE_ENTRY_POINT,
+      chainId: cfg.baseChainId,
+      entryPoint: cfg.baseEntryPoint,
       userOp: userOpForResponse,
       sign_instructions: {
         method: "EIP-191 personal_sign",
@@ -674,6 +743,8 @@ app.post("/submit", async (c) => {
   const doId = c.env.SETTLE_WORKFLOW.idFromName(body.settleId);
   const doStub = c.env.SETTLE_WORKFLOW.get(doId);
 
+  const cfg = settleConfigFor(c.env);
+
   try {
     const { toHex } = await import("viem");
 
@@ -696,7 +767,7 @@ app.post("/submit", async (c) => {
         method: "eth_sendUserOperation",
         params: [
           Object.fromEntries(Object.entries(fullUserOp).map(([k, v]) => [k, typeof v === "bigint" ? toHex(v as bigint) : v])),
-          BASE_ENTRY_POINT,
+          cfg.baseEntryPoint,
         ],
       }),
     });
@@ -785,9 +856,11 @@ app.get("/status/:settleId", async (c) => {
 
   const settle = await stateResp.json() as SettleState;
 
+  const cfg = settleConfigFor(c.env);
+
   if ((settle.status === "settling" || settle.status === "submitted") && settle.orderId) {
     try {
-      const checkRes = await fetch(`${SWAP_API}/api/xchain/status/${settle.orderId}?rail=base-%3Eradius`);
+      const checkRes = await fetch(`${cfg.swapApi}/api/xchain/status/${settle.orderId}?rail=base-%3Eradius`);
       if (checkRes.ok) {
         const data = await checkRes.json() as { status: string };
         if (data.status === "claimed" || data.status === "done") {

@@ -14,6 +14,21 @@ export interface Env {
   LIGHTHOUSE_SERVICE: Fetcher;
   DIRECTORY_SERVICE?: Fetcher;
   MCP_INTERNAL_SECRET?: string; // shared secret for authenticated internal calls to lighthouse (#48)
+  NETWORK?: string; // "testnet" → this MCP serves the post-quantum (ML-DSA-87) Radius testnet
+}
+
+/** Network stamp for MCP surfaces. Mainnet default; testnet is post-quantum. */
+export function mcpNetworkInfo(env: Env): {
+  network: "mainnet" | "testnet";
+  chainId: number;
+  realMoney: boolean;
+  networkLabel: string;
+  postQuantum: boolean;
+} {
+  const isTestnet = String(env.NETWORK ?? "").trim().toLowerCase() === "testnet";
+  return isTestnet
+    ? { network: "testnet", chainId: 72344, realMoney: false, postQuantum: true, networkLabel: "testnet (post-quantum · ML-DSA-87)" }
+    : { network: "mainnet", chainId: 723487, realMoney: true, postQuantum: false, networkLabel: "mainnet (real money)" };
 }
 
 /**

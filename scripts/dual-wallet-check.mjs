@@ -1,0 +1,12 @@
+import { createMnemonic, deriveKeys } from "../packages/core/src/vault.ts";
+import { deriveAddresses } from "../packages/core/src/accounts.ts";
+import { createPqWallet, pqSeedFromMnemonic } from "../packages/core/src/pq-client.ts";
+const m = createMnemonic();
+const keys = deriveKeys(m);
+const main = await deriveAddresses(keys.evmPrivateKeyHex);
+const pq = await createPqWallet({ seed: pqSeedFromMnemonic(m) });
+const pq2 = await createPqWallet({ seed: pqSeedFromMnemonic(m) });
+console.log("mainnet", main.radius);
+console.log("testnet", pq.smartAccount);
+console.log("pq stable", pq.smartAccount === pq2.smartAccount);
+console.log("distinct", main.radius.toLowerCase() !== pq.smartAccount.toLowerCase());

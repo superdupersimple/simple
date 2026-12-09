@@ -31,6 +31,7 @@ import { verify } from "./commands/verify.js";
 import { pay } from "./commands/pay.js";
 import { swarm } from "./commands/swarm.js";
 import { budget } from "./commands/budget.js";
+import { network } from "./commands/network.js";
 
 const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   onboard,
@@ -50,6 +51,7 @@ const COMMANDS: Record<string, (args: string[]) => Promise<void>> = {
   pay,
   swarm,
   budget,
+  network,
 };
 
 function printHelp() {
@@ -63,6 +65,7 @@ function printHelp() {
     onboard              Generate a local wallet, get funded
     balance              Check SA + EOA balance
     info                 Show wallet + network info
+    network [net]        Show or switch network (mainnet | testnet · post-quantum)
     doctor               Health check: relay, paymaster, balances
 
   TRANSACT
@@ -93,11 +96,13 @@ function printHelp() {
   GLOBAL FLAGS
     --store <path>       Wallet store (default: ~/.simple/)
     --store-file         Force file storage (skip OS keychain)
+    --network <net>      mainnet (default) | testnet (post-quantum · ML-DSA-87)
     --json               Machine-readable JSON output
     --sponsor <addr>     Sponsor address for onboard/fund
 
   ENVIRONMENT
     SIMPLE_STORE         Override wallet store path
+    SIMPLE_NETWORK       Default network (mainnet | testnet)
 
   EXAMPLES
     simple onboard

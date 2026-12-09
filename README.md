@@ -63,6 +63,17 @@ Under the hood: ERC-4337 smart accounts on Radius (chain 723487). A paymaster sp
 | **Auth** | OAuth consent screen | `auth.superdupersimple.com` |
 | **Site** | Landing page + privacy policy | `superdupersimple.com` |
 
+**Networks.** Mainnet (Radius `723487`, ECDSA, real money) is the default. An
+opt-in **post-quantum testnet** (Radius `72344`) dogfoods **ML-DSA-87** smart
+accounts validated by the Radius precompile — select it with `simple network
+testnet`, `--network testnet`, `SIMPLE_NETWORK=testnet`, or **Settings → Testnet**
+in the Chrome extension. One recovery phrase derives **both** wallets; switching
+networks does not log you out. On testnet only the PQ smart-account address is
+shown (account of record), with full **6-decimal** balances and on-chain Activity
+(faucet + sends). Settle/swap parity uses Brale’s testnet host
+(`better-intents-ui-testnet…`). See [`docs/networks.md`](docs/networks.md) and
+[`docs/radius-mldsa87-findings.md`](docs/radius-mldsa87-findings.md).
+
 ## Architecture
 
 ```
@@ -169,12 +180,12 @@ cd workers/mcp && npx wrangler deploy
 ```bash
 cd packages/extension
 pnpm build              # → .output/chrome-mv3/
-pnpm zip                # → .output/simpleextension-0.9.11-chrome.zip
+pnpm zip                # → .output/simpleextension-0.9.14-chrome.zip
 ```
 
 Load unpacked in Chrome: `chrome://extensions` → Developer mode → Load unpacked → `.output/chrome-mv3/`
 
-Or grab the latest sideload build: [Extension v0.9.11](https://github.com/superdupersimple/simple/releases/tag/v0.9.11) · [superdupersimple.com/extension](https://superdupersimple.com/extension)
+Or grab the latest sideload build: [Extension v0.9.14](https://github.com/superdupersimple/simple/releases/tag/v0.9.14) · [superdupersimple.com/extension](https://superdupersimple.com/extension)
 
 ### CI
 
@@ -192,6 +203,8 @@ Every push runs tests + smoke checks automatically. Branch protection requires b
 - CSP: pinned origins, script-src 'self'
 
 ## Status
+
+**v0.9.14** — 585 tests. **Post-quantum testnet for humans + agents.** Extension dual wallet (one phrase → mainnet ECDSA + testnet ML-DSA-87), network toggle without logout, 6-decimal testnet balances, on-chain Activity for PQ SA, dApp provider speaks testnet chainId/RPC. CLI `simple network` / `--network testnet`. Settle/swap testnet parity. Sideload [Extension v0.9.14](https://github.com/superdupersimple/simple/releases/tag/v0.9.14).
 
 **v0.9.11** — 531 tests. Paylink claim UX (#178, #189): browsers always get HTML (never raw JSON); agents get JSON; redeem credits SA; permanent demos at `/claim/demo178ready` and `/claim/demo178used`. Extension [v0.9.11](https://github.com/superdupersimple/simple/releases/tag/v0.9.11) · CLI [`@s-i-m-p-l-e/cli@0.9.11`](https://www.npmjs.com/package/@s-i-m-p-l-e/cli) on npm (`npm install -g @s-i-m-p-l-e/cli`).
 

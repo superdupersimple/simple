@@ -26,6 +26,7 @@ import {
 
 import { verifyMessage } from "viem";
 import type { AuthProps, Env } from "./types.js";
+import { mcpNetworkInfo } from "./types.js";
 import { registerReadTools } from "./tools/read.js";
 import { registerSendTools } from "./tools/send.js";
 import { registerAdminTools } from "./tools/admin.js";
@@ -40,11 +41,15 @@ function createServerFactory(
   env: Env,
   scopes: string[],
 ) {
+  const net = mcpNetworkInfo(env);
   return (_ctx: McpRequestContext) => {
     const server = new McpServer({
-      name: "simple-wallet",
+      name: net.network === "testnet" ? "simple-wallet-testnet" : "simple-wallet",
       version: "0.9.2",
-      instructions: `You are connected to the Simple Wallet — gasless dollar wallets for AI agents on Radius (chain 723487).
+      instructions: `You are connected to the Simple Wallet — gasless dollar wallets for AI agents on Radius (chain ${net.chainId}).
+
+Network: ${net.networkLabel}${net.postQuantum ? `
+This is the POST-QUANTUM testnet. Your wallet is an ML-DSA-87 (FIPS-204) smart account — every transaction is signed with a post-quantum signature and verified on-chain by the Radius precompile. Balances are play money (testnet), but the cryptography is real. Only the post-quantum smart-account address is exposed; there is no ECDSA address.` : ""}
 
 Your wallet: ${props.walletAddress}
 
@@ -245,14 +250,20 @@ export default {
 
     // Root health/discovery endpoint (#13)
     if (url.pathname === "/" || url.pathname === "/health") {
+      const net = mcpNetworkInfo(env);
       return Response.json({
-        name: "simple-wallet-mcp",
+        name: net.network === "testnet" ? "simple-wallet-mcp-testnet" : "simple-wallet-mcp",
         version: "0.9.2",
         status: "ok",
+        network: net.network,
+        networkLabel: net.networkLabel,
+        realMoney: net.realMoney,
+        postQuantum: net.postQuantum,
+        chainId: net.chainId,
         mcp_endpoint: "/mcp",
-        auth: "https://auth.superdupersimple.com",
+        auth: env.AUTH_SERVER_URL ?? "https://auth.superdupersimple.com",
         auth_headless: { challenge: "/auth/challenge", token: "/auth/token" },
-        docs: "https://api.superdupersimple.com/skill",
+        docs: `${env.LIGHTHOUSE_URL ?? "https://api.superdupersimple.com"}/skill`,
         capabilities: ["mcp:read", "mcp:send"],
         admin_scope: "mcp:admin (request explicitly if needed)",
       });
