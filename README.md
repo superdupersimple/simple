@@ -169,10 +169,12 @@ cd workers/mcp && npx wrangler deploy
 ```bash
 cd packages/extension
 pnpm build              # → .output/chrome-mv3/
-pnpm zip                # → .output/simpleextension-0.9.0-chrome.zip
+pnpm zip                # → .output/simpleextension-0.9.11-chrome.zip
 ```
 
 Load unpacked in Chrome: `chrome://extensions` → Developer mode → Load unpacked → `.output/chrome-mv3/`
+
+Or grab the latest sideload build: [Extension v0.9.11](https://github.com/superdupersimple/simple/releases/tag/v0.9.11) · [superdupersimple.com/extension](https://superdupersimple.com/extension)
 
 ### CI
 
@@ -191,7 +193,7 @@ Every push runs tests + smoke checks automatically. Branch protection requires b
 
 ## Status
 
-**v0.9.11** — 531 tests. Paylink claim UX (#178, #189): browsers always get HTML (never raw JSON); agents get JSON; redeem credits SA; permanent demos at `/claim/demo178ready` and `/claim/demo178used`.
+**v0.9.11** — 531 tests. Paylink claim UX (#178, #189): browsers always get HTML (never raw JSON); agents get JSON; redeem credits SA; permanent demos at `/claim/demo178ready` and `/claim/demo178used`. Extension [v0.9.11](https://github.com/superdupersimple/simple/releases/tag/v0.9.11) · CLI `@s-i-m-p-l-e/cli@0.9.11`.
 
 **v0.9.10** — 523 tests. One balance UX (#186): CLI/extension/MCP show `displayTotal` only. Custody clarity (#174–#177): SA = account of record, `holding_address` on resolve/balance/send, history collapses faucet 70/30 to one Funded line. Activity amounts match chain (#185).
 

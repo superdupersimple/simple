@@ -1,8 +1,10 @@
 # Changelog
 
-## 0.9.11 — 2026-12-08
+## 0.9.11 — 2026-12-09
 
 Paylink claim UX: humans get a real page, agents get JSON. Verified with browser click-through.
+
+Packages: `@s-i-m-p-l-e/cli` **0.9.11** (npm). Extension **v0.9.11** ([GitHub Release](https://github.com/superdupersimple/simple/releases/tag/v0.9.11)). `@s-i-m-p-l-e/agent` unchanged at 0.9.2.
 
 ### Paylinks (#178, #189)
 - **Human-first claim URLs.** Browser navigations (`Sec-Fetch-Dest: document`) always get HTML — never raw JSON Pretty-print. Agents still use `?format=json` or `Accept: application/json`.
@@ -10,8 +12,12 @@ Paylink claim UX: humans get a real page, agents get JSON. Verified with browser
 - **Human copy.** Used/not-found pages say “ask the sender for a new link” — no API jargon on the page.
 - **Permanent demos.** [`/claim/demo178ready`](https://api.superdupersimple.com/claim/demo178ready) · [`/claim/demo178used`](https://api.superdupersimple.com/claim/demo178used).
 
+### Distribution
+- Extension sideload zip + release notes on GitHub; site [`/extension`](https://superdupersimple.com/extension) points at v0.9.11.
+- CLI one-balance UX (#186) ships in `@s-i-m-p-l-e/cli@0.9.11`.
+
 ### Docs
-- README, BRAIN, ARCHITECTURE: paylink human/agent dual responses + SA redeem rule.
+- README, BRAIN, ARCHITECTURE, AGENTS: paylink human/agent dual responses + SA redeem rule.
 
 ---
 

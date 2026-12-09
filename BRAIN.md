@@ -488,6 +488,19 @@ Rule of thumb for triage: does the report involve sending, receiving, or managin
 - Permanent demos (not KV TTL): `/claim/demo178ready`, `/claim/demo178used`.
 - Done means browser click-through + JSON Accept check in prod, not just unit tests.
 
+### Shipping checklist (learned 2026-12-09)
+- **Cloudflare account must be Simple:** `b@superdupersimple.com` /
+  `90767927c36d981d6a41d3e17140dd55`. Wrangler logged into Brale (`b@brale.xyz`) cannot
+  deploy site/lighthouse — `account_id` mismatch → auth 10000. `wrangler whoami` before
+  deploy.
+- **Extension release ≠ site ≠ npm.** Cutting a GitHub Release zip does not update
+  [`/extension`](https://superdupersimple.com/extension) (hardcoded zip URL in
+  `workers/site`) or publish `@s-i-m-p-l-e/cli`. Do all three when testers need the build.
+- **v0.9.11 distribution:** Release
+  [v0.9.11](https://github.com/superdupersimple/simple/releases/tag/v0.9.11), site
+  `/extension` → 0.9.11 zip, CLI npm `@s-i-m-p-l-e/cli@0.9.11`. Agent package stayed
+  0.9.2 (no SDK API change this release).
+
 ### One address for receiving = EOA (deposit surface)
 - The user sees ONE receive address: the EOA. Same address on every EVM chain.
 - Deposits to the EOA auto-settle to SBC on the Radius SA (account of record):
