@@ -4,64 +4,50 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>simple / mcp</title>
+  <meta name="description" content="Connect any MCP client (Claude, Cursor, ChatGPT) to dollar wallets. No fees. No gas.">
+  <link rel="canonical" href="https://superdupersimple.com/mcp">
   <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png">
   <link rel="apple-touch-icon" href="/icon-128.png">
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
-      background: #000; color: #fff;
-      -webkit-font-smoothing: antialiased;
-      min-height: 100vh; display: flex; flex-direction: column; justify-content: center;
-      padding: 0 32px;
-    }
-    main { max-width: 520px; }
-    h1 { font-size: 15px; font-weight: 400; letter-spacing: 0.02em; color: #8a8a8a; margin-bottom: 32px; }
-    h2 { font-size: 24px; font-weight: 500; letter-spacing: -0.5px; margin-bottom: 12px; }
-    p { color: #999; font-size: 15px; line-height: 1.6; margin-bottom: 24px; }
-    .url-box {
-      background: #111; border: 1px solid #333; border-radius: 8px; padding: 14px 16px;
-      font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 14px; color: #fff;
-      display: flex; align-items: center; justify-content: space-between; gap: 12px;
-      margin-bottom: 32px; cursor: pointer; transition: border-color 0.15s;
-    }
-    .url-box:hover { border-color: #666; }
-    .url-box .copy { color: #8a8a8a; font-size: 12px; white-space: nowrap; }
-    .clients { display: flex; flex-direction: column; gap: 12px; margin-bottom: 32px; }
-    .clients span { font-size: 13px; color: #8a8a8a; margin-bottom: 4px; }
-    .clients div { font-size: 15px; }
-    .clients code {
-      font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 12px;
-      background: #111; padding: 2px 6px; border-radius: 3px;
-    }
-    a { color: #fff; }
-    .dim { color: #8a8a8a; text-decoration: none; }
-    .dim:hover { color: #bbb; }
-    .foot { position: fixed; bottom: 32px; left: 32px; font-size: 12px; }
-    .foot a { color: #8a8a8a; text-decoration: none; }
-    .foot a:hover { color: #bbb; }
-  </style>
+  <link rel="stylesheet" href="/site.css">
 </head>
 <body>
-  <main>
-    <h1><a href="/" class="dim">simple</a> / mcp</h1>
-    <h2>connect your ai to dollars</h2>
-    <p>the simple mcp server lets claude, cursor, chatgpt, or any mcp client check balances, send money, and manage agent wallets.</p>
+  <header class="hd">
+    <a class="hd-name" href="/"><span class="mark" aria-hidden="true">$</span>simple <span>/ mcp</span></a>
+    <nav class="hd-nav">
+      <a href="/extension">Extension</a>
+      <a href="/cli">CLI</a>
+      <a href="/sdk">SDK</a>
+      <a href="/mcp">MCP</a>
+      <a href="/api">API</a>
+      <a href="https://github.com/superdupersimple/simple" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </header>
 
-    <div class="url-box" onclick="navigator.clipboard.writeText('https://mcp.superdupersimple.com/mcp').then(()=>{this.querySelector('.copy').textContent='copied'})">
-      <span>https://mcp.superdupersimple.com/mcp</span>
-      <span class="copy">copy</span>
+  <main class="page">
+    <div class="page-inner">
+      <h1 class="hero-title">Connect your AI to dollars.</h1>
+      <p class="lede">The Simple MCP server lets Claude, Cursor, ChatGPT, or any MCP client check balances, send money, and manage agent wallets.</p>
+      <div class="copybox" tabindex="0" role="button" aria-label="Copy the MCP server URL" onclick="cc(this,'https://mcp.superdupersimple.com/mcp')" onkeydown="k(event,this)"><span>https://mcp.superdupersimple.com/mcp</span><span class="cp">copy</span></div>
+      <h3>works in</h3>
+      <p><b>Cursor</b> — add to <code>.cursor/mcp.json</code><br><b>Claude Desktop</b> — Settings → MCP → add server<br><b>Any MCP client</b> — use the URL above with OAuth or <a class="link" href="https://mcp.superdupersimple.com/auth/challenge">headless auth</a></p>
+      <p class="note"><a class="link" href="https://api.superdupersimple.com/skill">skill →</a> · <a class="link" href="/sdk">sdk →</a></p>
     </div>
-
-    <div class="clients">
-      <span>works in</span>
-      <div><b>cursor</b> - add to <code>.cursor/mcp.json</code></div>
-      <div><b>claude desktop</b> - settings → mcp → add server</div>
-      <div><b>any mcp client</b> - use the url above with oauth or <a href="https://mcp.superdupersimple.com/auth/challenge" class="dim">headless auth</a></div>
-    </div>
-
-    <p><a href="https://api.superdupersimple.com/skill" class="dim">skill →</a> · <a href="https://github.com/superdupersimple/simple" class="dim">source →</a> · <a href="/" class="dim">← home</a></p>
   </main>
+
+  <footer class="ft">
+    <span class="ft-brand"><span class="mark" aria-hidden="true" style="width:18px;height:18px;border-radius:5px;font-size:12px">$</span>simple</span>
+    <a href="/extension">extension</a>
+    <a href="/cli">cli</a>
+    <a href="/sdk">sdk</a>
+    <a href="/api">api</a>
+    <a href="/contribute">contribute</a>
+    <a href="/about">about</a>
+    <a href="/privacy">privacy</a>
+    <a href="/style">style</a>
+    <a href="https://github.com/superdupersimple/simple">github</a>
+  </footer>
+
+  <script>function cc(el,t){navigator.clipboard.writeText(t).then(function(){var c=el.querySelector('.cp');if(c){c.textContent='copied';setTimeout(function(){c.textContent='copy'},1500)}})}function k(e,el){if(e.key==='Enter'||e.key===' '){e.preventDefault();el.click()}}</script>
 </body>
 </html>

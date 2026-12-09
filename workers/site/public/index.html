@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Simple. A stupid simple wallet.</title>
-  <meta name="description" content="Just a wallet for people and agents. Stablecoins are for everyone.">
+  <meta name="description" content="Just a wallet for people and agents. Stablecoins are for everyone. No fees. No gas.">
   <meta name="keywords" content="simple wallet, AI agent wallet, agent wallet, agent payments, x402, stablecoin wallet, MCP wallet">
   <meta property="og:title" content="Simple. A stupid simple wallet.">
   <meta property="og:description" content="Just a wallet for people and agents. Stablecoins are for everyone.">
@@ -21,6 +21,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png">
   <link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png">
   <link rel="apple-touch-icon" href="/icon-128.png">
+  <link rel="stylesheet" href="/site.css">
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -64,145 +65,144 @@
     ]
   }
   </script>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif;
-      background: #000;
-      color: #fff;
-      -webkit-font-smoothing: antialiased;
-      min-height: 100vh;
-      display: flex;
-      flex-direction: column;
-      justify-content: center;
-      padding: 0 32px;
-    }
-    a { color: inherit; }
-    main { max-width: 440px; }
-
-    h1 {
-      font-size: 15px;
-      font-weight: 400;
-      letter-spacing: 0.02em;
-      color: #8a8a8a;
-      margin-bottom: 64px;
-    }
-
-    .line {
-      font-size: 32px;
-      font-weight: 500;
-      letter-spacing: -0.5px;
-      line-height: 1.25;
-    }
-
-    .sub {
-      font-size: 17px;
-      color: #999;
-      margin-top: 12px;
-      line-height: 1.5;
-    }
-
-    .desc {
-      font-size: 13px;
-      color: #8a8a8a;
-      margin-top: 20px;
-      line-height: 1.7;
-      max-width: 440px;
-    }
-    .desc code {
-      font-family: 'SF Mono', ui-monospace, Menlo, monospace;
-      font-size: 12px;
-      color: #999;
-    }
-
-    .nums {
-      display: flex;
-      gap: 32px;
-      margin-top: 24px;
-      font-family: 'SF Mono', ui-monospace, Menlo, monospace;
-    }
-    .nums span { font-size: 13px; color: #8a8a8a; }
-    .nums b { color: #fff; font-weight: 500; }
-
-    .alpha {
-      font-size: 12px;
-      color: #8a8a8a;
-      margin-top: 24px;
-      line-height: 1.5;
-    }
-
-    .actions {
-      margin-top: 32px;
-      display: flex;
-      flex-direction: column;
-      gap: 24px;
-    }
-    .segment { display: flex; align-items: baseline; gap: 10px 16px; flex-wrap: wrap; }
-    .segment .label {
-      font-size: 12px;
-      color: #8a8a8a;
-      min-width: 80px;
-      letter-spacing: 0.03em;
-    }
-    .actions a {
-      font-size: 15px;
-      text-decoration: none;
-      color: #fff;
-      transition: opacity 0.15s;
-      /* larger tap target on phones (adjacent links were hard to tap) */
-      display: inline-block;
-      padding: 6px 2px;
-    }
-    .actions a:hover { opacity: 0.6; }
-    .actions .dim { color: #8a8a8a; }
-    .actions .dim:hover { color: #bbb; }
-    .actions a:focus-visible, .foot a:focus-visible { outline: 2px solid #5b9dff; outline-offset: 2px; border-radius: 3px; }
-
-    .foot {
-      position: fixed;
-      bottom: 32px;
-      left: 32px;
-      font-size: 12px;
-      color: #8a8a8a;
-    }
-    .foot a { color: #8a8a8a; text-decoration: none; display: inline-block; padding: 4px 2px; }
-    .foot a:hover { color: #bbb; }
-
-    @media (max-width: 600px) {
-      body { padding: 0 24px; }
-      .line { font-size: 26px; }
-      .nums { gap: 24px; flex-wrap: wrap; }
-      .foot { bottom: 24px; left: 24px; }
-    }
-  </style>
 </head>
 <body>
-  <main>
-    <h1>simple</h1>
-    <div class="line">no fees, just dollars.</div>
-    <p class="sub">A stupid simple wallet. Stupid simple.</p>
+  <header class="hd">
+    <a class="hd-name" href="/"><span class="mark" aria-hidden="true">$</span>simple</a>
+    <nav class="hd-nav">
+      <a href="/extension">Extension</a>
+      <a href="/cli">CLI</a>
+      <a href="/sdk">SDK</a>
+      <a href="/mcp">MCP</a>
+      <a href="/api">API</a>
+      <a href="https://github.com/superdupersimple/simple" target="_blank" rel="noopener">GitHub</a>
+    </nav>
+  </header>
 
-    <p class="desc">Just a wallet for people and agents. Stablecoins are for everyone.</p>
-
-    <div class="nums">
-      <span><b>no fees</b>, instant transfers</span>
+  <section class="hero">
+    <div class="hero-inner">
+      <h1 class="hero-title">No fees,<br>just <em>dollars.</em></h1>
+      <p class="lede">A stupid simple wallet for people and agents. Stablecoins are for everyone. No gas. No permission. New wallets get $0.01 to put to work.</p>
+      <div class="cta-row">
+        <a class="btn" href="https://chromewebstore.google.com/detail/simple/ajniahcabmaecdlabhidkfhcfmhjholf">Get the extension</a>
+        <a class="btn btn-ghost" href="/cli">Install the CLI</a>
+      </div>
+      <p class="note">Alpha. An experiment to see if agentic wallet infrastructure is possible. Use with caution.</p>
     </div>
+  </section>
 
-    <p class="alpha">alpha. this is an experiment to see if agentic wallet infrastructure is possible. use with caution.</p>
-
-    <div class="actions">
-      <div class="segment"><span class="label">for humans</span><a href="/extension">extension ↗</a> <a href="/contribute">contribute ↗</a></div>
-      <div class="segment"><span class="label">for agents</span><a href="/cli">cli ↗</a> <a href="/sdk">sdk ↗</a> <a href="/mcp">mcp ↗</a> <a href="https://api.superdupersimple.com/skill" class="dim">skill</a></div>
+  <section class="sec">
+    <div class="sec-inner">
+      <h2>What it feels like</h2>
+      <section class="lfc">
+        <article class="lfc-card lfc-card--paper">
+          <canvas data-variant="signal"></canvas>
+          <div class="lfc-veil"></div>
+          <header class="lfc-header">
+            <div class="lfc-index">01</div>
+            <h2 class="lfc-title">No<br>fees</h2>
+            <p class="lfc-copy">Dollars move. Gas disappears. Nothing to top up, ever.</p>
+          </header>
+        </article>
+        <article class="lfc-card lfc-card--slate">
+          <canvas data-variant="field"></canvas>
+          <div class="lfc-veil"></div>
+          <header class="lfc-header">
+            <div class="lfc-index">02</div>
+            <h2 class="lfc-title">Just<br>dollars</h2>
+            <p class="lfc-copy">One balance. One wallet. Nothing to explain.</p>
+          </header>
+        </article>
+        <article class="lfc-card lfc-card--ink">
+          <canvas data-variant="ribbon"></canvas>
+          <div class="lfc-veil"></div>
+          <header class="lfc-header">
+            <div class="lfc-index">03</div>
+            <h2 class="lfc-title">Built for<br>agents</h2>
+            <p class="lfc-copy">Humans and agents share the same simple surface.</p>
+          </header>
+        </article>
+      </section>
     </div>
-  </main>
+  </section>
 
-  <div class="foot">
-    <a href="https://github.com/superdupersimple/simple">github</a> ·
-    <a href="/agent-instructions" class="dim">agents</a> ·
-    <a href="/about" class="dim">about</a> ·
-    <a href="/contact" class="dim">contact</a> ·
-    <a href="/privacy.html">privacy</a>
-  </div>
+  <section class="sec">
+    <div class="sec-inner">
+      <h2>At a glance</h2>
+      <div class="spec-grid">
+        <div class="spec-cell"><dt>Fees</dt><dd>Zero</dd></div>
+        <div class="spec-cell"><dt>Gas</dt><dd>Sponsored</dd></div>
+        <div class="spec-cell"><dt>Chain</dt><dd>Radius</dd></div>
+        <div class="spec-cell"><dt>Custody</dt><dd>Self</dd></div>
+        <div class="spec-cell"><dt>Start</dt><dd>$0.01</dd></div>
+        <div class="spec-cell"><dt>Networks</dt><dd>Main + PQ</dd></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-inner">
+      <h2>For humans</h2>
+      <div class="rows">
+        <div class="row">
+          <div class="row-num">01</div>
+          <div class="row-text"><strong>Browser extension.</strong> <span>Create a wallet, receive a drip, send dollars. Keys never leave your machine.</span></div>
+          <a href="/extension">extension →</a>
+        </div>
+        <div class="row">
+          <div class="row-num">02</div>
+          <div class="row-text"><strong>Contribute.</strong> <span>Report a finding, earn a tiny on-chain bounty.</span></div>
+          <a href="/contribute">contribute →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="sec">
+    <div class="sec-inner">
+      <h2>For agents</h2>
+      <div class="rows">
+        <div class="row">
+          <div class="row-num">01</div>
+          <div class="row-text"><strong>CLI.</strong> <span><code>simple onboard</code> — wallet + $0.01 in one command.</span></div>
+          <a href="/cli">cli →</a>
+        </div>
+        <div class="row">
+          <div class="row-num">02</div>
+          <div class="row-text"><strong>SDK.</strong> <span>TypeScript client for send, balance, and x402 report.</span></div>
+          <a href="/sdk">sdk →</a>
+        </div>
+        <div class="row">
+          <div class="row-num">03</div>
+          <div class="row-text"><strong>MCP.</strong> <span>Hosted server for Cursor, Claude, ChatGPT. Sign in once.</span></div>
+          <a href="/mcp">mcp →</a>
+        </div>
+        <div class="row">
+          <div class="row-num">04</div>
+          <div class="row-text"><strong>Skill.</strong> <span>Agent-readable instructions at the lighthouse.</span></div>
+          <a href="https://api.superdupersimple.com/skill">skill →</a>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <footer class="ft">
+    <span class="ft-brand"><span class="mark" aria-hidden="true" style="width:18px;height:18px;border-radius:5px;font-size:12px">$</span>simple</span>
+    <a href="/extension">extension</a>
+    <a href="/cli">cli</a>
+    <a href="/sdk">sdk</a>
+    <a href="/mcp">mcp</a>
+    <a href="/api">api</a>
+    <a href="/testnet">testnet</a>
+    <a href="/contribute">contribute</a>
+    <a href="/agent-instructions">agents</a>
+    <a href="/about">about</a>
+    <a href="/privacy">privacy</a>
+    <a href="/style">style</a>
+    <a href="https://github.com/superdupersimple/simple">github</a>
+  </footer>
+
+  <script src="/living-cards.js" defer></script>
 
   <!-- WebMCP: expose site actions to in-browser AI agents (declarative + imperative) -->
   <form id="wmcp-balance" toolname="get_balance"
