@@ -1,0 +1,48 @@
+name: Bounty Wallet Send
+
+# One-shot / ops: send from BOUNTY_WALLET_KEY via lighthouse prepare/execute.
+# Usage: gh workflow run bounty-send.yml -f to=0x... -f amount=0.048
+
+on:
+  workflow_dispatch:
+    inputs:
+      to:
+        description: "Recipient EOA, SA, or @username"
+        required: true
+        type: string
+      amount:
+        description: "USD amount (e.g. 0.048)"
+        required: true
+        type: string
+
+concurrency:
+  group: bounty-wallet-pay
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+      - name: Send
+        env:
+          BOUNTY_WALLET_KEY: ${{ secrets.BOUNTY_WALLET_KEY }}
+          LIGHTHOUSE_URL: "https://api.superdupersimple.com"
+        run: |
+          set -euo pipefail
+          TO="${{ inputs.to }}"
+          AMOUNT="${{ inputs.amount }}"
+          echo "Sending \$$AMOUNT → $TO"
+          pnpm --filter @s-i-m-p-l-e/cli exec tsx ../../scripts/bounty-pay.ts --verify
+          RESULT=$(pnpm --filter @s-i-m-p-l-e/cli exec tsx ../../scripts/bounty-pay.ts "$TO" "$AMOUNT")
+          echo "$RESULT"
+          echo "$RESULT" | python3 -c "import sys,json; d=json.load(sys.stdin); assert d.get('ok') and d.get('txHash'), d"
