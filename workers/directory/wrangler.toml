@@ -35,4 +35,4 @@ RADIUS_RPC = "https://rpc.testnet.radiustech.xyz"
 
 [[env.test.kv_namespaces]]
 binding = "DIRECTORY"
-id = "REPLACE_WITH_TESTNET_DIRECTORY_KV_ID"
+id = "44e66a2f9276442ba0c625884628fabc"

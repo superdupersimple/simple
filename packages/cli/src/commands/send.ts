@@ -15,8 +15,8 @@ import {
   walletFromPqKeys,
   sendPqSbc,
   getPqBalance,
-  TESTNET_DOGFOOD_KEY,
-} from "@simple/core";
+  resolveTestnetSubmitterKey,
+} from "../pq/index.js";
 import { getAddress, type Hex, type Address } from "viem";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
@@ -321,7 +321,8 @@ export async function send(args: string[]): Promise<void> {
 
     if (!json) console.log(`📤 Sending $${amountStr} to ${to.slice(0, 10)}...  ${badge(net)}`);
     const wallet = await walletFromPqKeys(pq!.publicKeyHex, pq!.secretKeyHex);
-    const submitterKey = (process.env.TESTNET_SUBMITTER_KEY as Hex | undefined) ?? TESTNET_DOGFOOD_KEY;
+    // Auto-pick an Anvil submitter with native RUSD when Anvil0 is dry (#194)
+    const submitterKey = await resolveTestnetSubmitterKey();
     const amountRaw = BigInt(Math.round(dollars * 1e6));
     const t0 = Date.now();
     try {

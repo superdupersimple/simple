@@ -33,4 +33,4 @@ MCP_SERVER_URL = "https://mcp-test.superdupersimple.com/mcp"
 
 [[env.test.kv_namespaces]]
 binding = "OAUTH_KV"
-id = "REPLACE_WITH_TESTNET_OAUTH_KV_ID"
+id = "4ba2ef9ed72a4fb58a134882c4585645"

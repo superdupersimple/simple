@@ -510,6 +510,9 @@ function getReportGate(env: Env) {
 }
 app.use("/report", async (c, next) => {
   if ((c.env.X402_ENABLED ?? "").toLowerCase() !== "true") return next();
+  // Post-quantum testnet: ML-DSA wallets have no ECDSA EOA to sign x402 (#195).
+  // Fail-open to free reports so dogfood agents can still submit feedback.
+  if (String(c.env.NETWORK ?? "").trim().toLowerCase() === "testnet") return next();
   // Authentic MCP calls already passed OAuth sign-in — a stronger gate than $0.001.
   // Don't double-charge them (the MCP server doesn't custody keys to sign x402).
   if (isAuthenticMcpInternal(c.req, c.env)) return next();

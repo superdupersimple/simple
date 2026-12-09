@@ -3,7 +3,7 @@
  */
 import { parseArgs } from "node:util";
 import { LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
-import { getPqBalance } from "@simple/core";
+import { getPqBalance } from "../pq/index.js";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
 import { resolveCliNetwork, badge, netFields } from "../network.js";

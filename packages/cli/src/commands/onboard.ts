@@ -11,7 +11,7 @@ import {
   fundPqAccount,
   fundPqNative,
   TESTNET_DOGFOOD_KEY,
-} from "@simple/core";
+} from "../pq/index.js";
 import { resolveStore, saveCredentials, walletExists, isFileOnly, storageMode } from "../store.js";
 import { succeed } from "../output.js";
 import { resolveCliNetwork, badge, networkLabel, netFields } from "../network.js";
@@ -120,7 +120,8 @@ export async function onboard(args: string[], opts: { exit?: boolean } = {}): Pr
     if (!json) console.log(`   Smart Account: ${pq.smartAccount}`);
 
     // Dogfood faucet: Anvil0 funds SBC + native RUSD for EntryPoint prefund.
-    // Replace with lighthouse --env test faucet once those workers are live.
+    // Override with TESTNET_FUNDER_KEY if Anvil0 is dry. Submitter gas for later
+    // sends auto-falls back across Anvil0–9 (#194).
     const funderKey = (process.env.TESTNET_FUNDER_KEY as `0x${string}` | undefined) ?? TESTNET_DOGFOOD_KEY;
     let funded: string | undefined = "$0.02";
     let fundError: string | undefined;

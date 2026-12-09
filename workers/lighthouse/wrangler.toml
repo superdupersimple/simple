@@ -79,11 +79,11 @@ bindings = [
 
 [[env.test.kv_namespaces]]
 binding = "FUNDED"
-id = "REPLACE_WITH_TESTNET_FUNDED_KV_ID"
+id = "9d35345079b24f7081c3cd68a6d96ef4"
 
 [[env.test.kv_namespaces]]
 binding = "REPORTS"
-id = "REPLACE_WITH_TESTNET_REPORTS_KV_ID"
+id = "8aecbf3f6f2e43debe388ecf16ff6f8c"
 
 [[env.test.services]]
 binding = "RELAY_SERVICE"
@@ -100,4 +100,5 @@ RADIUS_RPC = "https://rpc.testnet.radiustech.xyz"
 RELAY_URL = "https://relay-test.superdupersimple.com/rpc/radius"
 PAYMASTER_HEALTH_URL = "https://relay-test.superdupersimple.com/health/paymaster"
 DRIP_AMOUNT = "10000"
-X402_ENABLED = "true"
+# PQ agents have no ECDSA EOA for x402 — keep the gate off on testnet (#195)
+X402_ENABLED = "false"

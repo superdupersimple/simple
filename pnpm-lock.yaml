@@ -43,12 +43,12 @@ importers:
 
   packages/cli:
     dependencies:
+      '@noble/post-quantum':
+        specifier: ^0.4.1
+        version: 0.4.1
       '@s-i-m-p-l-e/agent':
         specifier: ^0.9.0
         version: 0.9.0(bufferutil@4.2.0)(typescript@5.9.3)(utf-8-validate@5.0.10)(zod@4.6.7)
-      '@simple/core':
-        specifier: workspace:*
-        version: link:../core
       '@x402/core':
         specifier: ^2.32.0
         version: 2.32.0

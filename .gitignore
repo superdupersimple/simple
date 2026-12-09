@@ -22,3 +22,4 @@ apps/ios/**/.build/
 DerivedData/
 *.xcuserstate
 xcuserdata/
+.reports-token-test

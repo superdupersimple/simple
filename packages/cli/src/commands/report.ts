@@ -1,11 +1,13 @@
 /**
- * simple report <message> [--type error|suggestion|metric] [--json]
+ * simple report <message> [--type error|suggestion|metric] [--network testnet] [--json]
  */
 import { parseArgs } from "node:util";
 import { createRadiusFetch } from "radius-sdk/client";
 import { LIGHTHOUSE_URL, type AgentCredentials } from "@s-i-m-p-l-e/agent";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
+import { resolveCliNetwork, badge, netFields } from "../network.js";
+import { loadPqWallet } from "../pq-store.js";
 
 // x402 pays via EIP-3009 transferWithAuthorization, which signs from the EOA — but
 // faucet funds land in the Smart Account (SA). Keep a small SBC float in the EOA for
@@ -51,27 +53,24 @@ export async function report(args: string[]): Promise<void> {
 
   Submit feedback, bug reports, or metrics to the lighthouse.
 
-  Costs $0.001 per report (paid automatically from your EOA via x402).
-  Accepted reports earn bounties: $0.001–$0.02 (1×–20× the submission cost).
-  Just run 'simple onboard' first — the $0.01 faucet seeds $0.003 on your EOA
-  (enough for 3 reports) and $0.007 on your SA (for sends). No self-transfer needed.
+  Mainnet: costs $0.001 per report (x402 from your EOA).
+  Testnet: free — PQ agents have no ECDSA EOA for x402 (#195).
 
   ARGUMENTS
     <message>  Your feedback (can be multiple words)
 
   OPTIONS
     --type <type>   Report type: suggestion, error, metric, or dx (default: suggestion)
-                    dx = "it works but it's confusing" — the most useful category.
     --url <url>     Attach the URL the report is about (stored in context)
     --context <json>  Attach structured context, e.g. '{"expected":"x","actual":"y"}'
+    --network <net> mainnet (default) | testnet (post-quantum)
     --store <path>  Override wallet store
     --json          Machine-readable JSON output (essential for agents)
 
   EXAMPLES
     simple report "Send command is slow"
     simple report "Balance shows wrong amount" --type error
-    simple report "Onboard copy is confusing" --type dx --url https://superdupersimple.com
-    simple report "Prepare rejects valid input" --type error --context '{"expected":"ok","actual":"400"}' --json
+    simple report "PQ send worked" --network testnet --type suggestion
 `);
     return;
   }
@@ -82,6 +81,7 @@ export async function report(args: string[]): Promise<void> {
       type: { type: "string" },
       url: { type: "string" },
       context: { type: "string" },
+      network: { type: "string" },
       json: { type: "boolean" },
     },
     allowPositionals: true,
@@ -89,8 +89,8 @@ export async function report(args: string[]): Promise<void> {
   });
   const json = !!values.json;
   const store = (values.store as string | undefined) ?? resolveStore(args);
-  const creds = loadCredentials(store);
   const type = (values.type as string | undefined) ?? "suggestion";
+  const net = resolveCliNetwork(args);
 
   const message = positionals.join(" ");
   if (!message) fail(json, "Usage: simple report <message> [--type error|suggestion|metric|dx]");
@@ -107,6 +107,56 @@ export async function report(args: string[]): Promise<void> {
       fail(json, "--context is not valid JSON. Example: --context '{\"expected\":\"x\",\"actual\":\"y\"}'");
     }
   }
+
+  // ── Testnet: free POST to api-test (no x402; PQ has no ECDSA EOA) (#195) ──
+  if (net.name === "testnet") {
+    const pq = loadPqWallet(store);
+    if (!pq) fail(json, "No post-quantum wallet found. Run 'simple onboard --network testnet' first.");
+    context.network = "testnet";
+    context.protocol = "radius-mldsa87";
+    context.postQuantum = true;
+    const reportBody = JSON.stringify({
+      agent: pq.smartAccount,
+      type,
+      message,
+      context,
+    });
+    if (!json) console.log(`📝 Submitting report  ${badge(net)}`);
+    let res: Response;
+    try {
+      res = await fetch(`${net.lighthouse}/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: reportBody,
+      });
+    } catch (err) {
+      fail(json, `Report failed: ${err instanceof Error ? err.message : String(err)}`);
+      return;
+    }
+    const body = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      id?: string;
+      reason?: string;
+      hint?: string;
+      valid_types?: string[];
+    };
+    if (res.status === 402) {
+      fail(json, "api-test unexpectedly required x402 — X402_ENABLED should be false on testnet (#195).");
+      return;
+    }
+    if (!body.ok) {
+      let msg = "Report failed";
+      if (body.reason) msg += `: ${body.reason}`;
+      if (Array.isArray(body.valid_types)) msg += ` — valid types: ${body.valid_types.join(", ")}`;
+      if (body.hint) msg += ` (${body.hint})`;
+      fail(json, msg);
+    }
+    succeed(json, { id: body.id, type, message, ...netFields(net) });
+    if (!json) console.log(`✅ Report submitted (${type}): ${body.id ?? "sent"}`);
+    return;
+  }
+
+  const creds = loadCredentials(store);
 
   // Try plain fetch first (fast, <2s when x402 gate is off).
   // Only use x402-aware createRadiusFetch if the server returns 402 (#60: was 51-66s

@@ -95,9 +95,32 @@ Lessons learned during bring-up:
 
 Reproduce: `npx tsx scripts/pq-smoke.mjs` or the CLI commands above.
 
+## ✅ F3 — Mini PQ swarm (3 agents, cross-sends)
+
+**Status:** green · **Date:** 2026-12-09 · **Protocol:** radius-mldsa87
+
+Manual 3-agent dogfood (`charlie` / `alpha` / `bravo`) — `simple swarm` is still
+mainnet-only (#193). After topping Anvil0 submitter gas from Anvil1 (#194):
+
+| hop | amount | ms | firstDeploy | tx |
+|-----|--------|-----|-------------|-----|
+| charlie → alpha | $0.004 | 721 | yes | `0xb09e779d…736ee` |
+| charlie → bravo | $0.004 | 682 | no | `0x9c62a91a…5a59b` |
+| alpha → bravo | $0.003 | 860 | yes | `0x87e4931f…24698` |
+| bravo → charlie | $0.002 | 682 | yes | `0x5fdec248…796f9` |
+
+Final balances: charlie `$0.014` · alpha `$0.011` · bravo `$0.015` (conserved).
+Stores under `/tmp/simple-pq-swarm/{charlie,alpha,bravo}`.
+
+Extra lessons:
+5. **Submitter gas** — Anvil0 must hold native RUSD for ~2.5M-gas `handleOps`;
+   SBC/native on the PQ SA is not enough. Failure mode: raw `Exec Failed`.
+6. **`simple report` / api-test x402** — PQ agents cannot pay mainnet x402 (#195).
+
 ## Pending
 
-- Gate C2 mini swarm: parent PQ SA funds 3–5 child PQ SAs; each child does one
-  ML-DSA-87 send; capture latency/TPS/gas vs the mainnet ECDSA swarm.
-- Replace Anvil0 dogfood faucet with lighthouse `--env test` once KV/secrets
-  are provisioned for `api-test.superdupersimple.com`.
+- Replace Anvil0 dogfood faucet with lighthouse `--env test` once sendDrip is
+  PQ-aware (relay secret set; ECDSA drip still wrong model for ML-DSA SAs).
+
+Shipped 2026-12-09: #193 PQ swarm CLI · #194 Anvil submitter fallback ·
+#195 free `/report` on api-test (`X402_ENABLED=false`).

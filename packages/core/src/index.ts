@@ -55,8 +55,10 @@ export {
   fundPqAccount,
   fundPqNative,
   sendPqSbc,
+  resolveTestnetSubmitterKey,
   TESTNET_DOGFOOD_KEY,
   TESTNET_DOGFOOD_EOA,
+  TESTNET_ANVIL_KEYS,
   type PqWallet,
   type PqSendResult,
 } from "./pq-client";

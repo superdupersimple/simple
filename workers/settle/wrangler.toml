@@ -49,7 +49,7 @@ bindings = [
 
 [[env.test.kv_namespaces]]
 binding = "SETTLE_KV"
-id = "REPLACE_WITH_TESTNET_SETTLE_KV_ID"
+id = "83c2e98323504114a2c20d83e47ef27f"
 
 [[env.test.services]]
 binding = "RELAY_SERVICE"
