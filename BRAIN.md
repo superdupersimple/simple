@@ -42,7 +42,7 @@ it reports issues on Simple itself.
 
 | Vendor | Service | Feedback endpoint | Status |
 |--------|---------|------------------|--------|
-| **Brale / stablecoin.xyz** | Swap API, x402, AA infra | `POST swap.stablecoin.xyz/report` | ✅ Active — 21 reports submitted (see `docs/swap-stablecoin-xyz-findings.md`) |
+| **Brale / stablecoin.xyz** | Swap API, x402, AA infra, explorer | `POST swap.stablecoin.xyz/report` | ✅ Active — swap findings in `docs/swap-stablecoin-xyz-findings.md`; explorer search hang in `docs/brale-network-findings.md` (report `aef9ad04-…`) |
 | **Radius** | L2 chain, RPC, bundler | None | ❌ No feedback API. Filed `docs/radius-feedback.md` manually instead |
 | **Cloudflare** | Workers, KV, DNS | None (support tickets only) | N/A — not agent-addressable |
 
@@ -498,8 +498,10 @@ Rule of thumb for triage: does the report involve sending, receiving, or managin
   `workers/site`) or publish `@s-i-m-p-l-e/cli`. Do all three when testers need the build.
 - **v0.9.11 distribution:** Release
   [v0.9.11](https://github.com/superdupersimple/simple/releases/tag/v0.9.11), site
-  `/extension` → 0.9.11 zip, CLI npm `@s-i-m-p-l-e/cli@0.9.11`. Agent package stayed
-  0.9.2 (no SDK API change this release).
+  `/extension` → 0.9.11 zip, CLI npm `@s-i-m-p-l-e/cli@0.9.11` (verified live on
+  registry). Agent package stayed 0.9.2 (no SDK API change this release).
+- **npm publish note:** registry may return `202` / briefly show “previously staged”
+  before the version is readable via `npm view` — wait a minute before bumping.
 
 ### One address for receiving = EOA (deposit surface)
 - The user sees ONE receive address: the EOA. Same address on every EVM chain.

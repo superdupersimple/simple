@@ -14,10 +14,11 @@ Packages: `@s-i-m-p-l-e/cli` **0.9.11** (npm). Extension **v0.9.11** ([GitHub Re
 
 ### Distribution
 - Extension sideload zip + release notes on GitHub; site [`/extension`](https://superdupersimple.com/extension) points at v0.9.11.
-- CLI one-balance UX (#186) ships in `@s-i-m-p-l-e/cli@0.9.11`.
+- CLI one-balance UX (#186) ships in `@s-i-m-p-l-e/cli@0.9.11` — **published to npm** (`npm view @s-i-m-p-l-e/cli version` → `0.9.11`).
 
 ### Docs
 - README, BRAIN, ARCHITECTURE, AGENTS: paylink human/agent dual responses + SA redeem rule.
+- Vendor: `docs/brale-network-findings.md` — explorer search hang / SSR exception (filed to `swap.stablecoin.xyz/report`).
 
 ---
 
