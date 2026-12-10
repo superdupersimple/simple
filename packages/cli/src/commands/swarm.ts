@@ -4,7 +4,8 @@
  * simple swarm list [--network testnet] [--json]
  *
  * Manage a swarm of child agent wallets from a parent wallet.
- * Mainnet: ECDSA children in <store>/children/*.json
+ * Mainnet (PQ parent): PQ (ML-DSA-87) children, gasless sponsored funding (#198)
+ * Mainnet (legacy ECDSA parent): ECDSA children in <store>/children/*.json
  * Testnet: PQ (ML-DSA-87) children in <store>/children/pq-child-N/ (#193)
  */
 import { parseArgs } from "node:util";
@@ -13,8 +14,9 @@ import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, chmodSync } from "node:fs";
 import { join } from "node:path";
-import { formatUnits, type Hex, type Address } from "viem";
-import { resolveCliNetwork, badge, netFields, TESTNET } from "../network.js";
+import { formatUnits, encodeFunctionData, erc20Abi, getAddress, type Hex, type Address } from "viem";
+import { generateMnemonic, english } from "viem/accounts";
+import { resolveCliNetwork, badge, netFields, TESTNET, MAINNET } from "../network.js";
 import { loadPqWallet, savePqWallet, type PqStoredWallet } from "../pq-store.js";
 import {
   createPqWallet,
@@ -24,6 +26,10 @@ import {
   fundPqNative,
   resolveTestnetSubmitterKey,
   TESTNET_DOGFOOD_KEY,
+  deriveRadiusWallet,
+  deriveAuthKey,
+  pqSendSponsored,
+  RADIUS_MAINNET,
 } from "../pq/index.js";
 
 function childDir(store: string): string {
@@ -121,6 +127,17 @@ export async function swarm(args: string[]): Promise<void> {
     if (subcommand === "spawn") return spawnPqChildren(positionals, values, store, json);
     if (subcommand === "drain") return drainPqChildren(store, json);
     if (subcommand === "list") return listPqChildren(store, json);
+    fail(json, `Unknown swarm subcommand: ${subcommand}`);
+  }
+
+  // Mainnet: a post-quantum parent (the default for new wallets, #198) drives a
+  // PQ swarm — ML-DSA-87 children funded/drained by gasless sponsored UserOps.
+  // Legacy ECDSA wallets (loadCredentials) keep the original ECDSA swarm path.
+  const pqParent = loadPqWallet(store);
+  if (pqParent && pqParent.mnemonic) {
+    if (subcommand === "spawn") return spawnPqMainnet(positionals, values, store, json);
+    if (subcommand === "drain") return drainPqMainnet(store, json);
+    if (subcommand === "list") return listPqMainnet(store, json);
     fail(json, `Unknown swarm subcommand: ${subcommand}`);
   }
 
@@ -310,6 +327,204 @@ async function listPqChildren(store: string, json: boolean): Promise<void> {
     let balance = "?";
     try {
       const raw = await getPqBalance(child.smartAccount);
+      balance = `$${formatUnits(raw, 6)}`;
+    } catch { /* ignore */ }
+    childData.push({ smartAccount: child.smartAccount, balance });
+    if (!json) console.log(`   ${child.smartAccount.slice(0, 14)}… ${balance}`);
+  }
+  succeed(json, { count: children.length, children: childData });
+}
+
+// ── Mainnet PQ swarm (ML-DSA-87, gasless sponsored) (#198) ────────────
+
+/** Fund one child from the parent PQ SA via a gasless sponsored SBC transfer. */
+async function pqFundChild(
+  parent: PqStoredWallet,
+  authKey: Hex,
+  childSA: Address,
+  amountRaw: bigint,
+): Promise<{ txHash: Hex | null; userOpHash: Hex }> {
+  const wallet = await walletFromPqKeys(parent.publicKeyHex, parent.secretKeyHex, { net: RADIUS_MAINNET });
+  const data = encodeFunctionData({
+    abi: erc20Abi,
+    functionName: "transfer",
+    args: [getAddress(childSA), amountRaw],
+  });
+  const r = await pqSendSponsored({
+    net: RADIUS_MAINNET,
+    signer: { smartAccount: wallet.smartAccount, publicKey: wallet.publicKey, secretKey: wallet.secretKey },
+    authKey,
+    calls: [{ to: getAddress(RADIUS_MAINNET.sbc), data }],
+  });
+  return { txHash: r.txHash, userOpHash: r.userOpHash };
+}
+
+async function spawnPqMainnet(
+  positionals: string[],
+  values: Record<string, unknown>,
+  store: string,
+  json: boolean,
+): Promise<void> {
+  const parent = loadPqWallet(store);
+  if (!parent || !parent.mnemonic) fail(json, "No post-quantum parent wallet. Run 'simple onboard' first.");
+
+  const count = parseInt(positionals[1] ?? "0", 10);
+  const each = values.each as string | undefined;
+  if (!count || count < 1 || count > 50) fail(json, "Usage: simple swarm spawn <n> --each <amount> (1-50)");
+  if (!each) fail(json, "Missing --each <amount> (dollars per child)");
+  const eachDollars = parseFloat(each);
+  if (!Number.isFinite(eachDollars) || eachDollars <= 0) fail(json, `Invalid --each amount: ${each}`);
+
+  const eachRaw = BigInt(Math.round(eachDollars * 1e6));
+  const parentBal = await getPqBalance(parent!.smartAccount, { net: RADIUS_MAINNET });
+  const needed = eachRaw * BigInt(count);
+  if (parentBal < needed) {
+    fail(json, `Parent balance $${formatUnits(parentBal, 6)} < $${formatUnits(needed, 6)} needed for ${count}×$${each}`);
+  }
+
+  if (!json) console.log(`🐝 Spawning ${count} PQ children, $${each} each  ${badge(MAINNET)}\n`);
+
+  const startIdx = nextPqChildIndex(store);
+  const children: PqStoredWallet[] = [];
+  if (!json) console.log(`   Generating ${count} ML-DSA-87 wallets...`);
+  for (let i = 0; i < count; i++) {
+    const mnemonic = generateMnemonic(english);
+    const w = await deriveRadiusWallet(mnemonic, RADIUS_MAINNET, "mldsa87");
+    const stored: PqStoredWallet = {
+      smartAccount: w.smartAccount,
+      publicKeyHex: w.pq!.publicKeyHex,
+      secretKeyHex: w.pq!.secretKeyHex,
+      mnemonic,
+      authEoa: w.auth.address,
+      network: "mainnet",
+      accountModel: "mldsa87",
+      chainId: RADIUS_MAINNET.chainId,
+      createdAt: new Date().toISOString(),
+    };
+    savePqChild(store, stored, startIdx + i);
+    children.push(stored);
+  }
+  if (!json) console.log(`   ✅ ${count} wallets generated`);
+
+  if (!json) console.log(`\n   Funding SBC from parent SA (gasless, ML-DSA-87 signed)...`);
+  const authKey = deriveAuthKey(parent!.mnemonic!).privateKey;
+  let funded = 0;
+  let fundingError: string | undefined;
+  const fundResults: { smartAccount: string; ok: boolean; txHash?: string | null; userOpHash?: string; error?: string }[] = [];
+  for (const child of children) {
+    try {
+      const r = await pqFundChild(parent!, authKey, child.smartAccount as Address, eachRaw);
+      funded++;
+      fundResults.push({ smartAccount: child.smartAccount, ok: true, txHash: r.txHash, userOpHash: r.userOpHash });
+      if (!json) console.log(`   ${child.smartAccount.slice(0, 12)}… ✅ ${r.txHash ?? r.userOpHash}`);
+    } catch (e) {
+      fundingError = (e as Error).message.slice(0, 160);
+      fundResults.push({ smartAccount: child.smartAccount, ok: false, error: fundingError });
+      if (!json) console.log(`   ${child.smartAccount.slice(0, 12)}… ❌ ${fundingError}`);
+    }
+  }
+
+  const result = {
+    ...netFields(MAINNET),
+    accountModel: "mldsa87",
+    spawned: count,
+    funded,
+    children: fundResults,
+    ...(fundingError && funded < count ? { fundingError } : {}),
+  };
+
+  if (funded === 0 && count > 0) {
+    if (json) console.log(JSON.stringify({ ok: false, ...result }));
+    else {
+      console.error(`\n❌ Swarm: ${count} PQ wallets created but 0 funded!`);
+      console.error(`   Reason: ${fundingError ?? "unknown"}`);
+    }
+    process.exit(1);
+  }
+
+  succeed(json, result);
+  if (!json) {
+    console.log(`\n🐝 Swarm: ${funded}/${count} PQ children funded (gasless ML-DSA-87)`);
+    console.log(`   Children in ${childDir(store)}/pq-child-*/`);
+    console.log(`   🔐 Child keys (incl. recovery phrase) are plaintext JSON (0600). Drain + delete after use.`);
+  }
+}
+
+async function drainPqMainnet(store: string, json: boolean): Promise<void> {
+  const parent = loadPqWallet(store);
+  if (!parent) fail(json, "No post-quantum parent wallet. Run 'simple onboard' first.");
+
+  const children = loadPqChildren(store);
+  if (children.length === 0) {
+    succeed(json, { drained: 0, children: [], ...netFields(MAINNET) });
+    if (!json) console.log("🐝 No PQ children to drain.");
+    return;
+  }
+
+  if (!json) console.log(`🐝 Draining ${children.length} PQ children → parent  ${badge(MAINNET)}\n`);
+  const results: { smartAccount: string; ok: boolean; amount?: string; txHash?: string | null; error?: string }[] = [];
+
+  for (const child of children) {
+    try {
+      const raw = await getPqBalance(child.smartAccount, { net: RADIUS_MAINNET });
+      if (raw === 0n) {
+        results.push({ smartAccount: child.smartAccount, ok: true, amount: "0" });
+        if (!json) console.log(`   ${child.smartAccount.slice(0, 12)}… $0.00 (empty)`);
+        continue;
+      }
+      if (!child.mnemonic) {
+        results.push({ smartAccount: child.smartAccount, ok: false, error: "missing recovery phrase" });
+        if (!json) console.log(`   ${child.smartAccount.slice(0, 12)}… ❌ missing recovery phrase`);
+        continue;
+      }
+      const wallet = await walletFromPqKeys(child.publicKeyHex, child.secretKeyHex, { net: RADIUS_MAINNET });
+      const authKey = deriveAuthKey(child.mnemonic).privateKey;
+      const data = encodeFunctionData({
+        abi: erc20Abi,
+        functionName: "transfer",
+        args: [getAddress(parent!.smartAccount), raw],
+      });
+      const r = await pqSendSponsored({
+        net: RADIUS_MAINNET,
+        signer: { smartAccount: wallet.smartAccount, publicKey: wallet.publicKey, secretKey: wallet.secretKey },
+        authKey,
+        calls: [{ to: getAddress(RADIUS_MAINNET.sbc), data }],
+      });
+      results.push({ smartAccount: child.smartAccount, ok: true, amount: raw.toString(), txHash: r.txHash });
+      if (!json) console.log(`   ${child.smartAccount.slice(0, 12)}… $${formatUnits(raw, 6)} ✅ ${r.txHash ?? r.userOpHash}`);
+    } catch (e) {
+      results.push({ smartAccount: child.smartAccount, ok: false, error: (e as Error).message.slice(0, 80) });
+      if (!json) console.log(`   ${child.smartAccount.slice(0, 12)}… ❌ ${(e as Error).message.slice(0, 50)}`);
+    }
+  }
+
+  const drained = results.filter((r) => r.ok && Number(r.amount ?? 0) > 0).length;
+  const skipped = results.filter((r) => r.ok && Number(r.amount ?? 0) === 0).length;
+  const failed = results.filter((r) => !r.ok).length;
+  const totalAmount = results.reduce((s, r) => s + (r.ok ? Number(r.amount ?? 0) : 0), 0);
+
+  succeed(json, { drained, skipped, failed, total: children.length, totalAmount, results, ...netFields(MAINNET) });
+  if (!json) {
+    console.log(`\n🐝 Drained ${drained}/${children.length} PQ children`);
+    if (skipped > 0) console.log(`   ${skipped} already empty`);
+    if (failed > 0) console.log(`   ${failed} failed`);
+    if (totalAmount > 0) console.log(`   Total: $${(totalAmount / 1e6).toFixed(4)}`);
+  }
+}
+
+async function listPqMainnet(store: string, json: boolean): Promise<void> {
+  const children = loadPqChildren(store);
+  if (children.length === 0) {
+    succeed(json, { count: 0, children: [] });
+    if (!json) console.log("🐝 No PQ children. Run 'simple swarm spawn <n> --each <amt>'.");
+    return;
+  }
+  if (!json) console.log(`🐝 ${children.length} PQ children  ${badge(MAINNET)}\n`);
+  const childData: { smartAccount: string; balance?: string }[] = [];
+  for (const child of children) {
+    let balance = "?";
+    try {
+      const raw = await getPqBalance(child.smartAccount, { net: RADIUS_MAINNET });
       balance = `$${formatUnits(raw, 6)}`;
     } catch { /* ignore */ }
     childData.push({ smartAccount: child.smartAccount, balance });
