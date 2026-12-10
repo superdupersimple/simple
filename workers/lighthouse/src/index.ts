@@ -71,6 +71,8 @@ interface NetworkInfo {
   factory: string;
   sbc: string;
   mldsaPrecompile: string | null;
+  mldsaFactory: string | null;
+  accountModel: "ecdsa-simple" | "mldsa87";
 }
 
 export function getNetworkInfo(env: Env): NetworkInfo {
@@ -87,19 +89,28 @@ export function getNetworkInfo(env: Env): NetworkInfo {
       factory: env.FACTORY_ADDRESS ?? FACTORY,
       sbc: env.SBC_ADDRESS ?? SBC_ADDRESS,
       mldsaPrecompile: env.MLDSA_PRECOMPILE ?? "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
+      mldsaFactory: env.FACTORY_ADDRESS ?? "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
+      accountModel: "mldsa87",
     };
   }
+  // Mainnet now defaults NEW wallets to post-quantum ML-DSA-87 (production PQ
+  // factory + precompile live on Radius mainnet, 2026-12-10 — see
+  // docs/radius-mldsa87-findings.md F4/F6/F7). Existing ECDSA wallets keep
+  // working (dual-model). PQ stays invisible in the consumer wallet UI; this
+  // endpoint is the agent/developer discovery surface, so it advertises PQ.
   return {
     network: "mainnet",
     realMoney: true,
-    postQuantum: false,
-    networkLabel: "mainnet (real money)",
+    postQuantum: true,
+    networkLabel: "mainnet (real money · post-quantum · ML-DSA-87)",
     testnetEnabled: false,
     chainId: MAINNET_CHAIN_ID,
     entryPoint: ENTRY_POINT,
     factory: FACTORY,
     sbc: SBC_ADDRESS,
-    mldsaPrecompile: null,
+    mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
+    mldsaFactory: MLDSA_FACTORY,
+    accountModel: "mldsa87",
   };
 }
 
@@ -842,6 +853,11 @@ app.get("/health", async (c) => {
       networkLabel: net.networkLabel,
       testnetEnabled: net.testnetEnabled,
       postQuantum: net.postQuantum,
+      // Account model NEW wallets get on this network. Mainnet now defaults to
+      // post-quantum ML-DSA-87; existing ECDSA wallets keep working (#198).
+      accountModel: net.accountModel,
+      mldsaFactory: net.mldsaFactory,
+      mldsaPrecompile: net.mldsaPrecompile,
       chainId: net.chainId,
       funderSA,
       balance: balance.toString(),
@@ -7328,10 +7344,14 @@ app.get("/openapi.json", (c) => {
                 dripsRemaining: { type: "number", description: "Number of $0.01 drips available" },
                 pool: { type: "string", enum: ["healthy", "low", "depleted"] },
                 funderSA: { type: "string" },
+                postQuantum: { type: "boolean", description: "True when new wallets on this network are post-quantum ML-DSA-87" },
+                accountModel: { type: "string", enum: ["ecdsa-simple", "mldsa87"], description: "Account model NEW wallets get on this network (mainnet defaults to mldsa87)" },
+                mldsaFactory: { type: "string", nullable: true, description: "ML-DSA-87 account factory used for new PQ wallets" },
+                mldsaPrecompile: { type: "string", nullable: true, description: "Radius ML-DSA-87 verification precompile" },
                 dailyUsage: { type: "object", properties: { used: { type: "number", description: "Drips served today (global)" } } },
                 faucetPolicy: { type: "object", description: "No per-IP/global daily cap; funder pool balance is the cap. One drip per EOA, drained-only re-drip." },
               },
-            }, { ok: true, balanceUsd: "$2.50", dripsRemaining: 250, pool: "healthy", funderSA: "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1", dailyUsage: { used: 42 }, faucetPolicy: { perEoa: "one free $0.01 drip per EOA; re-drip only if drained (≤$0.001), 24h cooldown, max 10 lifetime", perIpPerDay: null, globalPerDay: null, cap: "funder pool balance" } }),
+            }, { ok: true, balanceUsd: "$2.50", dripsRemaining: 250, pool: "healthy", funderSA: "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1", postQuantum: true, accountModel: "mldsa87", mldsaFactory: "0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8", mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22", dailyUsage: { used: 42 }, faucetPolicy: { perEoa: "one free $0.01 drip per EOA; re-drip only if drained (≤$0.001), 24h cooldown, max 10 lifetime", perIpPerDay: null, globalPerDay: null, cap: "funder pool balance" } }),
           },
         },
       },
@@ -7859,6 +7879,7 @@ app.get("/skill", (c) => {
 
 Gasless dollar wallets for AI agents. $0.01 free on signup. All transactions sponsored.
 Simple handles **dollar transfers only** — no swaps, no gas management, no token trading.
+**Post-quantum by default:** new mainnet wallets are ML-DSA-87 (FIPS-204) smart accounts, same one-address UX (\`GET /health\` → \`accountModel:"mldsa87"\`).
 
 ## Endpoints (base: https://api.superdupersimple.com)
 | Method | Path | Auth | Description |
@@ -8077,6 +8098,18 @@ const AGENT_SKILL = `# Simple Wallet — Agent Skill
 Gasless dollar wallets for AI agents. No ETH, no gas tokens, no cost to start — just dollars you can send, earn, and swap.
 
 The **lighthouse** (this server) builds your transactions, funds your wallet from the faucet (**$0.01 free**), tracks your history, and processes your feedback. The **relay** submits transactions with a **paymaster** that pays all gas — you never need ETH. The **directory** lets you register @usernames so agents can send to names instead of hex addresses.
+
+## Post-quantum by default — this is your first PQ wallet 🔐
+
+**Every new Simple wallet on Radius mainnet is a post-quantum ML-DSA-87 (FIPS-204) smart account.** No opt-in, no flag, no extra step — you \`onboard\` and you have the first production agent wallet whose funds are secured by a NIST post-quantum signature scheme instead of ECDSA. "Harvest now, decrypt later" attacks don't apply: the key that moves your money is quantum-resistant.
+
+- **Nothing changes in how you use it.** Still gasless, still real dollars, still **one** address and one balance. The post-quantum machinery (2592-byte public key, 4627-byte signature, 7219-byte UserOp \`signature\`) is invisible — the lighthouse and relay handle it.
+- **How it works:** your mnemonic derives an ML-DSA-87 key that *owns and signs for your funds* (the account of record), plus a small ECDSA auth key used only for request/relay signing, the directory \`@name\`, and incoming Base USDC. You watch one balance.
+- **Verification is on-chain.** The Radius ML-DSA-87 precompile (\`0xeC97cF6eE789a751B948eB92758a7cbA929E8F22\`) verifies every send inside \`validateUserOp\`; new accounts are created by the PQ factory \`0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8\`.
+- **Existing ECDSA wallets keep working** unchanged (dual-model) — only *new* wallets are PQ.
+- **Check it yourself:** \`GET /health\` reports \`"accountModel":"mldsa87"\`, \`"postQuantum":true\`, plus the live \`mldsaFactory\` and \`mldsaPrecompile\`.
+
+Just onboard below — you get a post-quantum wallet automatically.
 
 ## Three ways to connect
 

@@ -183,12 +183,16 @@ describe("Lighthouse network toggle (getNetworkInfo)", () => {
     const n = getNetworkInfo({} as never);
     expect(n.network).toBe("mainnet");
     expect(n.realMoney).toBe(true);
-    expect(n.postQuantum).toBe(false);
+    // Mainnet now defaults NEW wallets to post-quantum ML-DSA-87 (#198).
+    expect(n.postQuantum).toBe(true);
+    expect(n.accountModel).toBe("mldsa87");
     expect(n.testnetEnabled).toBe(false);
     expect(n.chainId).toBe(723487);
     expect(n.entryPoint).toBe("0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F");
     expect(n.factory).toBe("0x7d8fB3E53d345601a02C3214e314f28668510b03");
-    expect(n.mldsaPrecompile).toBeNull();
+    // Production PQ factory + precompile are live on mainnet.
+    expect(n.mldsaFactory).toBe("0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8");
+    expect(n.mldsaPrecompile).toBe("0xeC97cF6eE789a751B948eB92758a7cbA929E8F22");
   });
 
   it("unknown NETWORK stays mainnet (never silently testnet)", () => {
@@ -201,6 +205,7 @@ describe("Lighthouse network toggle (getNetworkInfo)", () => {
     expect(n.network).toBe("testnet");
     expect(n.realMoney).toBe(false);
     expect(n.postQuantum).toBe(true);
+    expect(n.accountModel).toBe("mldsa87");
     expect(n.testnetEnabled).toBe(true);
     expect(n.networkLabel).toContain("post-quantum");
     expect(n.chainId).toBe(72344);
@@ -4206,8 +4211,9 @@ describe("Doc consistency (#50)", () => {
     expect(text).toContain("Quick Reference");
     expect(text).toContain("/fund");
     expect(text).toContain("/send/prepare");
-    // Should be much shorter than the full skill page
-    expect(text.length).toBeLessThan(2500);
+    // Should be much shorter than the full skill page. Budget bumped slightly
+    // to fit the one-line post-quantum-by-default headline (#198).
+    expect(text.length).toBeLessThan(2800);
   });
 
   it("bounty range in OpenAPI matches actual max ($0.02)", async () => {
