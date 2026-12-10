@@ -149,12 +149,87 @@ npx tsx scripts/probe-pq-mainnet.mjs
    factory + bundler path exists. The precompile address can be recorded on
    `RADIUS_MAINNET` for discovery without flipping the product model.
 
+## ✅ F5 — Full doc battery on MAINNET: 87 verifier is fully live; contradicts Dec 9 conversion doc
+
+**Status:** green · **Date:** 2026-12-10 · **Protocol:** radius-mldsa87 · **Chain:** `723487`
+
+Ran every pattern from the three internal docs (precompile guide, testing
+overview, conversion guide) against mainnet, using `@noble/post-quantum`
+(same FIPS-204 empty-context interop proven on testnet). Control run on
+testnet first.
+
+Reproduce:
+
+```bash
+npx tsx scripts/probe-pq-mainnet-full.mjs
+```
+
+### A. ML-DSA-87 precompile — full 6-case battery (`0xeC97…8F22`)
+
+| case | input | testnet | mainnet | want |
+|------|-------|---------|---------|------|
+| valid signature | pk‖sig‖msg | `…01` | `…01` | 1 |
+| sig bit flipped | tamper sig byte | `…00` | `…00` | 0 |
+| message changed | tamper last msg byte | `…00` | `…00` | 0 |
+| message missing | pk‖sig (no msg) | `…00` | `…00` | 0 |
+| 21-byte input | garbage | `…00` | `…00` | 0 |
+| empty input | `0x` | `…00` | `…00` | 0 |
+
+**Mainnet behaviour is byte-identical to testnet.** Never reverts; always
+returns 32 bytes; low byte is the verdict.
+
+> ⚠️ **This contradicts the Dec 9 conversion doc**, whose status table says the
+> mainnet precompile is *"Not live (returns empty 0x)"* and warns *"Do not
+> convert or migrate mainnet wallets until the precompile is live there."* As
+> of **2026-12-10** it **is** live and correct on mainnet. The precompile went
+> live on mainnet between Dec 9 and Dec 10. **The conversion doc's hard gate
+> should be revisited** — but see the caveat in "What's still missing" below
+> before anyone acts on it.
+
+### B. ML-DSA-44 / ML-DSA-65 discovery — still unknown
+
+Probed EIP-8355 `0x11`–`0x14` and `0xeC97…8F22 ± 3` on **both** nets with real
+44/65 keypairs. No separate verifier found. The `0xeC97…` precompile returns
+`…00` (invalid) for 44/65-sized valid sigs on both nets — i.e. it is a
+**single-variant ML-DSA-87 verifier, not a multi-variant dispatcher**. The
+44/65 addresses the testing overview says are "live" on testnet remain
+**undiscovered by address-guessing** → concrete question for Radius.
+
+### C–G. Other mainnet confirmations
+
+| check | mainnet result | note |
+|-------|----------------|------|
+| EntryPoint v0.7 `0x0000…da032` | ✅ 16,035 B code | matches conversion-doc table |
+| EntryPoint **v0.8** `0x4337…Ff108` | ✅ 21,738 B code | **newly confirmed** (we'd only checked v0.7) |
+| `eth_supportedEntryPoints` | ❌ `Method not found` | same gap as testnet; no bundler introspection |
+| `rad_getBalanceRaw` | ✅ supported (returned `0x0`) | custom method present on mainnet |
+| `eth_blockNumber` | `0x1a2608977b6` (1.79e12) | **ms timestamp**, not a height — on mainnet too |
+| default `Python-urllib` UA | ❌ HTTP 403 | Cloudflare UA gate present on mainnet RPC |
+| testnet test contracts (vault / 4337 acct / Path B acct / MLDSA factory) | ✅ all absent | no PQ accounts on mainnet yet |
+
+### What's still missing on mainnet (why this is NOT "ship it")
+
+The *crypto primitive* is live, but the *account path* is not:
+- **No ML-DSA account factory, validator module, or upgradeable impl** deployed
+  on mainnet (all four testnet test contracts are absent).
+- **No public bundler** that accepts ~7 KB sigs + a precompile call in validation.
+
+So a mainnet wallet still cannot be converted/migrated end-to-end today, and the
+conversion doc's warning ("an ML-DSA wallet on mainnet today would read every
+signature as invalid and lock its funds") is no longer true for the *precompile*
+reason, but the *missing factory/bundler* reason still makes mainnet conversion
+premature. Simple's mainnet `accountModel` stays `ecdsa-simple`.
+
 ## Pending
 
 - Replace Anvil0 dogfood faucet with lighthouse `--env test` once sendDrip is
   PQ-aware (relay secret set; ECDSA drip still wrong model for ML-DSA SAs).
 - Ask Radius: intentional that mainnet already exposes the precompile? Roadmap
   for a mainnet `MLDSAAccountFactory` + public bundler that accepts ~7KB sigs?
+- **Update the conversion doc's mainnet status row** (`How to convert pre-ML-DSA-87
+  wallets to PQ-ready`, Dec 9) — precompile is live on mainnet as of Dec 10.
+- Ask Radius for the **ML-DSA-44 / ML-DSA-65 precompile addresses** (live per the
+  testing overview, but not at EIP-8355 `0x11`–`0x14` or near the 87 address).
 
 Shipped 2026-12-09: #193 PQ swarm CLI · #194 Anvil submitter fallback ·
 #195 free `/report` on api-test (`X402_ENABLED=false`).

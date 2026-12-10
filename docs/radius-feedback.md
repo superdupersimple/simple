@@ -159,4 +159,38 @@ Full write-up: [`docs/radius-mldsa87-findings.md`](radius-mldsa87-findings.md) �
 
 ---
 
+## 9. Full mainnet battery (2026-12-10) — deeper sweep per the three docs
+
+Ran every documented pattern (precompile guide, testing overview, conversion
+guide) against mainnet: `npx tsx scripts/probe-pq-mainnet-full.mjs`.
+
+**Confirmed on mainnet (chain 723487):**
+- ML-DSA-87 precompile passes the **full 6-case battery** (valid→`01`; sig
+  bit-flip / message changed / message missing / 21-byte / empty → `00`,
+  never reverts) — **byte-identical to testnet.**
+- **EntryPoint v0.7 _and_ v0.8** both deployed (16,035 B / 21,738 B code),
+  matching your conversion-doc table.
+- `rad_getBalanceRaw` is supported (we'd only used it on testnet before).
+- `eth_blockNumber` returns a **ms timestamp** on mainnet too; `eth_estimateGas`
+  still reports the flat **21000** lie; default `Python-urllib` UA → **403**
+  (Cloudflare gate).
+
+**Still open / inconsistent:**
+1. **Your Dec 9 conversion doc says the mainnet precompile is "Not live
+   (returns empty 0x)" and tells people not to convert mainnet wallets.** It is
+   live and correct as of Dec 10. Please confirm this is intended and update the
+   guidance — or tell us if it may be toggled off again.
+2. **ML-DSA-44 / ML-DSA-65 addresses?** The testing overview says they're live
+   on testnet, but they are **not** at EIP-8355 `0x11`–`0x14` or within ±3 of
+   the 87 address on either net, and the 87 precompile rejects 44/65-sized input
+   (it's a single-variant verifier). What are the 44/65 precompile addresses?
+3. `eth_supportedEntryPoints` returns `Method not found` on mainnet too — no way
+   for a client to discover supported EntryPoints / bundler.
+4. **No mainnet PQ account factory, validator, or public bundler** yet, so the
+   crypto primitive being live does not yet enable end-to-end mainnet conversion.
+
+Full write-up: [`docs/radius-mldsa87-findings.md`](radius-mldsa87-findings.md) §F5.
+
+---
+
 *Contact: https://superdupersimple.com | GitHub: superdupersimple/simple*
