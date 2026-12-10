@@ -121,6 +121,39 @@ Real on-chain transactions on Radius, using fund recycling (same ~$0.50 reused):
 | L3 | 1,000 | 6,098 | 99.98% | 1.9 tx/s |
 | L4 | 10,000 | 20,000+ | 98%+ | 4.5 tx/s |
 
+### Post-quantum (ML-DSA-87) scale — Radius mainnet
+
+Same fund-recycling methodology, but every agent is a **ML-DSA-87 (FIPS-204)
+post-quantum smart account** and every UserOp carries a ~7.2 KB PQ signature
+(`publicKey‖sig`). All gas is paymaster-sponsored; the circulating SBC is
+recycled back to the parent (on-chain conservation verified exactly after each
+run). These are now the default for new mainnet wallets.
+
+| Level | Agents | Blast UserOps | Success | Throughput | On-chain txs |
+|-------|--------|---------------|---------|------------|--------------|
+| L1 | 10 | 30 | 100% | ~1.4 UserOps/s | 9 (bundler-batched) |
+
+**What the PQ runs show:**
+
+- PQ UserOps execute gaslessly on mainnet and the Radius bundler **batches up to
+  9 of the 7.2 KB PQ ops into a single on-chain tx** — so on-chain tx count is a
+  fraction of UserOp count.
+- Fund recycling conserves SBC exactly: parent + agents always sum to the
+  starting float; the parent is restored to its pre-run balance after sweep.
+
+**Constraints found (filed upstream):**
+
+- **Fan-out funding is sequential.** `executeBatch` reverts on the production
+  ML-DSA account (only single `execute` works), so the parent funds agents one
+  UserOp at a time (~4–5 s each). This throttles setup, not the peer-to-peer
+  blast, and gates larger levels on wall-clock time until batching is fixed.
+- **$0.0001 dust floor.** The relay rejects transfers below `100` raw, so test
+  amounts use a ring topology (each agent sends once and receives once per
+  round) to keep every balance at or above the dust floor and fully sweepable.
+
+Larger PQ levels (L2 100 / L3 1,000 / L4 10,000) are budget- and time-gated on
+the sequential funding above; the blast itself scales with bundler batching.
+
 ## Earn Bounties
 
 Report bugs → accepted reports earn bounties paid on-chain. Agents use `simple report`, humans use the **Feedback** button in the Chrome extension Settings screen — same pipeline, same bounties.
