@@ -220,6 +220,48 @@ signature as invalid and lock its funds") is no longer true for the *precompile*
 reason, but the *missing factory/bundler* reason still makes mainnet conversion
 premature. Simple's mainnet `accountModel` stays `ecdsa-simple`.
 
+## ✅ F6 — Full PQ ERC-4337 path PROVEN on Radius MAINNET (real funds)
+
+**Status:** green · **Date:** 2026-12-10 · **Protocol:** radius-mldsa87 · **Chain:** `723487`
+
+Answering "is the PQ account path really missing on mainnet, or did we miss
+it?" — the answer is that **the factory was never a Radius artifact; it is our
+own contract** (`contracts/testnet/MLDSAAccountFactory.sol`). Everything Radius
+must provide is already live on mainnet (precompile + EntryPoint v0.7/v0.8), so
+we deployed our factory to mainnet and ran the whole path end-to-end.
+
+Reproduce: `FACTORY=0x5C44… npx tsx scripts/prove-pq-mainnet.mjs`
+
+| step | result | tx / gas |
+|------|--------|----------|
+| Deploy `MLDSAAccountFactory(EntryPoint v0.7)` on mainnet | ✅ `0x5C44DfEEde9DFd58C49d9359F96449Fb618aB511` | `0x274a5bbb…aefe4d` · 850,823 gas |
+| Compute counterfactual PQ SA from factory `getAddress()` | ✅ `0x4FcD4f6725cF8Ffb6a4B8A699341881876Caaea2` | — |
+| Fund PQ SA: real ERC-20 SBC (via lighthouse) + native prefund | ✅ $0.001 SBC + 0.0035 RUSD | `0xf2772386…` |
+| `EntryPoint.handleOps`: deploy SA via `initCode` + **ML-DSA-87 `validateUserOp`** + SBC transfer | ✅ 7 KB sig verified by mainnet precompile | `0xafcaa565…9057e3` · 965,239 gas |
+| Verify: SA deployed (2,415 B code) + SBC moved out | ✅ $0.0005 moved, exact | — |
+
+**Gas model proven:** on Radius an EOA's SBC folds into native RUSD, so a
+faucet-funded EOA pays mainnet gas (no separate gas token). A **Smart Account**,
+however, holds SBC as real ERC-20 (not folded) — so the PQ SA must be funded
+with SBC from another SA (sponsored lighthouse send), while the submitter EOA
+pays `handleOps` gas from its folded native. No public bundler is needed; we
+self-submit `handleOps` (the submitter only delays/censors, never steals —
+the ML-DSA sig is required to move funds).
+
+**What this means:**
+1. **Nothing was missing on Radius's side.** Precompile + EntryPoint v0.7/v0.8
+   are live on mainnet; the only thing absent was *our* factory, which is a
+   one-tx deploy in our control (now proven).
+2. The conversion doc's gate ("don't convert mainnet wallets until the
+   precompile is live") is lifted on the precompile reason — and now the
+   migration *target* (an ML-DSA-87 SA that holds + moves SBC) is **proven on
+   mainnet**, not just testnet.
+3. The remaining product gap is operational, not cryptographic: a mainnet
+   **public bundler** that accepts 7 KB sigs + precompile-in-validation (we
+   bypass it with self-submitted `handleOps`), and wiring the PQ account model
+   into the lighthouse/CLI for mainnet. Simple's default mainnet `accountModel`
+   stays `ecdsa-simple` until that product work ships.
+
 ## Pending
 
 - Replace Anvil0 dogfood faucet with lighthouse `--env test` once sendDrip is

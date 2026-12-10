@@ -193,4 +193,25 @@ Full write-up: [`docs/radius-mldsa87-findings.md`](radius-mldsa87-findings.md) �
 
 ---
 
+## 10. Full PQ ERC-4337 path proven on mainnet (2026-12-10)
+
+We deployed our own `MLDSAAccountFactory` to mainnet and ran the complete path
+with real funds (`scripts/prove-pq-mainnet.mjs`):
+
+- Factory `0x5C44DfEEde9DFd58C49d9359F96449Fb618aB511` (deploy tx `0x274a5bbb…`).
+- PQ smart account `0x4FcD4f67…` deployed via `initCode`.
+- `EntryPoint.handleOps` with a 7 KB ML-DSA-87 signature verified by the mainnet
+  precompile (`0xeC97…8F22`) → **validateUserOp passed, $0.0005 SBC moved**
+  (handleOps tx `0xafcaa565…`, 965,239 gas).
+
+So the migration *target* (an ML-DSA-87 SA holding + moving SBC) is now proven
+on **mainnet**, not just testnet. Confirms nothing was missing on Radius's side
+— precompile + EntryPoint v0.7/v0.8 are all that's needed; the factory is
+application code. Remaining ask is still a **public mainnet bundler** that
+accepts 7 KB sigs + precompile-in-validation (we self-submit `handleOps` today).
+
+Full write-up: [`docs/radius-mldsa87-findings.md`](radius-mldsa87-findings.md) §F6.
+
+---
+
 *Contact: https://superdupersimple.com | GitHub: superdupersimple/simple*
