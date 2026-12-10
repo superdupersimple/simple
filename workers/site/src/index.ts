@@ -529,13 +529,14 @@ EIP-191 signed requests (bring your own key), and OAuth 2.1 for the MCP server.
     if (url.pathname === "/cli") {
       const body = `
 <h1 class="hero-title">Install the CLI.</h1>
-<p class="lede">One line. A wallet and dollars on Radius — mainnet by default, or the post-quantum testnet.</p>
+<p class="lede">One line. A wallet and real dollars on Radius — every new mainnet wallet is a post-quantum (ML-DSA-87) smart account. Gasless. Or try the PQ testnet.</p>
 
 <div class="copybox" tabindex="0" role="button" aria-label="Copy install command" onclick="cc(this,'curl -fsSL https://superdupersimple.com/install | sh')" onkeydown="k(event,this)"><span>curl -fsSL https://superdupersimple.com/install | sh</span><span class="cp">copy</span></div>
-<p class="note">or via npm (<code>@s-i-m-p-l-e/cli@0.9.16+</code>):</p>
+<p class="note">or via npm (<code>@s-i-m-p-l-e/cli@0.9.19+</code>):</p>
 <div class="copybox" tabindex="0" role="button" aria-label="Copy npm install command" onclick="cc(this,'npm install -g @s-i-m-p-l-e/cli')" onkeydown="k(event,this)"><span>npm install -g @s-i-m-p-l-e/cli</span><span class="cp">copy</span></div>
 
-<h3>mainnet · real dollars</h3>
+<h3>mainnet · real dollars · post-quantum (ML-DSA-87)</h3>
+<p class="note">Every new mainnet wallet is an ML-DSA-87 (FIPS-204) post-quantum smart account — gasless, one address, real dollars. Existing ECDSA wallets keep working. PQ is invisible: you just <code>onboard</code>.</p>
 <pre>simple onboard
 simple balance
 simple send @alice 0.50
@@ -552,7 +553,7 @@ simple --network testnet send 0xRecipient 0.01
       return htmlResponse(shell({
         title: "simple / cli",
         crumb: "cli",
-        desc: "Install the Simple CLI. Mainnet dollars or Radius post-quantum testnet.",
+        desc: "Install the Simple CLI. Post-quantum (ML-DSA-87) mainnet dollars by default, or the Radius PQ testnet.",
         canonical: "https://superdupersimple.com/cli",
         body,
         scripts: COPY_SCRIPT,
@@ -564,10 +565,10 @@ simple --network testnet send 0xRecipient 0.01
       const body = `
 <span class="ver">testnet · post-quantum</span>
 <h1 class="hero-title">Radius testnet.</h1>
-<p class="lede">An opt-in dogfood of Radius <b>ML-DSA-87 (FIPS-204)</b> post-quantum smart accounts. Play money — not mainnet dollars. Mainnet stays the default everywhere.</p>
+<p class="lede">A play-money dogfood of Radius <b>ML-DSA-87 (FIPS-204)</b> post-quantum smart accounts. Mainnet is post-quantum too (real dollars) and stays the default — testnet is the same PQ crypto with play money for testing.</p>
 
 <h3>try it</h3>
-<pre>npm install -g @s-i-m-p-l-e/cli   # 0.9.16+
+<pre>npm install -g @s-i-m-p-l-e/cli   # 0.9.19+
 simple onboard --network testnet
 simple --network testnet balance
 simple --network testnet send &lt;to&gt; 0.01</pre>
