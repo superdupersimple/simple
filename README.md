@@ -132,32 +132,39 @@ run). These are now the default for new mainnet wallets.
 | Level | Agents | Blast UserOps | Success | Throughput | On-chain txs |
 |-------|--------|---------------|---------|------------|--------------|
 | L1 | 10 | 30 | 100% | ~1.4 UserOps/s | 9 (bundler-batched) |
-| L2 | 100 | 275 | 91.7% | ~2.4 UserOps/s | 40 (bundler-batched) |
+| L2 | 100 | 300 | 100% | ~2.3 UserOps/s | 49 (bundler-batched) |
 
 **What the PQ runs show:**
 
 - PQ UserOps execute gaslessly on mainnet and the Radius bundler **batches
-  ~7–9 of the 7.2 KB PQ ops into a single on-chain tx** (L2: 275 UserOps → 40
+  ~6–9 of the 7.2 KB PQ ops into a single on-chain tx** (L2: 300 UserOps → 49
   txs) — so on-chain tx count is a fraction of UserOp count.
-- **Blast throughput rises with concurrency** — ~1.4 UserOps/s at L1, ~2.4 at
-  L2 — because the bundler amortizes more PQ ops per tx.
-- Fund recycling conserves SBC exactly: parent + agents always sum to the
-  starting float; the parent is restored after sweep. (L2 left 7 agents holding
-  50 raw — $0.00035 total — of unsweepable sub-dust from occasional
-  nonce/receipt races breaking the ring; negligible and expected.)
+- **Blast throughput rises with concurrency** — ~1.4 UserOps/s at L1, ~2.3 at
+  L2 (reaching 3.3 by the last round) — the bundler amortizes more PQ ops per tx.
+- Fund recycling conserves SBC **exactly**: parent + agents always sum to the
+  starting float; the parent is restored to the cent after sweep (L2:
+  100/100 agents swept, 0 stranded).
 
-**Constraints found (filed upstream):**
+**Scale bugs found and fixed:**
 
-- **Fan-out funding is sequential.** `executeBatch` reverts on the production
-  ML-DSA account (only single `execute` works), so the parent funds agents one
-  UserOp at a time (~4–5 s each). This throttles setup, not the peer-to-peer
-  blast, and gates larger levels on wall-clock time until batching is fixed.
-- **$0.0001 dust floor.** The relay rejects transfers below `100` raw, so test
-  amounts use a ring topology (each agent sends once and receives once per
-  round) to keep every balance at or above the dust floor and fully sweepable.
+- **`executeBatch` gas (#200).** Batched funding first appeared to "revert on
+  the ML-DSA account", but the real cause was a fixed `250k` `callGasLimit`
+  reused for multi-call batches — a heavy SBC transfer needs ~90–98k, so
+  trailing calls OOG'd. `@simple/core` now budgets `callGasLimit` per call
+  (`PQ_PER_CALL_GAS × N`). Fan-out funding is batched again (L2: 100 agents in
+  20 UserOps, 83s). This also unblocks the gasless swap `approve+open` batch.
+- **`pqSendSponsored` honest result (#201).** `ok` now reflects on-chain
+  execution (false on a confirmed revert), not just bundler acceptance, so
+  callers stop counting reverted transfers as successes.
+- **Transient-reject retry.** Under high concurrency the relay occasionally
+  returns a stale-nonce reject / slow receipt; one bounded retry (re-reading the
+  nonce) takes L2 from 91.7% → **100%** with no double-spends.
+- **$0.0001 dust floor.** The relay rejects transfers below `100` raw, so runs
+  use a ring topology (each agent sends once / receives once per round) to keep
+  every balance at or above the dust floor and fully sweepable.
 
-Larger PQ levels (L2 100 / L3 1,000 / L4 10,000) are budget- and time-gated on
-the sequential funding above; the blast itself scales with bundler batching.
+Larger PQ levels (L3 1,000 / L4 10,000) are now gated only on circulating float
+(gas is sponsored), since batched funding removed the sequential bottleneck.
 
 ## Earn Bounties
 

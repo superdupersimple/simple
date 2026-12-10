@@ -24,7 +24,7 @@ import {
 } from "../../packages/core/src/index.js";
 
 const SBC = getAddress(RADIUS_MAINNET.sbc);
-const FUND_CHUNK = 5;   // erc20 transfers per parent executeBatch (gas ceiling)
+const FUND_CHUNK = 5;   // erc20 transfers per parent executeBatch (120k/call × 5 = 600k call gas, #200)
 const TX_WAVE = parseInt(process.env.TX_WAVE ?? "20", 10); // concurrent sends per wave
 
 interface Agent {
@@ -125,25 +125,25 @@ async function main() {
   writeFileSync(seedPath, JSON.stringify({ agents: agents.map((a) => ({ index: a.index, mnemonic: a.mnemonic, sa: a.sa })) }, null, 2), { mode: 0o600 });
   log(`🔑 Seed saved: ${seedPath} (recover all ${count} agents from this)`);
 
-  // ── Phase 2: fund from parent (single-call `execute`, gasless) ──
-  // NOTE: the ML-DSA account's executeBatch reverts (success=false) — only
-  // single `execute` works — so the parent funds agents one send at a time
-  // (sequential: same SA nonce). We count a fund only when the UserOp's
-  // on-chain `success` is true, not merely when it was bundled (ok).
-  log(`Funding ${count} agents @ ${fundRaw} raw ($${(Number(need) / 1e6).toFixed(4)} total, recycled)...`);
+  // ── Phase 2: fund from parent (batched executeBatch, gasless) ──
+  // executeBatch works once callGasLimit scales with the number of calls (#200);
+  // the parent funds FUND_CHUNK agents per UserOp, so 100 agents = ~10 ops
+  // instead of 100. Count a fund only when the UserOp's on-chain `success` is
+  // true (not merely bundled).
+  log(`Funding ${count} agents @ ${fundRaw} raw ($${(Number(need) / 1e6).toFixed(4)} total, recycled, batches of ${FUND_CHUNK})...`);
   let funded = 0, fundOps = 0;
   const fundT0 = Date.now();
-  for (let i = 0; i < count; i++) {
-    const a = agents[i];
+  for (let i = 0; i < count; i += FUND_CHUNK) {
+    const chunk = agents.slice(i, i + FUND_CHUNK);
     try {
-      const r = await pqSend(parent, a.sa, [{ to: SBC, data: xfer(a.sa, fundRaw) }]);
+      const r = await pqSend(parent, parent.sa, chunk.map((a) => ({ to: SBC, data: xfer(a.sa, fundRaw) })));
       fundOps++;
-      if (r.success === true) { a.balance = fundRaw; funded++; appendFileSync(txLog, `FUND ${a.sa.slice(0, 10)}: ${r.txHash ?? r.userOpHash}\n`); }
-      else log(`  ⚠ fund ${a.sa.slice(0, 10)} bundled but reverted (success=${r.success})`);
-    } catch (e) { log(`  ⚠ fund ${a.sa.slice(0, 10)} failed: ${(e as Error).message.slice(0, 80)}`); }
-    if ((i + 1) % 25 === 0) log(`  funded ${funded}/${i + 1} (${((Date.now() - fundT0) / 1000).toFixed(0)}s)`);
+      if (r.success === true) { chunk.forEach((a) => { a.balance = fundRaw; funded++; }); appendFileSync(txLog, `FUND batch@${i}: ${r.txHash ?? r.userOpHash}\n`); }
+      else log(`  ⚠ fund batch@${i} bundled but reverted (success=${r.success})`);
+    } catch (e) { log(`  ⚠ fund batch@${i} failed: ${(e as Error).message.slice(0, 80)}`); }
+    if (((i / FUND_CHUNK) + 1) % 5 === 0) log(`  funded ${funded}/${Math.min(i + FUND_CHUNK, count)} (${((Date.now() - fundT0) / 1000).toFixed(0)}s)`);
   }
-  log(`Funded ${funded}/${count} in ${fundOps} ops (${((Date.now() - fundT0) / 1000).toFixed(0)}s)`);
+  log(`Funded ${funded}/${count} in ${fundOps} batched ops (${((Date.now() - fundT0) / 1000).toFixed(0)}s)`);
 
   // ── Phase 3: BLAST peer-to-peer (concurrent waves) ──
   const live = agents.filter((a) => a.balance > 0n);
@@ -165,11 +165,21 @@ async function main() {
         const pos = live.indexOf(agent);
         const peer = live[(pos + 1) % live.length];
         if (peer.sa === agent.sa) { rFail++; return; }
-        try {
-          const r = await pqSend(agent, peer.sa, [{ to: SBC, data: xfer(peer.sa, sendRaw) }]);
-          if (r.success === true) { rOk++; agent.balance -= sendRaw; peer.balance += sendRaw; if (r.txHash) txHashes.add(r.txHash); appendFileSync(txLog, `TX r${round} ${agent.sa.slice(0, 10)}→${peer.sa.slice(0, 10)}: ${r.txHash ?? r.userOpHash}\n`); }
-          else rFail++;
-        } catch { rFail++; }
+        // Bounded retry: under high concurrency the relay can transiently reject
+        // (AA25 stale nonce) or a receipt poll can time out (success=null). Each
+        // pqSend re-reads the on-chain nonce, so one retry after a short settle
+        // clears nearly all of these without double-spending (a confirmed send
+        // advances the nonce, so a true duplicate is rejected, not re-executed).
+        for (let attempt = 0; attempt < 2; attempt++) {
+          try {
+            const r = await pqSend(agent, peer.sa, [{ to: SBC, data: xfer(peer.sa, sendRaw) }]);
+            if (r.success === true) { rOk++; agent.balance -= sendRaw; peer.balance += sendRaw; if (r.txHash) txHashes.add(r.txHash); appendFileSync(txLog, `TX r${round} ${agent.sa.slice(0, 10)}→${peer.sa.slice(0, 10)}: ${r.txHash ?? r.userOpHash}\n`); return; }
+            // success===false means it reverted on-chain (won't change on retry) → stop
+            if (r.success === false) break;
+          } catch { /* transient reject → retry after settle */ }
+          if (attempt === 0) await sleep(5000);
+        }
+        rFail++;
       }));
     }
     txOk += rOk; txFail += rFail;

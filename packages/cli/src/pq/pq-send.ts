@@ -55,6 +55,16 @@ export const PQ_GAS_CEILINGS = {
   },
 } as const;
 
+/**
+ * Call-gas budget PER call in an `executeBatch`. Measured: a cold SBC transfer
+ * (fresh recipient SSTORE, compliance logic) uses ~90–98k; 120k gives margin.
+ * For a batch of N calls, callGasLimit = PQ_PER_CALL_GAS × N (uniform per call)
+ * — a shared base starves the trailing calls and they OOG/revert (#200). Keep
+ * batch size modest so total gas (call + ~400k verification + 300k preVerif)
+ * stays under the bundler's ceiling (~1.6M observed).
+ */
+export const PQ_PER_CALL_GAS = 120_000n;
+
 const executeAbi = [
   {
     type: "function",
@@ -226,6 +236,13 @@ export async function pqSendSponsored(opts: {
   const callData = encodeAccountCalldata(calls);
   const gasPrice = await pub.getGasPrice();
   const gas = alreadyDeployed ? PQ_GAS_CEILINGS.subsequent : PQ_GAS_CEILINGS.firstDeploy;
+  // callGasLimit must cover every call in an executeBatch — the base ceiling
+  // only budgets a single `execute`. A batch gets a uniform per-call budget so
+  // trailing calls don't OOG/revert (success=false). See #200 — this was
+  // mis-diagnosed as "executeBatch broken" when the real cause was a fixed 250k
+  // callGasLimit used for multi-call funding batches.
+  const callGasLimit =
+    calls.length <= 1 ? gas.callGasLimit : PQ_PER_CALL_GAS * BigInt(calls.length);
 
   const factoryData = alreadyDeployed
     ? undefined
@@ -254,7 +271,7 @@ export async function pqSendSponsored(opts: {
     nonce,
     ...(alreadyDeployed ? {} : { factory: getAddress(factory), factoryData }),
     callData,
-    callGasLimit: gas.callGasLimit,
+    callGasLimit,
     verificationGasLimit: gas.verificationGasLimit,
     preVerificationGas: gas.preVerificationGas,
     maxFeePerGas: gasPrice,
@@ -289,7 +306,7 @@ export async function pqSendSponsored(opts: {
     sender,
     nonce: toHex(nonce),
     callData,
-    callGasLimit: toHex(gas.callGasLimit),
+    callGasLimit: toHex(callGasLimit),
     verificationGasLimit: toHex(gas.verificationGasLimit),
     preVerificationGas: toHex(gas.preVerificationGas),
     maxFeePerGas: toHex(gasPrice),
@@ -320,13 +337,19 @@ export async function pqSendSponsored(opts: {
     else await new Promise((s) => setTimeout(s, 1500));
   }
 
+  // #201: `ok` must reflect on-chain execution, not merely bundler acceptance.
+  // A relay *rejection* already throws above. Here we distinguish:
+  //   - receipt present + success  → ok:true,  success:true
+  //   - receipt present + reverted → ok:false, success:false  (was wrongly ok:true)
+  //   - no receipt yet (poll timeout) → ok:true, success:null  (submitted, unconfirmed)
+  const executed = rcpt ? rcpt.success !== false : null;
   return {
-    ok: true,
+    ok: executed !== false,
     userOpHash: opHash,
     txHash: (rcpt?.receipt?.transactionHash ?? null) as Hex | null,
     sender,
     deployed: !alreadyDeployed,
-    success: rcpt ? rcpt.success !== false : null,
+    success: executed,
   };
 }
 
