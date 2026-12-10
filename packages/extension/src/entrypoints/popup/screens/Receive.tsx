@@ -11,6 +11,10 @@ export function Receive({
 }) {
   const [copied, setCopied] = useState(false);
   const [network, setNetwork] = useState<"mainnet" | "testnet">("mainnet");
+  // Which chain the user wants to receive on. Radius (Dollars) is the account of
+  // record; Base (USDC) deposits land on the ECDSA signing address and
+  // auto-convert to the Radius balance via the settle flow.
+  const [tab, setTab] = useState<"radius" | "base">("radius");
   useEffect(() => {
     chrome.storage.local.get("network", ({ network }) => {
       setNetwork(network === "testnet" ? "testnet" : "mainnet");
@@ -18,12 +22,18 @@ export function Receive({
   }, []);
 
   // Account of record = Radius SA (the ML-DSA SA on a post-quantum wallet, the
-  // ECDSA SA otherwise). Never show a signer key. On mainnet the post-quantum
-  // model is invisible — the receive UX is identical to an ECDSA wallet (Dollars
-  // + USDC on Base), only the shown SA address differs. The testnet-specific
-  // copy below is gated on the network, not the account model.
-  const address = addresses?.radius ?? "";
-  const isPq = network === "testnet";
+  // ECDSA SA otherwise). Never show a signer key as the Radius address.
+  const radiusAddr = addresses?.radius ?? "";
+  // Base deposits can't go to the Radius SA — on a PQ wallet that SA is an
+  // ML-DSA contract that only exists on Radius (no key on Base, funds strand).
+  // The Base receiving address is the ECDSA EOA, which the settle flow permits
+  // from and converts to SBC on Radius. See #203.
+  const baseAddr = addresses?.eoa ?? "";
+  const isTestnet = network === "testnet";
+  // Base settle is a mainnet feature and needs the ECDSA EOA to be known.
+  const canReceiveBase = !isTestnet && !!baseAddr;
+  const onBase = tab === "base" && canReceiveBase;
+  const address = onBase ? baseAddr : radiusAddr;
 
   const handleCopy = () => {
     if (!address) return;
@@ -44,6 +54,30 @@ export function Receive({
         </button>
         <h1 className="text-lg font-semibold">Receive</h1>
       </div>
+
+      {/* Chain selector — only when Base receiving is available (mainnet) */}
+      {canReceiveBase && (
+        <div className="px-6 pt-1">
+          <div className="flex p-1 bg-surface border border-border rounded-xl text-sm font-medium">
+            <button
+              onClick={() => setTab("radius")}
+              className={`flex-1 py-2 rounded-lg transition-colors ${
+                !onBase ? "bg-white shadow-sm text-text" : "text-text-secondary"
+              }`}
+            >
+              Dollars · Radius
+            </button>
+            <button
+              onClick={() => setTab("base")}
+              className={`flex-1 py-2 rounded-lg transition-colors ${
+                onBase ? "bg-white shadow-sm text-text" : "text-text-secondary"
+              }`}
+            >
+              USDC · Base
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* QR and address */}
       <div className="flex-1 flex flex-col items-center justify-center px-6 gap-5">
@@ -80,23 +114,50 @@ export function Receive({
           <p className="text-xs font-medium text-text-secondary uppercase tracking-wide">
             Accepts
           </p>
-          <div className="flex flex-wrap gap-2">
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-green-50 border border-green-200 rounded-full text-xs font-medium text-green-800">
-              <span className="w-1.5 h-1.5 bg-green-500 rounded-full" />
-              {isPq ? "SBC on Radius testnet" : "Dollars"}
-              <span className="text-green-600 font-normal">· primary</span>
-            </span>
-            {!isPq && (
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-full text-xs font-medium text-blue-700">
-                USDC on Base
-              </span>
-            )}
-          </div>
-          <p className="text-sm text-text-secondary leading-relaxed">
-            {isPq
-              ? "This is your post-quantum smart account. Only the SA address is shown — send SBC on Radius testnet here."
-              : "Send dollars to this address. They'll appear in your balance automatically."}
-          </p>
+          {onBase ? (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-full text-xs font-medium text-blue-700">
+                  <span className="w-1.5 h-1.5 bg-blue-500 rounded-full" />
+                  USDC on Base
+                </span>
+              </div>
+              <p className="text-sm text-text-secondary leading-relaxed">
+                Send USDC on Base to this address. It auto-converts to your
+                balance on Radius within seconds. This is your Base address — it
+                is different from your Radius address, so only send on Base here.
+              </p>
+            </>
+          ) : isTestnet ? (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-green-50 border border-green-200 rounded-full text-xs font-medium text-green-800">
+                  <span className="w-1.5 h-1.5 bg-green-500 rounded-full" />
+                  SBC on Radius testnet
+                  <span className="text-green-600 font-normal">· primary</span>
+                </span>
+              </div>
+              <p className="text-sm text-text-secondary leading-relaxed">
+                This is your post-quantum smart account. Only the SA address is
+                shown — send SBC on Radius testnet here.
+              </p>
+            </>
+          ) : (
+            <>
+              <div className="flex flex-wrap gap-2">
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-green-50 border border-green-200 rounded-full text-xs font-medium text-green-800">
+                  <span className="w-1.5 h-1.5 bg-green-500 rounded-full" />
+                  Dollars
+                  <span className="text-green-600 font-normal">· primary</span>
+                </span>
+              </div>
+              <p className="text-sm text-text-secondary leading-relaxed">
+                Send dollars on Radius to this address. They'll appear in your
+                balance automatically. To add funds from Base, switch to{" "}
+                <span className="font-medium text-text">USDC · Base</span> above.
+              </p>
+            </>
+          )}
         </div>
       </div>
     </div>

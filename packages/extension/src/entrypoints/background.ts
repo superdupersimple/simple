@@ -522,8 +522,9 @@ async function persistDualWallet(opts: {
     pollBalance();
     // Always scan activity (mainnet lighthouse/on-chain + testnet PQ logs).
     void pollActivity();
-    if (!isTestnet() && radiusModel !== "mldsa87") {
-      // Base→Radius auto-settle currently assumes an ECDSA Radius SA; skip for PQ.
+    if (!isTestnet()) {
+      // Auto-settle now targets the ML-DSA holding SA for PQ wallets (#203),
+      // so it's safe to kick off for both account models on mainnet.
       tryAutoSettle();
     }
     return { addresses, pqAddresses };
@@ -1454,8 +1455,15 @@ async function tryAutoSettle() {
   settleInProgress = true;
 
   try {
-    const { addresses } = await chrome.storage.local.get("addresses");
+    const { addresses, pqAddresses, radiusModel } = await chrome.storage.local.get(["addresses", "pqAddresses", "radiusModel"]);
     if (!addresses?.base || !addresses?.radius) return;
+
+    // The settle recipient is the wallet's HOLDING SA. On a post-quantum wallet
+    // that's the ML-DSA SA (pqAddresses.radius); the ECDSA addresses.radius is a
+    // different account the PQ wallet never shows. Base/EOA stay ECDSA (the
+    // settle permit is signed by the ECDSA key). See #203.
+    const pqMain = radiusModel === "mldsa87" && !!pqAddresses?.radius;
+    const radiusHolding = (pqMain ? pqAddresses.radius : addresses.radius) as string;
 
     const { aesKey } = await chrome.storage.session.get("aesKey");
     if (!aesKey) return;
@@ -1488,9 +1496,12 @@ async function tryAutoSettle() {
       }
     }
 
-    // Consolidate EOA Radius SBC → SimpleAccount
-    // Skip if we already know this address can't consolidate (no EIP-3009)
-    if (consolidationSkippedForAddress !== addresses.radius) {
+    // Consolidate EOA Radius SBC → SimpleAccount.
+    // Only for ECDSA wallets: the consolidation UserOp is submitted from the
+    // ECDSA SA, which isn't the holding account on a PQ wallet. PQ wallets
+    // receive on Radius directly into the ML-DSA SA, so there's no EOA float to
+    // sweep via this path.
+    if (!pqMain && consolidationSkippedForAddress !== addresses.radius) {
       let settleKeys: DerivedKeys | null = null;
       try {
         settleKeys = await getKeys(aesKey);
@@ -1538,7 +1549,7 @@ async function tryAutoSettle() {
             const RELAY_URL_BASE = `${RELAY_URL}/rpc/base`;
             const result = await settleToRadius(
               baseKeys.evmPrivateKeyHex,
-              addresses.radius,
+              radiusHolding,
               biggest.symbol,
               usdAmount,
               RELAY_URL_BASE,
