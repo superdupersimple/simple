@@ -28,11 +28,17 @@ claim). Do not theme sections, buttons, or links green.
 
 ## Type
 
-- Hero title — `clamp(34px, 6vw, 52px)` / 600 / `-0.04em`.
-- Lede — 17px, `--text-2`, line-height 1.6.
-- Note — 13px, `--text-3`. Alpha disclaimers and fine print.
-- Section label (`.lbl` / `.sec h2`) — 12px uppercase, `0.08em`.
-- `code` / `--mono` for addresses and specs.
+- Hero title (`.hero-title`) — `clamp(34px, 6vw, 52px)` / 600 / `-0.04em`.
+- Feature / card title (`.feat-title` / `.lfc-title`) — 24px / 600 / `-0.03em`.
+- Lede (`.lede`) — 17px, `--text-2`, line-height 1.6.
+- Subhead (`.sec h3` / `.page-inner h3`) — 15px / 600, `--text`.
+- Body (`.sec p` / `.page-inner p`) — 15px, `--text-2`, line-height 1.65.
+- Note (`.note`) — 13px, `--text-3`. Alpha disclaimers and fine print.
+- Section label (`.lbl` / `.sec h2`) — 12px uppercase, `0.08em`, `--text-3`.
+- `code` / `--mono` — 12.5px inline, 13px in blocks. Addresses and specs.
+
+Section type rules (`.sec h3` / `.sec p`) and the `.page-inner` base rules both use
+`:not([class])`, so component classes (`.feat-title`, `.note`, …) always win over them.
 
 ## Chrome
 
