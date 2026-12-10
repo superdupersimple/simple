@@ -16,6 +16,7 @@ import {
   createPublicClient,
   encodeFunctionData,
   http,
+  custom,
   erc20Abi,
   type Hex,
   parseAbi,
@@ -39,6 +40,51 @@ import {
 const escrowAbi = parseAbi([
   "function open((address settlementContract, address swapper, uint256 nonce, uint256 originChainId, uint256 initiateDeadline, uint256 fillDeadline, bytes32 orderDataType, bytes orderData) order, bytes signature, bytes fillerData) external",
 ]);
+
+/**
+ * A viem transport that signs every relay JSON-RPC request with the ECDSA auth
+ * key, matching the relay's `verifySignedRequest` (EIP-191 over
+ * `simple:<ts>:<pathname>:<sha256(body)>`). The relay rejects unsigned RPC with
+ * 401, so the bundler/paymaster clients MUST use this — a plain `http()`
+ * transport silently breaks settle with "pm_getPaymasterStubData → 401". (#205)
+ */
+function signedRelayTransport(relayUrl: string, authPrivateKey: Hex) {
+  const account = privateKeyToAccount(authPrivateKey);
+  const pathname = new URL(relayUrl).pathname;
+  let nextId = 0;
+  return custom({
+    async request({ method, params }: { method: string; params?: unknown[] }) {
+      const body = JSON.stringify({ jsonrpc: "2.0", id: ++nextId, method, params: params ?? [] });
+      const timestamp = Date.now().toString();
+      const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body));
+      const bodyHash = Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, "0"))
+        .join("");
+      const signature = await account.signMessage({
+        message: `simple:${timestamp}:${pathname}:${bodyHash}`,
+      });
+      const res = await fetch(relayUrl, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "X-Simple-Address": account.address,
+          "X-Simple-Timestamp": timestamp,
+          "X-Simple-Signature": signature,
+        },
+        body,
+      });
+      const json = (await res.json().catch(() => ({
+        error: { code: -32000, message: `relay ${res.status}` },
+      }))) as { result?: unknown; error?: { code?: number; message?: string } };
+      if (json.error) {
+        const err = new Error(json.error.message || `relay error ${res.status}`) as Error & { code?: number };
+        err.code = json.error.code;
+        throw err;
+      }
+      return json.result;
+    },
+  });
+}
 
 export interface SettleResult {
   ok: boolean;
@@ -328,14 +374,16 @@ export async function settleToRadius(
     value: 0n,
   });
 
-  // 4. Submit as a sponsored UserOp
+  // 4. Submit as a sponsored UserOp. Relay RPC must be signed by the EOA auth
+  //    key (#205) — the paymaster/bundler calls 401 otherwise.
   try {
-    const paymaster = createPaymasterClient({ transport: http(relayUrl) });
+    const relayTransport = signedRelayTransport(relayUrl, evmPrivateKey);
+    const paymaster = createPaymasterClient({ transport: relayTransport });
     const bundler = createBundlerClient({
       account: saAccount,
       client: publicClient,
       chain,
-      transport: http(relayUrl),
+      transport: relayTransport,
       paymaster,
     });
 
@@ -500,12 +548,13 @@ export async function consolidateEoaToSimpleAccount(
     const saAccount = await getRadiusAccount(evmPrivateKey);
 
     const gasPrice = await radiusClient.getGasPrice();
-    const paymaster = createPaymasterClient({ transport: http(relayUrl) });
+    const relayTransport = signedRelayTransport(relayUrl, evmPrivateKey);
+    const paymaster = createPaymasterClient({ transport: relayTransport });
     const bundler = createBundlerClient({
       account: saAccount,
       client: radiusClient,
       chain: CHAINS.radius.chain,
-      transport: http(relayUrl),
+      transport: relayTransport,
       paymaster,
       userOperation: {
         estimateFeesPerGas: async () => ({
