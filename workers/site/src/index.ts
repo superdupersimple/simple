@@ -1031,11 +1031,11 @@ echo "Docs: https://superdupersimple.com"
 </div>
 
 <div class="sec" style="padding-left:0;padding-right:0">
-<h2>Living feature cards</h2>
-<section class="lfc">
-<article class="lfc-card lfc-card--paper"><canvas data-variant="calm"></canvas><div class="lfc-veil"></div><header class="lfc-header"><div class="lfc-index">01</div><h2 class="lfc-title" style="color:inherit;letter-spacing:-0.03em;text-transform:none">No<br>fees</h2><p class="lfc-copy">Dollars move. Gas disappears. Nothing to top up.</p></header></article>
-<article class="lfc-card lfc-card--slate"><canvas data-variant="weave"></canvas><div class="lfc-veil"></div><header class="lfc-header"><div class="lfc-index">02</div><h2 class="lfc-title" style="color:inherit;letter-spacing:-0.03em;text-transform:none">Just<br>dollars</h2><p class="lfc-copy">One balance. One wallet. Nothing to explain.</p></header></article>
-<article class="lfc-card lfc-card--ink"><canvas data-variant="stream"></canvas><div class="lfc-veil"></div><header class="lfc-header"><div class="lfc-index">03</div><h2 class="lfc-title" style="color:inherit;letter-spacing:-0.03em;text-transform:none">Built for<br>agents</h2><p class="lfc-copy">Humans and agents share the same simple surface.</p></header></article>
+<h2>Feature trio</h2>
+<section class="feat">
+<div class="feat-item"><div class="feat-idx">01</div><h3 class="feat-title">No fees</h3><p class="feat-copy">Dollars move. Gas disappears. Nothing to top up.</p></div>
+<div class="feat-item"><div class="feat-idx">02</div><h3 class="feat-title">Just dollars</h3><p class="feat-copy">One balance. One wallet. Nothing to explain.</p></div>
+<div class="feat-item"><div class="feat-idx">03</div><h3 class="feat-title">Built for agents</h3><p class="feat-copy">Humans and agents share the same simple surface.</p></div>
 </section>
 </div>
 
@@ -1080,7 +1080,7 @@ simple send @alice 0.50</pre>
         canonical: "https://superdupersimple.com/style",
         body,
         wide: true,
-        scripts: COPY_SCRIPT + '<script src="/living-cards.js" defer></script>',
+        scripts: COPY_SCRIPT,
       }));
     }
 
@@ -1289,7 +1289,7 @@ function shell(opts: {
   const desc = opts.desc ? `<meta name="description" content="${opts.desc}">` : "";
   const canonical = opts.canonical ? `<link rel="canonical" href="${opts.canonical}">` : "";
   const inner = `<div class="page-inner${opts.wide ? " wide" : ""}">${opts.body}</div>`;
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${opts.title}</title>${SITE_HEAD}${desc}${canonical}</head><body><canvas class="ambient" data-variant="ambient" aria-hidden="true"></canvas>${siteHeader(opts.crumb)}<main class="page">${inner}</main>${siteFooter()}<script src="/living-cards.js" defer></script>${opts.scripts ?? ""}</body></html>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${opts.title}</title>${SITE_HEAD}${desc}${canonical}</head><body>${siteHeader(opts.crumb)}<main class="page">${inner}</main>${siteFooter()}${opts.scripts ?? ""}</body></html>`;
 }
 
 function htmlResponse(html: string, maxAge = 300): Response {

@@ -2,12 +2,11 @@
 
 > Clean and simple. Black is the primary design color; white is the flexible
 > counterpart. Green is reserved for the `$` brand mark — never a page wash.
-> Chrome influenced by [nx-wallet.com](https://nx-wallet.com/); the living feature
-> cards by [aryap.me/lab](https://www.aryap.me/lab/living-feature-cards).
+> Chrome influenced by [nx-wallet.com](https://nx-wallet.com/). Static, quiet,
+> monochrome — no background motion.
 
 Source of truth for this file: `docs/style.md`. Live catalog: `/style`.
 Shared stylesheet: [`workers/site/public/site.css`](../workers/site/public/site.css).
-Card motion: [`workers/site/public/living-cards.js`](../workers/site/public/living-cards.js).
 
 ## Color
 
@@ -50,68 +49,32 @@ Section type rules (`.sec h3` / `.sec p`) and the `.page-inner` base rules both 
 
 - `.spec-grid` / `.spec-cell` — hairline data grid (3-up, 2-up on mobile).
 - `.rows` / `.row` — numbered install/step rows (`01`, bold lead, muted copy, right link).
-- `.lfc` / `.lfc-card` — living feature triptych (below).
+- `.feat` / `.feat-item` — borderless value-prop trio (`01` index, 24px title, muted copy).
 - `pre`, `.copybox`, `.prompt` — mono surfaces; copybox is click-to-copy.
 - `.btn` (light, primary) and `.btn-ghost` (outline). Light-on-dark CTAs.
 - `table` + `.method`/`.get`/`.post` — API endpoint tables.
 - `.phone` — product UI mock: white surface, black primary button, green `$`.
 
-## Ambient signal field (the site-wide motif)
+## Feature trio
 
-One flowing-line `<canvas>` lives behind **every** page. It is fixed to the
-viewport, quiet (line alpha ~0.03–0.09), and shows through the translucent
-header and transparent sections so the whole site breathes the same language —
-the nx move. This is the primary expression of the brand's motion, not a boxed
-component.
+The homepage value props are a **borderless, static** three-up — no card chrome,
+no motion. Index (`01`), a 24px title, one muted line of copy.
 
-```html
-<body>
-  <canvas class="ambient" data-variant="ambient" aria-hidden="true"></canvas>
-  ...
-  <script src="/living-cards.js" defer></script>
-</body>
-```
-
-- `.ambient` is `position: fixed; inset: 0; z-index: 0`. Content containers
-  (`.hero`, `.sec`, `.page`, `.ft`) sit at `z-index: 1`; opaque blocks like
-  `.spec-grid` cells punch through for legibility.
-- Honors `prefers-reduced-motion` (one static frame) and pauses when the tab is
-  hidden. No 3D/heavy deps — Canvas 2D polylines only.
-
-Homepage value props are **borderless** (`.feat` / `.feat-item`) and simply sit
-over the ambient field — no card chrome.
-
-## Living feature cards (catalog only)
-
-The `/style` catalog still shows the flowing lines boxed into three tall cards
-to document the variants. All three speak **one visual language — flowing signal
-lines** (card 01 is the reference: simple, gorgeous, fast); the variants are
-tunings of the same idea, never a different gimmick per card. `stream` carries
-one brighter, faster thread.
-
-| # | Card | Finish | Canvas `data-variant` | Narrative |
-|---|------|--------|-----------------------|-----------|
-| 01 | No fees | `--paper` | `calm` | Strip the crypto noise — dollars move, gas disappears. |
-| 02 | Just dollars | `--slate` | `weave` | One balance. One wallet. Nothing to explain. |
-| 03 | Built for agents | `--ink` | `stream` | Humans and agents share the same simple surface. |
-
-Motion is Canvas 2D, pauses off-screen, and renders a single static frame under
-`prefers-reduced-motion: reduce`. No 3D/heavy deps.
-
-Markup:
+| # | Title | Copy |
+|---|-------|------|
+| 01 | No fees | Dollars move. Gas disappears. Nothing to top up, ever. |
+| 02 | Just dollars | One balance. One wallet. Nothing to explain. |
+| 03 | Built for agents | Humans and agents share the same simple surface. |
 
 ```html
-<section class="lfc">
-  <article class="lfc-card lfc-card--paper">
-    <canvas data-variant="calm"></canvas>
-    <div class="lfc-veil"></div>
-    <header class="lfc-header">
-      <div class="lfc-index">01</div>
-      <h2 class="lfc-title">No<br>fees</h2>
-      <p class="lfc-copy">Dollars move. Gas disappears. Nothing to top up.</p>
-    </header>
-  </article>
-  <!-- 02 --slate weave · 03 --ink stream -->
+<section class="feat">
+  <div class="feat-item">
+    <div class="feat-idx">01</div>
+    <h3 class="feat-title">No fees</h3>
+    <p class="feat-copy">Dollars move. Gas disappears. Nothing to top up, ever.</p>
+  </div>
+  <!-- 02 · 03 -->
 </section>
-<script src="/living-cards.js" defer></script>
 ```
+
+The site is static and quiet — no background animation.
