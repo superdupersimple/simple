@@ -5512,6 +5512,18 @@ app.post("/api/pay", async (c) => {
     return c.json({ ok: false, reason: "invalid_url" }, 400);
   }
 
+  // #208: a target on the lighthouse's own host self-loops (the Worker fetching
+  // its own public hostname returns a silent Cloudflare 522). Reject clearly
+  // instead. Simple's own endpoints have dedicated tools (e.g. submit_report).
+  const SELF_HOSTS = new Set(["api.superdupersimple.com", "api-test.superdupersimple.com"]);
+  if (SELF_HOSTS.has(targetUrl.hostname)) {
+    return c.json({
+      ok: false,
+      reason: "self_target_unsupported",
+      hint: "pay_api can't call the lighthouse's own host (self-loopback). Use the dedicated tool for Simple endpoints (e.g. submit_report), or point pay_api at an external x402 API.",
+    }, 400);
+  }
+
   const maxDollars = parseFloat(body.maxAmount ?? "0.01");
   if (isNaN(maxDollars) || maxDollars <= 0 || maxDollars > 1) {
     return c.json({ ok: false, reason: "invalid_maxAmount", hint: "Max $1.00 per call." }, 400);
