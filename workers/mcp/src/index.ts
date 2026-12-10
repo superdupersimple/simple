@@ -156,24 +156,33 @@ async function hmacSign(secret: string, data: string): Promise<string> {
   return Array.from(new Uint8Array(sig)).map(b => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function createBearerToken(env: Env, walletAddress: string): Promise<string> {
+async function createBearerToken(env: Env, walletAddress: string, eoa?: string): Promise<string> {
   const ts = Date.now().toString();
   const secret = env.MCP_INTERNAL_SECRET;
   if (!secret) throw new Error("MCP_INTERNAL_SECRET not configured");
-  const mac = await hmacSign(secret, `${walletAddress.toLowerCase()}:${ts}`);
-  return btoa(JSON.stringify({ w: walletAddress.toLowerCase(), t: ts, m: mac }));
+  const w = walletAddress.toLowerCase();
+  // The invisible auth key (ECDSA) that signs backend requests. For ECDSA
+  // wallets eoa === walletAddress. For post-quantum wallets walletAddress is
+  // the ML-DSA smart account (identity) and eoa is the auth key EOA.
+  const e = (eoa ?? walletAddress).toLowerCase();
+  const mac = await hmacSign(secret, `${w}:${e}:${ts}`);
+  return btoa(JSON.stringify({ w, e, t: ts, m: mac }));
 }
 
 async function validateBearerToken(env: Env, token: string): Promise<AuthProps | null> {
   try {
-    const { w, t, m } = JSON.parse(atob(token));
+    const { w, e, t, m } = JSON.parse(atob(token));
     const ts = parseInt(t, 10);
     if (Date.now() - ts > TOKEN_TTL_MS) return null;
     const secret = env.MCP_INTERNAL_SECRET;
     if (!secret) return null;
-    const expected = await hmacSign(secret, `${w}:${t}`);
+    // Back-compat: older tokens were minted without an `e` field.
+    const eoa = typeof e === "string" ? e : w;
+    const expected = typeof e === "string"
+      ? await hmacSign(secret, `${w}:${e}:${t}`)
+      : await hmacSign(secret, `${w}:${t}`);
     if (m !== expected) return null;
-    return { walletAddress: w, eoa: w };
+    return { walletAddress: w, eoa };
   } catch {
     return null;
   }
@@ -197,13 +206,20 @@ async function handleChallenge(env: Env): Promise<Response> {
 }
 
 async function handleToken(request: Request, env: Env): Promise<Response> {
-  const body = await request.json() as { walletAddress?: string; signature?: string; challenge?: string };
+  const body = await request.json() as { walletAddress?: string; signature?: string; challenge?: string; eoa?: string };
   if (!body.walletAddress || !body.signature || !body.challenge) {
     return Response.json({ error: "missing walletAddress, signature, or challenge" }, { status: 400 });
   }
   if (!/^0x[0-9a-fA-F]{40}$/.test(body.walletAddress)) {
     return Response.json({ error: "invalid wallet address" }, { status: 400 });
   }
+  // For post-quantum wallets, walletAddress is the ML-DSA smart account but the
+  // challenge is signed by the invisible ECDSA auth key. Verify the signature
+  // against `eoa` (the auth key) when provided; default to walletAddress (ECDSA).
+  if (body.eoa && !/^0x[0-9a-fA-F]{40}$/.test(body.eoa)) {
+    return Response.json({ error: "invalid eoa address" }, { status: 400 });
+  }
+  const signerAddress = (body.eoa ?? body.walletAddress) as `0x${string}`;
 
   // Verify stateless challenge: extract nonce, timestamp, mac and validate
   const parts = body.challenge.split(":");
@@ -227,7 +243,7 @@ async function handleToken(request: Request, env: Env): Promise<Response> {
   const message = `Simple: MCP auth\nChallenge: ${nonce}`;
   try {
     const valid = await verifyMessage({
-      address: body.walletAddress as `0x${string}`,
+      address: signerAddress,
       message,
       signature: body.signature as `0x${string}`,
     });
@@ -236,7 +252,7 @@ async function handleToken(request: Request, env: Env): Promise<Response> {
     return Response.json({ error: `signature verification failed: ${(e as Error).message}` }, { status: 400 });
   }
 
-  const token = await createBearerToken(env, body.walletAddress);
+  const token = await createBearerToken(env, body.walletAddress, body.eoa);
   return Response.json({ token, expiresIn: TOKEN_TTL_MS / 1000 });
 }
 
