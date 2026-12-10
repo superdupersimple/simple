@@ -132,14 +132,19 @@ run). These are now the default for new mainnet wallets.
 | Level | Agents | Blast UserOps | Success | Throughput | On-chain txs |
 |-------|--------|---------------|---------|------------|--------------|
 | L1 | 10 | 30 | 100% | ~1.4 UserOps/s | 9 (bundler-batched) |
+| L2 | 100 | 275 | 91.7% | ~2.4 UserOps/s | 40 (bundler-batched) |
 
 **What the PQ runs show:**
 
-- PQ UserOps execute gaslessly on mainnet and the Radius bundler **batches up to
-  9 of the 7.2 KB PQ ops into a single on-chain tx** — so on-chain tx count is a
-  fraction of UserOp count.
+- PQ UserOps execute gaslessly on mainnet and the Radius bundler **batches
+  ~7–9 of the 7.2 KB PQ ops into a single on-chain tx** (L2: 275 UserOps → 40
+  txs) — so on-chain tx count is a fraction of UserOp count.
+- **Blast throughput rises with concurrency** — ~1.4 UserOps/s at L1, ~2.4 at
+  L2 — because the bundler amortizes more PQ ops per tx.
 - Fund recycling conserves SBC exactly: parent + agents always sum to the
-  starting float; the parent is restored to its pre-run balance after sweep.
+  starting float; the parent is restored after sweep. (L2 left 7 agents holding
+  50 raw — $0.00035 total — of unsweepable sub-dust from occasional
+  nonce/receipt races breaking the ring; negligible and expected.)
 
 **Constraints found (filed upstream):**
 
