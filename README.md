@@ -63,16 +63,26 @@ Under the hood: ERC-4337 smart accounts on Radius (chain 723487). A paymaster sp
 | **Auth** | OAuth consent screen | `auth.superdupersimple.com` |
 | **Site** | Landing page + privacy policy | `superdupersimple.com` |
 
-**Networks.** Mainnet (Radius `723487`, ECDSA, real money) is the default. An
-opt-in **post-quantum testnet** (Radius `72344`) dogfoods **ML-DSA-87** smart
-accounts validated by the Radius precompile — select it with `simple network
+**Networks.** Mainnet (Radius `723487`, real money) is the default, and **new
+mainnet wallets are post-quantum** — ML-DSA-87 (FIPS-204) smart accounts
+validated by the Radius precompile. An opt-in **testnet** (Radius `72344`) is the
+same ML-DSA-87 model with play money. Select testnet with `simple network
 testnet`, `--network testnet`, `SIMPLE_NETWORK=testnet`, or **Settings → Testnet**
-in the Chrome extension. One recovery phrase derives **both** wallets; switching
-networks does not log you out. On testnet only the PQ smart-account address is
-shown (account of record), with full **6-decimal** balances and on-chain Activity
-(faucet + sends). Settle/swap parity uses Brale’s testnet host
-(`better-intents-ui-testnet…`). See [`docs/networks.md`](docs/networks.md) and
+in the Chrome extension. One recovery phrase derives everything; switching
+networks does not log you out. Only the PQ smart-account address is shown (account
+of record), with full **6-decimal** balances and on-chain Activity. Settle/swap
+parity uses Brale’s testnet host (`better-intents-ui-testnet…`). See
+[`docs/networks.md`](docs/networks.md) and
 [`docs/radius-mldsa87-findings.md`](docs/radius-mldsa87-findings.md).
+
+**x402 on post-quantum wallets.** An ML-DSA-87 account can't sign the ECDSA
+payments x402/EIP-3009 need, so each wallet derives an invisible ECDSA **courier**
+key from the same recovery phrase. Native SBC sends go straight from the PQ smart
+account; x402 payments are signed by the courier, which the smart account tops up
+via gasless sponsored UserOps. This works on every surface: `simple pay` (CLI),
+`pay_api` (MCP, via a delegated spending key + sponsor grant), and the Base→Radius
+settle path. Receiving on Base uses the courier/EOA address, and incoming USDC
+auto-settles to the Radius balance.
 
 ## Architecture
 

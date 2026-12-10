@@ -1,5 +1,32 @@
 # Changelog
 
+## 0.9.16 — 2026-12-10
+
+Mainnet post-quantum goes everywhere: ML-DSA-87 wallets can now **receive on Base**, **settle Base→Radius**, and **pay x402** on every surface (CLI, MCP, API). Proven end to end on Radius mainnet with real cents.
+
+Packages: Extension **v0.9.16** · `@s-i-m-p-l-e/cli` **0.9.20**. 587 tests. New worker: `workers/x402-demo`.
+
+### Post-quantum x402 (the headline)
+- **The courier model.** An ML-DSA-87 smart account can't produce the ECDSA signatures x402/EIP-3009 needs, so each PQ wallet derives an invisible ECDSA "courier" key from the same recovery phrase. Native SBC sends go straight from the PQ SA; x402 payments are signed by the courier, which the vault tops up via gasless sponsored UserOps. (#204)
+- **CLI.** `simple pay` works for PQ wallets — `ensurePqEoaFloat` funds the courier from the ML-DSA SA on demand, capped and conservation-checked. (#204)
+- **MCP `pay_api`.** PQ agents (OAuth, no local key) pay via a server-held delegated **spending key** gated by a sponsor **grant**. Both the spending key and the grant now back against the ML-DSA **holding address**, not the empty ECDSA SA. (#206, #207)
+- **Self-loopback guard.** `/api/pay` rejects its own host with a clear `self_target_unsupported` instead of a silent Cloudflare 522. (#208)
+- **Payment accounting fixed.** `/api/pay` read a header radius-sdk never sets, so every paid call reported `paid:false` and grants/spending keys were never debited (limits unenforced). Now uses the `onPaid(receipt, offer)` callback. (#209)
+
+### Base receive + settle
+- **Base receiving address.** The extension Receive screen now shows the ECDSA EOA as the Base deposit address (mainnet only) — USDC sent there auto-settles to the Radius balance. The SA no longer shows a misleading "USDC on Base" chip. (#203)
+- **Settle to the right account.** Auto-settle delivers to the ML-DSA holding SA for PQ wallets; `settleToRadius` accepts an arbitrary holding address on all networks. (#203)
+- **Signed relay RPC.** `settleToRadius` / `consolidateEoaToSimpleAccount` now sign their relay JSON-RPC requests — the Base↔Radius settle had been silently 401ing (`pm_getPaymasterStubData`). Verified: +0.02 SBC landed cross-chain. (#205)
+
+### x402 demo endpoint
+- **`x402demo.superdupersimple.com`.** A standalone `radiusPayments`-gated worker (`GET /buy`, $0.001) on its own host — the external endpoint used to prove PQ `pay_api` end to end (and a reference x402 server). Revenue recirculates to the faucet funder.
+
+### Verified live (Radius mainnet)
+- PQ CLI pay: vault $0.01 → courier $0.005 after a $0.001 pay; conservation holds.
+- PQ `pay_api` → external demo: `{"paid":true,"paymentAmount":"$0.001000"}`; spending EOA $0.010 → $0.008 across two calls; grant debited.
+
+---
+
 ## 0.9.15 — 2026-12-10
 
 dApp `eth_sendTransaction` works: sponsored UserOp from the Radius SimpleAccount (#197).

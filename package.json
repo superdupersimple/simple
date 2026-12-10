@@ -1,7 +1,7 @@
 {
   "name": "simple",
   "private": true,
-  "version": "0.9.15",
+  "version": "0.9.16",
   "description": "Simple — a dollar wallet that just works. For people and AI agents.",
   "repository": {
     "type": "git",

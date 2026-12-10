@@ -526,6 +526,9 @@ Rule of thumb for triage: does the report involve sending, receiving, or managin
 - No chain picker. No "Direct" vs "Base" tabs. Just one deposit address → one SA balance.
 - **Filter note:** only SBC is displayed as balance on Radius. Filter by contract address
   and ticker; don't assume.
+- **PQ update (#203):** this changed for post-quantum mainnet wallets — the Receive screen
+  now has a Radius/Base chain toggle (Radius SA for native SBC, courier/EOA for Base
+  deposits). See "Receiving on a PQ wallet = two addresses, on purpose" below.
 
 ### Auto-settle loop
 - `tryAutoSettle` runs every 20 seconds in the background service worker.
@@ -797,3 +800,59 @@ Gotchas learned:
     `paymaster.paymasterDeposit` and `paymaster.estimatedTxsRemaining`. The gap was closed at
     some point without updating the documentation. Lesson: always curl the endpoint before
     claiming it doesn't work.
+
+## Post-quantum x402 — the courier model (learned 2026-12-10, #203–#209)
+
+New mainnet wallets are **ML-DSA-87 post-quantum** smart accounts. An ML-DSA SA
+**cannot produce ECDSA signatures**, but x402 (EIP-3009 `transferWithAuthorization`),
+EIP-2612 permits, and signed relay RPC all **require ECDSA**. The resolution is the
+**courier**: one BIP-39 mnemonic derives the ML-DSA key (the vault / holding SA, shown
+as the account of record) **and** an invisible ECDSA auth key at `m/44'/60'/0'/0/0`
+(the courier; also the Base receive address). Native Radius SBC sends go straight from
+the PQ SA (ML-DSA signs); anything needing ECDSA is signed by the courier, which the
+vault tops up via **gasless sponsored UserOps**. The courier is a hot key kept with a
+small float — never the account of record.
+
+- **CLI (#204).** `simple pay` for PQ wallets calls `ensurePqEoaFloat(pq, minUsd)`
+  (`packages/cli/src/pq-float.ts`): if the courier's SBC < need, move `need*3` (capped at
+  SA balance) from the ML-DSA SA → courier via `pqSendSponsored` before signing the x402
+  payment with the courier key. Throws clearly if there's no mnemonic (legacy PQ wallets)
+  or vault+courier can't cover. Verified live: vault $0.01 → courier $0.005 after a $0.001
+  pay; conservation holds.
+- **MCP (#206, #207).** MCP agents don't custody keys, so `pay_api` → `/api/pay` uses a
+  server-held delegated **spending key** (fresh ECDSA, KV `spending-key:<eoa>`) gated by a
+  sponsor **grant** (KV `grant:<sponsor>:<agent>`). Both are "backed" by checking the
+  owner's SA balance — and for PQ that SA is the **ML-DSA holding address**, not the empty
+  ECDSA `deriveRecipientSA(eoa)`. Fix: `create_spending_key` and `/grants` accept an
+  optional `holdingAddress` and back against it. Without it, PQ sessions got a false
+  `insufficient_balance` (balance $0.00).
+- **Signed relay RPC (#205).** The relay `/rpc/:chain` requires EIP-191 signed headers on
+  **every** JSON-RPC call (`simple:<ts>:<pathname>:<sha256(body)>`). `settleToRadius` /
+  `consolidateEoaToSimpleAccount` used a plain `http(relayUrl)` transport with no headers,
+  so Base→Radius settle silently 401'd at `pm_getPaymasterStubData`. Fix: a viem `custom()`
+  `signedRelayTransport(relayUrl, authPrivateKey)` in `packages/core/src/settle.ts`.
+  Verified: +0.02 SBC landed cross-chain.
+- **`/api/pay` self-loopback (#208).** A target on the lighthouse's own host makes the
+  Worker fetch its own public hostname → silent Cloudflare **522**. Reject `SELF_HOSTS`
+  with `self_target_unsupported`. Simple's own endpoints have dedicated tools.
+- **`/api/pay` paid-detection (#209).** The handler read a `x-payment-receipt` /
+  `payment-receipt` response header that **radius-sdk never sets** — the real header is
+  `payment-response` (`PAYMENT_RESPONSE_HEADER`). Every paid call reported `paid:false` and
+  **grants/spending keys were never debited → spending limits unenforced.** Also, for the
+  x402 `exact` scheme the facilitator often omits the receipt `amount`. Fix: use the
+  `onPaid(receipt, offer)` callback — take `receipt.amount` when present, else `offer.amount`,
+  capped at the authorized max; fall back to `getPaymentReceipt(resp)`. Lesson: don't guess a
+  payment-receipt header name — radius-sdk exposes `onPaid` and `getPaymentReceipt` for this.
+- **Proving x402 end to end needs an EXTERNAL gated endpoint.** The lighthouse can't pay
+  itself (#208), `api-test/report` has x402 disabled, and Brale is unpaywalled. Stood up
+  `workers/x402-demo` (`x402demo.superdupersimple.com`, `radiusPayments` from
+  `radius-sdk/hono`, `GET /buy` @ $0.001, revenue → faucet funder) purely to get a literal
+  `paid:true`. Keep it as a reference x402 server and smoke target.
+
+### Receiving on a PQ wallet = two addresses, on purpose (#203)
+This **refines** the older "one receive address = EOA" rule for PQ mainnet wallets. The
+extension Receive screen shows a mainnet **chain toggle**: **Radius** = the ML-DSA SA
+(native SBC, account of record); **Base** = the ECDSA courier/EOA (USDC auto-settles to
+the Radius balance). Removed the misleading "USDC on Base" chip from under the SA address.
+Auto-settle delivers to the **ML-DSA holding SA** for PQ wallets (`settleToRadius` accepts
+an arbitrary holding address on all networks).
