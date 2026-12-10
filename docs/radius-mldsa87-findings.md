@@ -138,7 +138,6 @@ Reproduce:
 
 ```bash
 npx tsx scripts/probe-pq-mainnet.mjs
-# → docs/radius-mldsa87-mainnet-probe.json
 ```
 
 **Impact / open questions for Radius:**
