@@ -214,4 +214,25 @@ Full write-up: [`docs/radius-mldsa87-findings.md`](radius-mldsa87-findings.md) �
 
 ---
 
+## 11. Existing SBC paymaster sponsors PQ UserOps — precompile-in-validation accepted (2026-12-10)
+
+Reusing our existing relay + bundler + SBC paymaster (no redeploy), a
+paymaster-sponsored ML-DSA-87 UserOp landed on mainnet
+(`scripts/prove-pq-sponsored-mainnet.mjs`):
+
+- Paymaster `0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0` sponsored it;
+- the bundler at `api.aa.stablecoin.xyz` **accepted a precompile `staticcall`
+  during `validateUserOp` plus a ~7 KB signature** — userOpHash `0x62b8fa0a…`,
+  tx `0x643596da…`, SA deployed, $0.0005 SBC moved, **0 native used by the SA.**
+
+**This answers the ERC-7562-vs-precompile-in-validation question for your
+bundler: it permits it.** So post-quantum sends are gasless on the same
+sponsorship pipeline as ECDSA. The PQ account factory just has to be bound to
+the custom EntryPoint the bundler uses (`0xfA15…B04F`), and clients must raise
+gas ceilings for the ~7 KB sig (first-deploy `verificationGasLimit ≈ 1.6M`).
+
+Full write-up: [`docs/radius-mldsa87-findings.md`](radius-mldsa87-findings.md) §F7.
+
+---
+
 *Contact: https://superdupersimple.com | GitHub: superdupersimple/simple*

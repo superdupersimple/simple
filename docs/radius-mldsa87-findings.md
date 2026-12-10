@@ -262,8 +262,48 @@ the ML-DSA sig is required to move funds).
    into the lighthouse/CLI for mainnet. Simple's default mainnet `accountModel`
    stays `ecdsa-simple` until that product work ships.
 
+## ✅ F7 — Existing SBC paymaster sponsors PQ UserOps (GASLESS) on MAINNET
+
+**Status:** green · **Date:** 2026-12-10 · **Protocol:** radius-mldsa87 · **Chain:** `723487`
+
+The PQ account path reuses **all existing infra** — the same relay, bundler, and
+SBC paymaster that sponsor ECDSA sends — with **no redeploy**. Proven live:
+
+Reproduce: `npx tsx scripts/prove-pq-sponsored-mainnet.mjs`
+
+| step | result |
+|------|--------|
+| Factory bound to the **relay's custom EntryPoint** `0xfA15…B04F` | ✅ `0x70f9EE3E6CA4797eb74FDeC167eB32C3f9E4dcb3` (850,871 gas) |
+| PQ SA funded with **SBC only** (no native prefund) | ✅ `0x2F2182c677185301eE50ABcDB5E6532ff170339B` |
+| `pm_getPaymasterData` via relay → existing paymaster sponsors | ✅ `0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0` |
+| Relay calldata allowlist passes PQ `execute(SBC.transfer)` | ✅ `execute` selector `0xb61d27f6` is shared with SimpleAccount |
+| **Bundler accepts precompile-in-validation + 7 KB sig** | ✅ accepted, userOpHash `0x62b8fa0a…` |
+| `handleOps` lands, gas paid by paymaster | ✅ tx `0x643596da…`, success, SA deployed, **$0.0005 moved, 0 native used by the SA** |
+
+**This resolves the headline open question** (ERC-7562 vs precompile-in-validation):
+the Radius bundler at `api.aa.stablecoin.xyz` **permits a precompile `staticcall`
+during `validateUserOp` and a ~7 KB signature.** PQ sends are therefore gasless
+through exactly the pipeline we already run.
+
+**Two requirements for the PQ factory/account (not infra changes):**
+1. The factory must be constructed with the **custom EntryPoint the relay uses**
+   (`0xfA15…B04F`), not canonical v0.7. (Our F6 factory used v0.7 and is
+   incompatible with the relay bundler; F7's factory uses the custom EP.)
+2. The **client** gas ceilings must allow PQ sizes — a first-deploy PQ UserOp
+   needs `verificationGasLimit ≈ 1.6M` (createAccount ~633k + ML-DSA validate
+   ~300k). The relay/bundler imposed no server-side cap, but
+   `packages/core/src/send.ts` clamps to 600k (`GENERIC_GAS_CEILINGS`); PQ needs
+   a higher PQ-specific ceiling. No paymaster/relay redeploy.
+
+**What's left is product wiring, not protocol:** make the lighthouse faucet drip
+and `/send` PQ-aware on mainnet (derive the ML-DSA SA, build/submit the sponsored
+UserOp with PQ gas ceilings), and surface the PQ account model in CLI/extension.
+The crypto, the paymaster, the relay, and the bundler are all proven.
+
 ## Pending
 
+- Wire mainnet lighthouse drips + `/send` to the PQ account model (PQ gas
+  ceilings; reuse the existing paymaster/relay/bundler — proven in F7).
 - Replace Anvil0 dogfood faucet with lighthouse `--env test` once sendDrip is
   PQ-aware (relay secret set; ECDSA drip still wrong model for ML-DSA SAs).
 - Ask Radius: intentional that mainnet already exposes the precompile? Roadmap
