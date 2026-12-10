@@ -1308,7 +1308,7 @@ function shell(opts: {
   const desc = opts.desc ? `<meta name="description" content="${opts.desc}">` : "";
   const canonical = opts.canonical ? `<link rel="canonical" href="${opts.canonical}">` : "";
   const inner = `<div class="page-inner${opts.wide ? " wide" : ""}">${opts.body}</div>`;
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${opts.title}</title>${SITE_HEAD}${desc}${canonical}</head><body>${siteHeader(opts.crumb)}<main class="page">${inner}</main>${siteFooter()}${opts.scripts ?? ""}</body></html>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${opts.title}</title>${SITE_HEAD}${desc}${canonical}</head><body><canvas class="ambient" data-variant="ambient" aria-hidden="true"></canvas>${siteHeader(opts.crumb)}<main class="page">${inner}</main>${siteFooter()}<script src="/living-cards.js" defer></script>${opts.scripts ?? ""}</body></html>`;
 }
 
 function htmlResponse(html: string, maxAge = 300): Response {

@@ -1,4 +1,4 @@
-/* asset-v 1 */
+/* asset-v 2 */
 /* Simple public site — shared design system
  * Source of truth: docs/style.md · live catalog: /style
  * Brand: clean & simple. Black primary, white counterpart. Green is the $ icon only.
@@ -34,6 +34,16 @@ html {
   color-scheme: dark;
 }
 body { min-height: 100vh; display: flex; flex-direction: column; }
+
+/* ── Ambient signal field — the site-wide motif ──
+ * One quiet flowing-line canvas fixed behind everything. It shows through the
+ * translucent header and every transparent section, so the whole site breathes
+ * the same language (nx-style). Content sits above it at z-index 1. */
+.ambient {
+  position: fixed; inset: 0; width: 100%; height: 100%;
+  z-index: 0; pointer-events: none;
+}
+.hero, .sec, .page, .ft { position: relative; z-index: 1; }
 a { color: var(--text); }
 a:focus-visible, button:focus-visible, [tabindex]:focus-visible {
   outline: 2px solid var(--text);
@@ -146,7 +156,14 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible {
 }
 .row a:hover { color: var(--text); }
 
-/* ── Living feature cards (triptych) ── */
+/* ── Feature trio — borderless, over the ambient field ── */
+.feat { display: grid; grid-template-columns: repeat(3, 1fr); gap: 30px; }
+.feat-item { min-width: 0; }
+.feat-idx { font-family: var(--mono); font-size: 12px; color: var(--text-3); margin-bottom: 14px; }
+.feat-title { font-size: 24px; font-weight: 600; letter-spacing: -0.03em; line-height: 1.1; margin-bottom: 10px; color: var(--text); }
+.feat-copy { font-size: 14px; line-height: 1.6; color: var(--text-2); max-width: 26ch; }
+
+/* ── Living feature cards (triptych) — used in the /style catalog ── */
 .lfc {
   display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;
 }
@@ -299,6 +316,7 @@ td:first-child { color: var(--text); }
   .spec-grid { grid-template-columns: 1fr 1fr; }
   .lfc { grid-template-columns: 1fr; }
   .lfc-card { aspect-ratio: auto; min-height: 260px; }
+  .feat { grid-template-columns: 1fr; gap: 24px; }
   .row { grid-template-columns: 28px 1fr; }
   .row a { grid-column: 2; }
   .hd-nav { gap: 14px; }

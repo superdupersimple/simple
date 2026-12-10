@@ -1,7 +1,8 @@
-/* Living feature cards — one visual language: flowing signal lines.
- * Card 01 is the reference — simple, gorgeous, fast. 02 and 03 are tuned
- * siblings of the same idea (never a different gimmick per card). No deps.
- * Honors prefers-reduced-motion (renders one static frame, no RAF loop).
+/* Flowing signal lines — the site's one visual language.
+ * Powers the site-wide ambient field (.ambient) and the /style card catalog.
+ * Card 01 is the reference — simple, gorgeous, fast. No deps.
+ * Honors prefers-reduced-motion (renders one static frame, no RAF loop) and
+ * pauses when the tab is hidden or the element scrolls off-screen.
  */
 (function () {
   "use strict";
@@ -10,9 +11,11 @@
   // Same flowing-line idea, three tunings. paper → calm, slate → weave, ink → stream.
   // `hi` marks one brighter, faster thread: the "blazing fast" signal (agents card).
   var VARIANTS = {
-    calm:   { lines: 7,  top: 0.50, spread: 0.36, waves: 2.2, speed: 0.55, amp: 0.085, min: 0.07, max: 0.22, hi: -1 },
-    weave:  { lines: 10, top: 0.30, spread: 0.54, waves: 1.7, speed: 0.42, amp: 0.070, min: 0.05, max: 0.20, hi: -1 },
-    stream: { lines: 8,  top: 0.42, spread: 0.40, waves: 2.6, speed: 0.72, amp: 0.075, min: 0.05, max: 0.18, hi: 6 }
+    calm:    { lines: 7,  top: 0.50, spread: 0.36, waves: 2.2, speed: 0.55, amp: 0.085, min: 0.07, max: 0.22, hi: -1 },
+    weave:   { lines: 10, top: 0.30, spread: 0.54, waves: 1.7, speed: 0.42, amp: 0.070, min: 0.05, max: 0.20, hi: -1 },
+    stream:  { lines: 8,  top: 0.42, spread: 0.40, waves: 2.6, speed: 0.72, amp: 0.075, min: 0.05, max: 0.18, hi: 6 },
+    // Whisper-quiet field spanning the whole viewport behind every page.
+    ambient: { lines: 16, top: 0.05, spread: 0.90, waves: 2.0, speed: 0.30, amp: 0.045, min: 0.016, max: 0.055, hi: -1 }
   };
 
   function flow(ctx, w, h, t, ink, cfg) {
@@ -59,16 +62,20 @@
 
     if (reduce) { flow(ctx, w, h, 0, ink, cfg); return; }
 
-    var running = true, t0 = performance.now();
-    // Pause when the card scrolls out of view.
+    var onScreen = true, t0 = performance.now();
+    // Pause when the card scrolls out of view (cards only; ambient is always on-screen).
     if (window.IntersectionObserver && card) {
       new IntersectionObserver(function (entries) {
-        running = entries[0].isIntersecting;
-        if (running) requestAnimationFrame(loop);
+        onScreen = entries[0].isIntersecting;
+        if (onScreen && !document.hidden) requestAnimationFrame(loop);
       }, { threshold: 0.05 }).observe(card);
     }
+    // Pause when the tab is hidden.
+    document.addEventListener("visibilitychange", function () {
+      if (!document.hidden && onScreen) requestAnimationFrame(loop);
+    });
     function loop(now) {
-      if (!running) return;
+      if (!onScreen || document.hidden) return;
       flow(ctx, w, h, (now - t0) / 1000, ink, cfg);
       requestAnimationFrame(loop);
     }
@@ -76,7 +83,7 @@
   }
 
   function init() {
-    var cs = document.querySelectorAll(".lfc-card canvas");
+    var cs = document.querySelectorAll(".lfc-card canvas, canvas.ambient");
     for (var i = 0; i < cs.length; i++) setup(cs[i]);
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);

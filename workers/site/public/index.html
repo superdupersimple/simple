@@ -67,6 +67,7 @@
   </script>
 </head>
 <body>
+  <canvas class="ambient" data-variant="ambient" aria-hidden="true"></canvas>
   <header class="hd">
     <a class="hd-name" href="/"><span class="mark" aria-hidden="true">$</span>simple</a>
     <nav class="hd-nav">
@@ -94,34 +95,22 @@
   <section class="sec">
     <div class="sec-inner">
       <h2>What it feels like</h2>
-      <section class="lfc">
-        <article class="lfc-card lfc-card--paper">
-          <canvas data-variant="calm"></canvas>
-          <div class="lfc-veil"></div>
-          <header class="lfc-header">
-            <div class="lfc-index">01</div>
-            <h2 class="lfc-title">No<br>fees</h2>
-            <p class="lfc-copy">Dollars move. Gas disappears. Nothing to top up, ever.</p>
-          </header>
-        </article>
-        <article class="lfc-card lfc-card--slate">
-          <canvas data-variant="weave"></canvas>
-          <div class="lfc-veil"></div>
-          <header class="lfc-header">
-            <div class="lfc-index">02</div>
-            <h2 class="lfc-title">Just<br>dollars</h2>
-            <p class="lfc-copy">One balance. One wallet. Nothing to explain.</p>
-          </header>
-        </article>
-        <article class="lfc-card lfc-card--ink">
-          <canvas data-variant="stream"></canvas>
-          <div class="lfc-veil"></div>
-          <header class="lfc-header">
-            <div class="lfc-index">03</div>
-            <h2 class="lfc-title">Built for<br>agents</h2>
-            <p class="lfc-copy">Humans and agents share the same simple surface.</p>
-          </header>
-        </article>
+      <section class="feat">
+        <div class="feat-item">
+          <div class="feat-idx">01</div>
+          <h3 class="feat-title">No fees</h3>
+          <p class="feat-copy">Dollars move. Gas disappears. Nothing to top up, ever.</p>
+        </div>
+        <div class="feat-item">
+          <div class="feat-idx">02</div>
+          <h3 class="feat-title">Just dollars</h3>
+          <p class="feat-copy">One balance. One wallet. Nothing to explain.</p>
+        </div>
+        <div class="feat-item">
+          <div class="feat-idx">03</div>
+          <h3 class="feat-title">Built for agents</h3>
+          <p class="feat-copy">Humans and agents share the same simple surface.</p>
+        </div>
       </section>
     </div>
   </section>

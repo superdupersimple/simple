@@ -50,14 +50,38 @@ claim). Do not theme sections, buttons, or links green.
 - `table` + `.method`/`.get`/`.post` — API endpoint tables.
 - `.phone` — product UI mock: white surface, black primary button, green `$`.
 
-## Living feature cards
+## Ambient signal field (the site-wide motif)
 
-Three tall cards, index `01`–`03`, two-line title, one line of copy, and a quiet
-`<canvas>` field in the lower half. Black / charcoal / near-white finishes only.
+One flowing-line `<canvas>` lives behind **every** page. It is fixed to the
+viewport, whisper-quiet (alpha ~0.02–0.06), and shows through the translucent
+header and transparent sections so the whole site breathes the same language —
+the nx move. This is the primary expression of the brand's motion, not a boxed
+component.
 
-All three speak **one visual language — flowing signal lines** (card 01 is the
-reference: simple, gorgeous, fast). The variants are tunings of that same idea,
-never a different gimmick per card. `stream` carries one brighter, faster thread.
+```html
+<body>
+  <canvas class="ambient" data-variant="ambient" aria-hidden="true"></canvas>
+  ...
+  <script src="/living-cards.js" defer></script>
+</body>
+```
+
+- `.ambient` is `position: fixed; inset: 0; z-index: 0`. Content containers
+  (`.hero`, `.sec`, `.page`, `.ft`) sit at `z-index: 1`; opaque blocks like
+  `.spec-grid` cells punch through for legibility.
+- Honors `prefers-reduced-motion` (one static frame) and pauses when the tab is
+  hidden. No 3D/heavy deps — Canvas 2D polylines only.
+
+Homepage value props are **borderless** (`.feat` / `.feat-item`) and simply sit
+over the ambient field — no card chrome.
+
+## Living feature cards (catalog only)
+
+The `/style` catalog still shows the flowing lines boxed into three tall cards
+to document the variants. All three speak **one visual language — flowing signal
+lines** (card 01 is the reference: simple, gorgeous, fast); the variants are
+tunings of the same idea, never a different gimmick per card. `stream` carries
+one brighter, faster thread.
 
 | # | Card | Finish | Canvas `data-variant` | Narrative |
 |---|------|--------|-----------------------|-----------|
