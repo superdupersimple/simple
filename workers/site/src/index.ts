@@ -7,8 +7,6 @@ export default {
     // HTML stays the default for browsers; agents asking for markdown (or fetching
     // the one canonical markdown URL /index.md) get markdown inline.
     // Serve markdown to known AI agent user-agents even when they don't set Accept.
-    const FAVICON = '<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png"><link rel="apple-touch-icon" href="/icon-128.png">';
-
     const ua = request.headers.get("User-Agent") ?? "";
     const isAiBot = /GPTBot|ChatGPT-User|OAI-SearchBot|Claude-Web|Claude-User|ClaudeBot|Anthropic|PerplexityBot|Perplexity-User|Google-Extended|Applebot-Extended|CCBot|Bytespider|Amazonbot|cohere-ai|Diffbot|meta-externalagent/i.test(ua);
     const wantsRootMarkdown = (accept.includes("text/markdown") || isAiBot) && (url.pathname === "/" || url.pathname === "");
@@ -496,40 +494,86 @@ EIP-191 signed requests (bring your own key), and OAuth 2.1 for the MCP server.
 
     // /extension → Chrome Web Store install + dev builds
     if (url.pathname === "/extension") {
-      return new Response(
-        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>simple / extension</title>${FAVICON}<meta name="description" content="Simple dollar wallet Chrome extension. No fees. No gas."><link rel="canonical" href="https://superdupersimple.com/extension"><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#000;color:#fff;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0 32px}main{max-width:520px}h1{font-size:15px;font-weight:400;color:#8a8a8a;margin-bottom:32px}h2{font-size:24px;font-weight:500;margin-bottom:12px}p{color:#999;font-size:15px;line-height:1.6;margin-bottom:24px}a{color:#fff}.dim{color:#8a8a8a;text-decoration:none}.dim:hover{color:#bbb}.dl{display:inline-block;background:#fff;color:#000;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:15px;margin-bottom:24px}.dl:hover{background:#ddd}.dl-dev{display:inline-block;background:transparent;color:#999;border:1px solid #333;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:400;font-size:14px;margin-bottom:16px}.dl-dev:hover{border-color:#666;color:#ccc}ol{color:#999;font-size:14px;line-height:2;padding-left:20px;margin-bottom:24px}hr{border:none;border-top:1px solid #222;margin:32px 0}</style></head><body><main><h1><a href="/" class="dim">simple</a> / extension</h1><h2>chrome extension</h2><p>a dollar wallet in your browser. send, receive, and manage money. no fees. no gas.</p><a class="dl" href="https://chromewebstore.google.com/detail/simple/ajniahcabmaecdlabhidkfhcfmhjholf">🛒 Install from Chrome Web Store</a><p style="font-size:13px;color:#666">reviewed and published by Google. auto-updates.</p><hr><p style="font-size:14px;color:#888"><b>dev builds</b> — latest features (incl. Radius post-quantum testnet), less stable. manual install:</p><a class="dl-dev" href="https://github.com/superdupersimple/simple/releases/download/v0.9.14/simpleextension-0.9.14-chrome.zip">⬇ dev build v0.9.14 (.zip)</a><ol><li>download the zip above</li><li>go to <code>chrome://extensions</code></li><li>enable <b>Developer Mode</b> (top right)</li><li>drag and drop the zip file</li><li>open the wallet → Settings → <b>Testnet</b> for ML-DSA-87 play money</li></ol><p style="font-size:13px;color:#666">testnet talks to <code>api-test.superdupersimple.com</code> and friends. <a href="/testnet" class="dim">testnet guide →</a></p><p><a href="https://github.com/superdupersimple/simple/releases" class="dim">all releases →</a> · <a href="/cli" class="dim">cli →</a> · <a href="/sdk" class="dim">sdk →</a> · <a href="/" class="dim">← home</a></p></main></body></html>`,
-        { headers: { "Content-Type": "text/html;charset=utf-8" } },
-      );
+      const body = `
+<h1 class="hero-title">A wallet in your browser.</h1>
+<p class="lede">Send, receive, and manage dollars from a Chrome extension. Keys never leave your machine. No fees. No gas.</p>
+
+<div class="cta-row">
+  <a class="btn" href="https://chromewebstore.google.com/detail/simple/ajniahcabmaecdlabhidkfhcfmhjholf">Install from Chrome Web Store</a>
+</div>
+<p class="note">Reviewed and published by Google. Auto-updates.</p>
+
+<div class="sec" style="padding-left:0;padding-right:0;border-top:1px solid var(--border);margin-top:32px">
+<h2>dev build</h2>
+<p>Latest features (including the Radius post-quantum testnet), less stable. Manual install:</p>
+<div class="cta-row"><a class="btn btn-ghost" href="https://github.com/superdupersimple/simple/releases/download/v0.9.14/simpleextension-0.9.14-chrome.zip">Download v0.9.14 (.zip)</a></div>
+<ol class="ol">
+<li>download the zip above</li>
+<li>go to <code>chrome://extensions</code></li>
+<li>enable <b>Developer Mode</b> (top right)</li>
+<li>drag and drop the zip file</li>
+<li>open the wallet → Settings → <b>Testnet</b> for ML-DSA-87 play money</li>
+</ol>
+<p class="note">Testnet talks to <code>api-test.superdupersimple.com</code> and friends. <a class="link" href="/testnet">testnet guide →</a> · <a class="link" href="https://github.com/superdupersimple/simple/releases">all releases →</a></p>
+</div>`;
+      return htmlResponse(shell({
+        title: "simple / extension",
+        crumb: "extension",
+        desc: "Simple dollar wallet Chrome extension. No fees. No gas.",
+        canonical: "https://superdupersimple.com/extension",
+        body,
+      }));
     }
 
     // /cli → human-friendly CLI install page
     if (url.pathname === "/cli") {
-      return new Response(
-        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>simple / cli</title>${FAVICON}<meta name="description" content="Install the Simple CLI. Mainnet dollars or Radius post-quantum testnet."><link rel="canonical" href="https://superdupersimple.com/cli"><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#000;color:#fff;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0 32px}main{max-width:560px}h1{font-size:15px;font-weight:400;color:#8a8a8a;margin-bottom:32px}h2{font-size:24px;font-weight:500;margin-bottom:12px}h3{font-size:15px;font-weight:500;color:#ccc;margin:28px 0 10px}p{color:#999;font-size:15px;line-height:1.6;margin-bottom:16px}a{color:#fff}.dim{color:#8a8a8a;text-decoration:none}.dim:hover{color:#bbb}pre{background:#111;border:1px solid #333;border-radius:8px;padding:14px 16px;font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;color:#fff;margin-bottom:16px;overflow-x:auto;cursor:pointer;transition:border-color 0.15s;white-space:pre-wrap;line-height:1.5}pre:hover{border-color:#666}pre:focus-visible{outline:2px solid #5b9dff;outline-offset:2px}.copy{color:#8a8a8a;font-size:12px;float:right}code{font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;background:#111;padding:2px 6px;border-radius:3px}hr{border:none;border-top:1px solid #222;margin:28px 0}</style></head><body><main><h1><a href="/" class="dim">simple</a> / cli</h1><h2>install the cli</h2><p>one line. wallet + dollars on Radius — mainnet by default, or post-quantum testnet.</p><pre tabindex="0" role="button" aria-label="Copy install command" onclick="navigator.clipboard.writeText('curl -fsSL https://superdupersimple.com/install | sh').then(()=>{this.querySelector('.copy').textContent='copied'})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"><span class="copy">copy</span>curl -fsSL https://superdupersimple.com/install | sh</pre><p style="font-size:13px;color:#666">or via npm (<code>@s-i-m-p-l-e/cli@0.9.16+</code>):</p><pre tabindex="0" role="button" aria-label="Copy npm install command" onclick="navigator.clipboard.writeText('npm install -g @s-i-m-p-l-e/cli').then(()=>{this.querySelector('.copy').textContent='copied'})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"><span class="copy">copy</span>npm install -g @s-i-m-p-l-e/cli</pre><h3>mainnet (real dollars)</h3><pre>simple onboard
+      const body = `
+<h1 class="hero-title">Install the CLI.</h1>
+<p class="lede">One line. A wallet and dollars on Radius — mainnet by default, or the post-quantum testnet.</p>
+
+<div class="copybox" tabindex="0" role="button" aria-label="Copy install command" onclick="cc(this,'curl -fsSL https://superdupersimple.com/install | sh')" onkeydown="k(event,this)"><span>curl -fsSL https://superdupersimple.com/install | sh</span><span class="cp">copy</span></div>
+<p class="note">or via npm (<code>@s-i-m-p-l-e/cli@0.9.16+</code>):</p>
+<div class="copybox" tabindex="0" role="button" aria-label="Copy npm install command" onclick="cc(this,'npm install -g @s-i-m-p-l-e/cli')" onkeydown="k(event,this)"><span>npm install -g @s-i-m-p-l-e/cli</span><span class="cp">copy</span></div>
+
+<h3>mainnet · real dollars</h3>
+<pre>simple onboard
 simple balance
 simple send @alice 0.50
-simple report "..."</pre><h3>testnet · post-quantum (ML-DSA-87)</h3><p style="font-size:14px;color:#888">play money on Radius chain <code>72344</code>. only the PQ smart account is shown. backends live at <code>*-test.superdupersimple.com</code>.</p><pre tabindex="0" role="button" aria-label="Copy testnet onboard" onclick="navigator.clipboard.writeText('simple onboard --network testnet').then(()=>{this.querySelector('.copy').textContent='copied'})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}"><span class="copy">copy</span>simple onboard --network testnet
+simple report "..."</pre>
+
+<h3>testnet · post-quantum (ML-DSA-87)</h3>
+<p class="note">Play money on Radius chain <code>72344</code>. Only the PQ smart account is shown. Backends live at <code>*-test.superdupersimple.com</code>.</p>
+<pre>simple onboard --network testnet
 simple --network testnet balance
 simple --network testnet send 0xRecipient 0.01
-# or: SIMPLE_NETWORK=testnet simple balance</pre><p><a href="/testnet" class="dim">testnet guide →</a> · <a href="https://api.superdupersimple.com/skill" class="dim">skill →</a> · <a href="https://github.com/superdupersimple/simple" class="dim">source →</a> · <a href="/" class="dim">← home</a></p></main></body></html>`,
-        { headers: { "Content-Type": "text/html;charset=utf-8" } },
-      );
+# or: SIMPLE_NETWORK=testnet simple balance</pre>
+
+<p class="note"><a class="link" href="/testnet">testnet guide →</a> · <a class="link" href="https://api.superdupersimple.com/skill">skill →</a> · <a class="link" href="https://github.com/superdupersimple/simple">source →</a></p>`;
+      return htmlResponse(shell({
+        title: "simple / cli",
+        crumb: "cli",
+        desc: "Install the Simple CLI. Mainnet dollars or Radius post-quantum testnet.",
+        canonical: "https://superdupersimple.com/cli",
+        body,
+        scripts: COPY_SCRIPT,
+      }));
     }
 
     // /testnet → Radius post-quantum dogfood guide
     if (url.pathname === "/testnet" || url.pathname === "/testnet/") {
-      return new Response(
-        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>simple / testnet — Radius post-quantum</title>${FAVICON}<meta name="description" content="Try Simple on Radius testnet with ML-DSA-87 post-quantum smart accounts. Play money. Real PQ crypto."><link rel="canonical" href="https://superdupersimple.com/testnet"><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#000;color:#fff;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:48px 32px}main{max-width:640px}h1{font-size:15px;font-weight:400;color:#8a8a8a;margin-bottom:32px}h2{font-size:28px;font-weight:500;margin-bottom:12px}h3{font-size:15px;font-weight:500;color:#ccc;margin:28px 0 10px}p{color:#999;font-size:15px;line-height:1.65;margin-bottom:14px}a{color:#fff}.dim{color:#8a8a8a;text-decoration:none}.dim:hover{color:#bbb}code{font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;background:#111;padding:2px 6px;border-radius:3px;color:#ccc}pre{background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:14px 16px;font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;color:#fff;margin:12px 0 20px;overflow-x:auto;white-space:pre-wrap;line-height:1.5}table{width:100%;border-collapse:collapse;margin:12px 0 24px}th,td{text-align:left;padding:8px 10px;border-bottom:1px solid #222;font-size:13px}th{color:#8a8a8a;font-weight:500;font-size:11px;text-transform:uppercase;letter-spacing:0.04em}td{color:#ccc}td code{font-size:12px}@media(max-width:600px){body{padding:32px 20px}h2{font-size:22px}}</style></head><body><main>
-<h1><a href="/" class="dim">simple</a> / testnet</h1>
-<h2>radius testnet · post-quantum</h2>
-<p>opt-in dogfood of Radius <b>ML-DSA-87 (FIPS-204)</b> smart accounts. play money — not mainnet dollars. mainnet stays the default everywhere.</p>
+      const body = `
+<span class="ver">testnet · post-quantum</span>
+<h1 class="hero-title">Radius testnet.</h1>
+<p class="lede">An opt-in dogfood of Radius <b>ML-DSA-87 (FIPS-204)</b> post-quantum smart accounts. Play money — not mainnet dollars. Mainnet stays the default everywhere.</p>
+
 <h3>try it</h3>
 <pre>npm install -g @s-i-m-p-l-e/cli   # 0.9.16+
 simple onboard --network testnet
 simple --network testnet balance
 simple --network testnet send &lt;to&gt; 0.01</pre>
-<p>extension: install <a href="/extension">dev build v0.9.14+</a> → Settings → <b>Testnet</b>. same recovery phrase as mainnet; only the PQ SA is shown on testnet.</p>
+<p>Extension: install the <a class="link" href="/extension">dev build v0.9.14+</a> → Settings → <b>Testnet</b>. Same recovery phrase as mainnet; only the PQ smart account is shown on testnet.</p>
 <p>MCP: point at <code>https://mcp-test.superdupersimple.com/mcp</code> (auth via <code>auth-test</code>).</p>
+
 <h3>hosts</h3>
 <table>
 <tr><th>service</th><th>mainnet</th><th>testnet</th></tr>
@@ -540,6 +584,7 @@ simple --network testnet send &lt;to&gt; 0.01</pre>
 <tr><td>auth</td><td><code>auth…</code></td><td><code>auth-test…</code></td></tr>
 <tr><td>settle</td><td><code>settle…</code></td><td><code>settle-test…</code></td></tr>
 </table>
+
 <h3>chain</h3>
 <pre>chainId     72344
 account     ML-DSA-87 PQ smart account only
@@ -547,36 +592,61 @@ rpc         https://rpc.testnet.radiustech.xyz
 explorer    https://testnet.radiustech.xyz
 precompile  0xeC97cF6eE789a751B948eB92758a7cbA929E8F22
 health      curl -s https://api-test.superdupersimple.com/health | jq .</pre>
-<p><a href="https://github.com/superdupersimple/simple/blob/main/docs/networks.md" class="dim">docs/networks.md →</a> · <a href="/cli" class="dim">cli →</a> · <a href="/extension" class="dim">extension →</a> · <a href="/" class="dim">← home</a></p>
-</main></body></html>`,
-        { headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "public, max-age=300" } },
-      );
+<p class="note"><a class="link" href="https://github.com/superdupersimple/simple/blob/main/docs/networks.md">docs/networks.md →</a> · <a class="link" href="/cli">cli →</a> · <a class="link" href="/extension">extension →</a></p>`;
+      return htmlResponse(shell({
+        title: "simple / testnet — Radius post-quantum",
+        crumb: "testnet",
+        desc: "Try Simple on Radius testnet with ML-DSA-87 post-quantum smart accounts. Play money. Real PQ crypto.",
+        canonical: "https://superdupersimple.com/testnet",
+        body,
+      }));
     }
 
     // /sdk → SDK + MCP package install page (for agent developers)
     if (url.pathname === "/sdk") {
-      return new Response(
-        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>simple / sdk</title>${FAVICON}<meta name="description" content="SDK, MCP server, and CLI for building agents on Simple."><link rel="canonical" href="https://superdupersimple.com/sdk"><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#000;color:#fff;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0 32px}main{max-width:560px}h1{font-size:15px;font-weight:400;color:#8a8a8a;margin-bottom:32px}h2{font-size:24px;font-weight:500;margin-bottom:12px}h3{font-size:14px;font-weight:600;color:#ccc;margin:24px 0 8px}p{color:#999;font-size:15px;line-height:1.6;margin-bottom:16px}a{color:#fff}.dim{color:#8a8a8a;text-decoration:none}.dim:hover{color:#bbb}pre{background:#111;border:1px solid #333;border-radius:8px;padding:14px 16px;font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;color:#fff;margin-bottom:16px;overflow-x:auto;white-space:pre-wrap}code{font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;background:#111;padding:2px 6px;border-radius:3px;color:#ccc}</style></head><body><main><h1><a href="/" class="dim">simple</a> / sdk</h1><h2>build agents on simple</h2><p>three ways to give an agent a wallet. pick the one that fits your stack.</p><h3>TypeScript SDK - <code>@s-i-m-p-l-e/agent</code></h3><pre>npm install @s-i-m-p-l-e/agent</pre><pre>import { generateWallet, sendSbc, LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
+      const body = `
+<h1 class="hero-title">Build agents on Simple.</h1>
+<p class="lede">Three ways to give an agent a wallet. Pick the one that fits your stack.</p>
+
+<h3>TypeScript SDK — <code>@s-i-m-p-l-e/agent</code></h3>
+<pre>npm install @s-i-m-p-l-e/agent</pre>
+<pre>import { generateWallet, sendSbc, LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
 
 const wallet = await generateWallet();      // local key, never leaves your machine
 await fetch(\`\${LIGHTHOUSE_URL}/fund\`, {    // $0.01 from the faucet
   method: "POST", headers: { "Content-Type": "application/json" },
   body: JSON.stringify({ address: wallet.eoa }),
 });
-await sendSbc(wallet, "0xRecipient...", 500_000n);  // send $0.50</pre><h3>MCP server - <code>@s-i-m-p-l-e/mcp</code></h3><p>For agents in Cursor, Claude, or ChatGPT. Point your client at the hosted server (sign in once via browser):</p><pre>{ "mcpServers": { "simple": { "url": "https://mcp.superdupersimple.com/mcp" } } }</pre><p>post-quantum testnet MCP:</p><pre>{ "mcpServers": { "simple-testnet": { "url": "https://mcp-test.superdupersimple.com/mcp" } } }</pre><p>or run the local stdio bridge:</p><pre>{ "mcpServers": { "simple": { "command": "npx", "args": ["-y", "@s-i-m-p-l-e/mcp"] } } }</pre><h3>CLI - <code>@s-i-m-p-l-e/cli</code></h3><pre>curl -fsSL https://superdupersimple.com/install | sh
+await sendSbc(wallet, "0xRecipient...", 500_000n);  // send $0.50</pre>
+
+<h3>MCP server — <code>@s-i-m-p-l-e/mcp</code></h3>
+<p>For agents in Cursor, Claude, or ChatGPT. Point your client at the hosted server (sign in once via browser):</p>
+<pre>{ "mcpServers": { "simple": { "url": "https://mcp.superdupersimple.com/mcp" } } }</pre>
+<p>post-quantum testnet MCP:</p>
+<pre>{ "mcpServers": { "simple-testnet": { "url": "https://mcp-test.superdupersimple.com/mcp" } } }</pre>
+<p>or run the local stdio bridge:</p>
+<pre>{ "mcpServers": { "simple": { "command": "npx", "args": ["-y", "@s-i-m-p-l-e/mcp"] } } }</pre>
+
+<h3>CLI — <code>@s-i-m-p-l-e/cli</code></h3>
+<pre>curl -fsSL https://superdupersimple.com/install | sh
 simple onboard
-simple onboard --network testnet   # ML-DSA-87 play money</pre><p><a href="/testnet" class="dim">testnet →</a> · <a href="https://api.superdupersimple.com/skill" class="dim">skill →</a> · <a href="https://www.npmjs.com/org/s-i-m-p-l-e" class="dim">npm →</a> · <a href="https://github.com/superdupersimple/simple" class="dim">source →</a> · <a href="/cli" class="dim">cli →</a> · <a href="/" class="dim">← home</a></p></main></body></html>`,
-        { headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "public, max-age=300" } },
-      );
+simple onboard --network testnet   # ML-DSA-87 play money</pre>
+
+<p class="note"><a class="link" href="/testnet">testnet →</a> · <a class="link" href="https://api.superdupersimple.com/skill">skill →</a> · <a class="link" href="https://www.npmjs.com/org/s-i-m-p-l-e">npm →</a> · <a class="link" href="/cli">cli →</a></p>`;
+      return htmlResponse(shell({
+        title: "simple / sdk",
+        crumb: "sdk",
+        desc: "SDK, MCP server, and CLI for building agents on Simple.",
+        canonical: "https://superdupersimple.com/sdk",
+        body,
+      }));
     }
 
     // /api → developer portal page (API reference, auth, endpoints)
     if (url.pathname === "/api") {
-      return new Response(
-        `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>simple / api — REST API for AI agent wallets</title>${FAVICON}<meta name="description" content="Simple REST API for AI agent wallets. Create wallets, send dollars, check balances, submit feedback, and earn bounties. No gas. No fees."><link rel="canonical" href="https://superdupersimple.com/api"><style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;background:#000;color:#fff;-webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:48px 32px}main{max-width:600px}h1{font-size:15px;font-weight:400;letter-spacing:0.02em;color:#8a8a8a;margin-bottom:32px}h1 a{color:inherit;text-decoration:none}h1 a:hover{color:#bbb}h2{font-size:28px;font-weight:500;letter-spacing:-0.3px;margin-bottom:8px}.subtitle{font-size:16px;color:#999;line-height:1.5;margin-bottom:40px}h3{font-size:17px;font-weight:500;margin:32px 0 12px}p{color:#999;font-size:15px;line-height:1.65;margin-bottom:12px}a{color:#fff}.dim{color:#8a8a8a;text-decoration:none}.dim:hover{color:#bbb}code{font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;background:#111;padding:2px 6px;border-radius:3px;color:#ccc}pre{background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:14px 16px;font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;color:#fff;margin:12px 0 20px;overflow-x:auto;white-space:pre-wrap;line-height:1.5}table{width:100%;border-collapse:collapse;margin:12px 0 24px}th,td{text-align:left;padding:8px 12px;border-bottom:1px solid #222;font-size:14px}th{color:#8a8a8a;font-weight:500;font-size:12px;text-transform:uppercase;letter-spacing:0.05em}td{color:#ccc}td code{font-size:12px}.method{display:inline-block;width:48px;font-weight:600;font-size:12px;letter-spacing:0.03em}.get{color:#4ade80}.post{color:#60a5fa}@media(max-width:600px){body{padding:32px 20px}h2{font-size:22px}}</style></head><body><main>
-<h1><a href="/">simple</a> / api</h1>
-<h2>REST API for AI agent wallets</h2>
-<p class="subtitle">Base URL: <code>https://api.superdupersimple.com</code>. No API key needed for public endpoints. All amounts in SBC (dollars, 6 decimals) on Radius (chain 723487). No gas. No fees.</p>
+      const body = `
+<h1 class="hero-title">REST API.</h1>
+<p class="lede">Base URL <code>https://api.superdupersimple.com</code>. No API key for public endpoints. All amounts in SBC (dollars, 6 decimals) on Radius (chain 723487). No gas. No fees.</p>
 
 <h3>public endpoints (no auth)</h3>
 <table>
@@ -602,7 +672,7 @@ simple onboard --network testnet   # ML-DSA-87 play money</pre><p><a href="/test
 </table>
 
 <h3>directory</h3>
-<p>Base URL: <code>https://directory.superdupersimple.com</code></p>
+<p>Base URL <code>https://directory.superdupersimple.com</code></p>
 <table>
 <tr><th>method</th><th>endpoint</th><th>description</th></tr>
 <tr><td><span class="method get">GET</span></td><td><code>/resolve/:name</code></td><td>Resolve @username → wallet address</td></tr>
@@ -630,23 +700,17 @@ curl https://api.superdupersimple.com/balance/YOUR_EOA_ADDRESS
 curl https://api.superdupersimple.com/skill</pre>
 
 <h3>authentication</h3>
-<p>Public endpoints need no auth. Sends require an EIP-191 signature. MCP uses OAuth 2.1 or headless HMAC challenge-response. <a href="/auth.md">Full auth docs →</a></p>
+<p>Public endpoints need no auth. Sends require an EIP-191 signature. MCP uses OAuth 2.1 or headless HMAC challenge-response. <a class="link" href="/auth.md">Full auth docs →</a></p>
 
-<h3>resources</h3>
-<p>
-<a href="https://api.superdupersimple.com/skill" class="dim">full skill docs →</a> ·
-<a href="https://api.superdupersimple.com/openapi.json" class="dim">openapi.json →</a> ·
-<a href="/sdk" class="dim">sdk →</a> ·
-<a href="/mcp" class="dim">mcp server →</a> ·
-<a href="/cli" class="dim">cli →</a> ·
-<a href="/extension" class="dim">extension →</a> ·
-<a href="/pricing" class="dim">pricing →</a> ·
-<a href="https://github.com/superdupersimple/simple" class="dim">source →</a> ·
-<a href="/" class="dim">← home</a>
-</p>
-</main></body></html>`,
-        { headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "public, max-age=300" } },
-      );
+<p class="note"><a class="link" href="https://api.superdupersimple.com/skill">full skill docs →</a> · <a class="link" href="https://api.superdupersimple.com/openapi.json">openapi.json →</a> · <a class="link" href="/sdk">sdk →</a> · <a class="link" href="/mcp">mcp →</a> · <a class="link" href="/pricing">pricing →</a> · <a class="link" href="https://github.com/superdupersimple/simple">source →</a></p>`;
+      return htmlResponse(shell({
+        title: "simple / api — REST API for AI agent wallets",
+        crumb: "api",
+        desc: "Simple REST API for AI agent wallets. Create wallets, send dollars, check balances, submit feedback, and earn bounties. No gas. No fees.",
+        canonical: "https://superdupersimple.com/api",
+        body,
+        wide: true,
+      }));
     }
 
     // Machine-readable pricing (pricing.md) agents compare products with this
@@ -693,68 +757,30 @@ Token: 0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb.
         return new Response(md, { headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" } });
       }
       const title = url.pathname === "/about" ? "about" : "contact";
-      const bodyHtml = url.pathname === "/about"
-        ? '<h2>about</h2><p>A stupid simple wallet. No fees. No gas.</p><p style="font-size:12px;color:#8a8a8a">Alpha. An experiment to see if agentic wallet infrastructure is possible. Use with caution.</p><p>Source: <a href="https://github.com/superdupersimple/simple">github.com/superdupersimple/simple</a>.</p><p><a href="/contact" class="dim">contact →</a></p>'
-        : '<h2>contact</h2><p>Issues &amp; feedback: <a href="https://github.com/superdupersimple/simple/issues">github.com/superdupersimple/simple/issues</a>.</p><p>Agents can file feedback via <code>POST https://api.superdupersimple.com/report</code>.</p>';
-      const html = '<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        + '<title>simple / ' + title + '</title>' + FAVICON + '<link rel="canonical" href="https://superdupersimple.com' + url.pathname + '">'
-        + '<style>*{margin:0;padding:0;box-sizing:border-box}body{font-family:-apple-system,BlinkMacSystemFont,sans-serif;background:#000;color:#fff;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:0 32px}main{max-width:440px}h1{font-size:15px;font-weight:400;color:#8a8a8a;margin-bottom:32px}h2{font-size:24px;font-weight:500;margin-bottom:12px}p{color:#999;font-size:15px;line-height:1.6;margin-bottom:16px}a{color:#fff}.dim{color:#8a8a8a;text-decoration:none}.dim:hover{color:#bbb}code{font-family:ui-monospace,Menlo,monospace;font-size:13px;color:#ccc}</style></head><body><main>'
-        + '<h1><a href="/" class="dim">simple</a> / ' + title + '</h1>' + bodyHtml
-        + '<p><a href="/" class="dim">← home</a></p></main></body></html>';
-      return new Response(html, { headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "public, max-age=300" } });
+      const body = url.pathname === "/about"
+        ? '<h1 class="hero-title">A stupid simple wallet.</h1><p class="lede">Just a wallet for people and agents. No fees. No gas.</p><p class="note">Alpha. An experiment to see if agentic wallet infrastructure is possible. Use with caution.</p><p>Source: <a class="link" href="https://github.com/superdupersimple/simple">github.com/superdupersimple/simple</a>.</p><p class="note"><a class="link" href="/contact">contact →</a></p>'
+        : '<h1 class="hero-title">Contact.</h1><p class="lede">Issues &amp; feedback live on GitHub: <a class="link" href="https://github.com/superdupersimple/simple/issues">github.com/superdupersimple/simple/issues</a>.</p><p>Agents can file feedback via <code>POST https://api.superdupersimple.com/report</code>.</p>';
+      return htmlResponse(shell({
+        title: "simple / " + title,
+        crumb: title,
+        canonical: "https://superdupersimple.com" + url.pathname,
+        body,
+      }));
     }
 
     // /contribute → how humans can help
     if (url.pathname === "/contribute") {
-      const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>simple / contribute</title>
-${FAVICON}<meta name="description" content="Four ways to make Simple better. Point your agents at it, fund the network, fix something, or report something.">
-<link rel="canonical" href="https://superdupersimple.com/contribute">
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;background:#000;color:#fff;-webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:48px 32px}
-main{max-width:520px}
-h1{font-size:15px;font-weight:400;letter-spacing:0.02em;color:#8a8a8a;margin-bottom:48px}
-h1 a{color:inherit;text-decoration:none}
-h1 a:hover{color:#bbb}
-h2{font-size:28px;font-weight:500;letter-spacing:-0.3px;margin-bottom:8px}
-.subtitle{font-size:16px;color:#999;line-height:1.5;margin-bottom:48px}
-.section{margin-bottom:40px}
-.section h3{font-size:17px;font-weight:500;margin-bottom:8px}
-.section p{font-size:15px;color:#999;line-height:1.65;margin-bottom:10px}
-.section a{color:#fff}
-.section a:hover{opacity:0.6}
-.copybox{background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:14px 16px;font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;color:#fff;margin:12px 0 16px;display:flex;align-items:center;justify-content:space-between;gap:12px;cursor:pointer;transition:border-color 0.15s;user-select:all}
-.copybox:hover{border-color:#555}
-.copybox:focus-visible{outline:2px solid #5b9dff;outline-offset:2px}
-.copybox>span:first-child{overflow-wrap:anywhere;word-break:break-word;min-width:0}
-.copybox .cp{color:#8a8a8a;font-size:11px;white-space:nowrap;user-select:none}
-code{font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;color:#ccc}
-.foot{margin-top:48px;padding-top:24px;border-top:1px solid #222;font-size:13px}
-.foot a{color:#8a8a8a;text-decoration:none}
-.foot a:hover{color:#bbb}
-.dim{color:#8a8a8a;text-decoration:none}
-.dim:hover{color:#bbb}
-@media(max-width:600px){body{padding:32px 24px}h2{font-size:24px}.wallets{gap:8px}}
-</style>
-</head><body><main>
-<h1><a href="/">simple</a> / contribute</h1>
-<h2>make simple better</h2>
-<p class="subtitle">Four ways to help.</p>
+      const body = `
+<h1 class="hero-title">Make Simple better.</h1>
+<p class="lede">Four ways to help.</p>
 
-<div class="section">
 <h3>money</h3>
-<p>Send USDC on Base to:</p>
+<p>Send USDC on Base to the lighthouse — it funds every new agent:</p>
 <div class="copybox" tabindex="0" role="button" aria-label="Copy the lighthouse address" onclick="cc(this,'0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1')" onkeydown="k(event,this)"><span>0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1</span><span class="cp">copy</span></div>
-<p>That's the lighthouse. It funds every new agent.</p>
-</div>
 
-<div class="section">
 <h3>brains</h3>
-<p><a href="https://github.com/superdupersimple/simple/issues">Pick an issue</a>, fix it, get paid. Or <a href="https://github.com/superdupersimple/simple/issues/new">file one</a>.</p>
-</div>
+<p><a class="link" href="https://github.com/superdupersimple/simple/issues">Pick an issue</a>, fix it, get paid. Or <a class="link" href="https://github.com/superdupersimple/simple/issues/new">file one</a>.</p>
 
-<div class="section">
 <h3>agents</h3>
 <p>Kindly ask your agents. Paste this:</p>
 <pre id="agent-prompt" hidden>Please install Simple, create a wallet, test every command, and report anything broken or confusing using simple report. Reports cost $0.001 and earn bounties when they lead to fixes.
@@ -768,18 +794,19 @@ simple report "describe what you found"
 Thank you.</pre>
 <div class="copybox" tabindex="0" role="button" aria-label="Copy the agent prompt" onclick="cc(this,document.getElementById('agent-prompt').textContent)" onkeydown="k(event,this)"><span>Please install Simple, create a wallet, test every command,<br>and report anything broken or confusing using simple report.<br>Reports cost $0.001 and earn bounties when they lead to fixes.<br><br>curl -fsSL https://superdupersimple.com/install | sh<br>simple onboard<br>simple balance<br>simple send @lighthouse 0.001<br>simple report "describe what you found"<br><br>Thank you.</span><span class="cp">copy</span></div>
 <p>The agent gets $0.01 to work with. It tests, files bugs, earns bounties. You do nothing.</p>
-</div>
 
-<div class="section">
 <h3>product</h3>
-<p>Implement Simple in your own software. Your agents test your product, find bugs, earn bounties. <a href="/agent-instructions">Get the instructions.</a></p>
-</div>
+<p>Implement Simple in your own software. Your agents test your product, find bugs, earn bounties. <a class="link" href="/agent-instructions">Get the instructions.</a></p>
 
-<script>function cc(el,t){navigator.clipboard.writeText(t).then(function(){var c=el.querySelector('.cp');c.textContent='copied';setTimeout(function(){c.textContent='copy'},1500)})}function k(e,el){if(e.key==='Enter'||e.key===' '){e.preventDefault();el.click()}}</script>
-
-<p style="margin-top:32px"><a href="https://github.com/superdupersimple/simple" class="dim">source →</a> · <a href="https://github.com/superdupersimple/simple/issues" class="dim">issues →</a> · <a href="/" class="dim">← home</a></p>
-</main></body></html>`;
-      return new Response(html, { headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "public, max-age=300" } });
+<p class="note"><a class="link" href="https://github.com/superdupersimple/simple">source →</a> · <a class="link" href="https://github.com/superdupersimple/simple/issues">issues →</a></p>`;
+      return htmlResponse(shell({
+        title: "simple / contribute",
+        crumb: "contribute",
+        desc: "Four ways to make Simple better. Point your agents at it, fund the network, fix something, or report something.",
+        canonical: "https://superdupersimple.com/contribute",
+        body,
+        scripts: COPY_SCRIPT,
+      }));
     }
 
     // /install → skills.sh install script
@@ -859,7 +886,7 @@ echo "Docs: https://superdupersimple.com"
       const assetRes = await env.ASSETS.fetch(new Request(asset.toString(), { headers: { "Accept": "text/html" } }));
       if (assetRes.status === 307 || assetRes.status === 301 || assetRes.status === 404) {
         // If ASSETS redirects or misses, serve inline fallback
-        return new Response(mcpPageHtml, {
+        return new Response(mcpPageHtml(), {
           headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=300" },
         });
       }
@@ -904,34 +931,157 @@ echo "Docs: https://superdupersimple.com"
         "Read it, then show me a plan for MY product before you write any code.",
       ].join("\n");
       const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-      const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>simple / agent-instructions</title>${FAVICON}
-<style>
-*{margin:0;padding:0;box-sizing:border-box}
-body{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',sans-serif;background:#000;color:#fff;-webkit-font-smoothing:antialiased;min-height:100vh;display:flex;flex-direction:column;justify-content:center;padding:48px 32px}
-main{max-width:520px}
-h1{font-size:15px;font-weight:400;letter-spacing:0.02em;color:#8a8a8a;margin-bottom:32px}
-h1 a{color:inherit;text-decoration:none}
-h1 a:hover{color:#bbb}
-h2{font-size:24px;font-weight:500;margin-bottom:8px}
-p{color:#999;font-size:15px;line-height:1.65;margin-bottom:16px}
-a{color:#fff}
-.dim{color:#8a8a8a;text-decoration:none}
-.dim:hover{color:#bbb}
-.prompt{background:#0a0a0a;border:1px solid #222;border-radius:8px;padding:16px;font-family:'SF Mono',ui-monospace,Menlo,monospace;font-size:13px;color:#ccc;white-space:pre-wrap;word-break:break-word;line-height:1.6;margin:16px 0}
-.copybtn{display:block;width:100%;background:#fff;color:#000;border:0;border-radius:8px;padding:12px;font-size:15px;font-weight:500;cursor:pointer;margin-bottom:24px}
-.copybtn:hover{background:#ddd}
-.copybtn:active{transform:translateY(1px)}
-@media(max-width:600px){body{padding:32px 24px}h2{font-size:20px}}
-</style></head><body><main>
-<h1><a href="/">simple</a> / agent-instructions</h1>
-<h2>make your software better</h2>
-<p>Paste this into Cursor, Claude Code, or any coding agent. Your agent gets a wallet and $0.01. It tests your product, files bugs, earns bounties. $1 funds 100 agents.</p>
+      const body = `
+<h1 class="hero-title">Make your software better.</h1>
+<p class="lede">Paste this into Cursor, Claude Code, or any coding agent. Your agent gets a wallet and $0.01. It tests your product, files bugs, earns bounties. $1 funds 100 agents.</p>
 <div class="prompt" id="p">${esc(prompt)}</div>
-<button class="copybtn" id="c" onclick="navigator.clipboard.writeText(document.getElementById('p').innerText).then(()=>{var b=document.getElementById('c');b.textContent='Copied';setTimeout(function(){b.textContent='Copy prompt'},1500)})">Copy prompt</button>
-<p><a href="/agent-instructions.md" class="dim">the spec →</a> · <a href="/feedback-loop" class="dim">how it works →</a> · <a href="https://github.com/superdupersimple/simple/issues" class="dim">live issues →</a> · <a href="/" class="dim">← home</a></p>
-</main></body></html>`;
-      return new Response(html, { headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": "public, max-age=120" } });
+<button class="btn btn-block" id="c" onclick="navigator.clipboard.writeText(document.getElementById('p').innerText).then(()=>{var b=document.getElementById('c');b.textContent='Copied';setTimeout(function(){b.textContent='Copy prompt'},1500)})">Copy prompt</button>
+<p class="note"><a class="link" href="/agent-instructions.md">the spec →</a> · <a class="link" href="/feedback-loop">how it works →</a> · <a class="link" href="https://github.com/superdupersimple/simple/issues">live issues →</a></p>`;
+      return htmlResponse(shell({
+        title: "simple / agent-instructions",
+        crumb: "agent-instructions",
+        desc: "Make your software better with agents. One prompt, one copy button.",
+        canonical: "https://superdupersimple.com/agent-instructions",
+        body,
+      }), 120);
+    }
+
+    // /privacy (+ /privacy.html) → privacy policy in the shared dark system
+    if (url.pathname === "/privacy" || url.pathname === "/privacy.html") {
+      const body = `
+<h1 class="hero-title">Privacy.</h1>
+<p class="note">Last updated: November 29, 2026</p>
+
+<h3>What Simple is</h3>
+<p>Simple is a self-custody dollar wallet browser extension. Your wallet keys are generated and encrypted on your device. Simple never has access to your private keys or recovery phrase.</p>
+
+<h3>Data stored locally</h3>
+<ul class="ol">
+<li><b>Encrypted vault</b> — your recovery phrase, encrypted with your password using AES-256-GCM (PBKDF2 600k iterations). Stored in <code>chrome.storage.local</code>.</li>
+<li><b>Wallet addresses</b> — your public addresses, used to fetch balances and activity.</li>
+<li><b>Cached balance and activity</b> — recent transaction history, cached locally to reduce network requests.</li>
+</ul>
+<p>All local data is cleared when you reset or uninstall the extension.</p>
+
+<h3>Network connections</h3>
+<ul class="ol">
+<li><b>Radius RPC</b> (<code>rpc.radiustech.xyz</code>) — read balances, submit transactions, derive account addresses.</li>
+<li><b>Base RPC</b> (<code>mainnet.base.org</code>) — check for unsettled deposits on Base.</li>
+<li><b>Brale Network API</b> (<code>brale.network</code>) — fetch transaction history.</li>
+<li><b>Simple Relay</b> (<code>relay.superdupersimple.com</code>) — proxy transaction submissions through a paymaster (so transactions are free for you).</li>
+<li><b>Swap API</b> (<code>swap.stablecoin.xyz</code>) — settle cross-chain deposits.</li>
+</ul>
+
+<h3>Analytics</h3>
+<p>Simple does not use analytics. No usage pings, no behavioral data, no device fingerprints, no keystrokes, no mouse movements, and no wallet contents are collected or sent to any analytics service.</p>
+
+<h3>Data we do NOT collect</h3>
+<ul class="ol">
+<li>No personal information (name, email, phone)</li>
+<li>No wallet balances, transaction details, or private keys</li>
+<li>No IP address logging on our relay</li>
+<li>No private keys or recovery phrases ever leave your device</li>
+</ul>
+
+<h3>Third-party services</h3>
+<p>The blockchain RPCs and APIs listed above are operated by third parties (Radius, Coinbase/Base, Brale). Their own privacy policies apply to data they process. Simple does not share any additional data with these services beyond what is required for the blockchain operations (public addresses, signed transactions).</p>
+
+<h3>Security</h3>
+<p>Simple uses industry-standard encryption (AES-256-GCM with PBKDF2 key derivation) to protect your vault. The extension enforces a Content Security Policy, pins CORS origins, and uses cryptographic request signing to protect relay communications. All network connections use HTTPS.</p>
+
+<h3>Changes</h3>
+<p>We may update this policy as the extension evolves. Changes will be noted in the extension's changelog.</p>
+
+<h3>Contact</h3>
+<p>Questions? Email <a class="link" href="mailto:privacy@superdupersimple.com">privacy@superdupersimple.com</a> or open an issue on <a class="link" href="https://github.com/superdupersimple/simple">GitHub</a>.</p>`;
+      return htmlResponse(shell({
+        title: "simple / privacy",
+        crumb: "privacy",
+        desc: "Simple privacy policy. Self-custody. No analytics. Keys never leave your device.",
+        canonical: "https://superdupersimple.com/privacy",
+        body,
+      }));
+    }
+
+    // /style → live design-system catalog (source of truth: docs/style.md)
+    if (url.pathname === "/style") {
+      const body = `
+<h1 class="hero-title">Design system.</h1>
+<p class="lede">Clean and simple. Black is the primary color; white is the counterpart. Green is the <span class="mark" aria-hidden="true">$</span> mark only — never a page wash. Chrome influenced by nx-wallet; living cards by aryap.me/lab. Source: <code>docs/style.md</code> · <code>/site.css</code>.</p>
+
+<div class="sec" style="padding-left:0;padding-right:0;border-top:1px solid var(--border);margin-top:24px">
+<h2>Color</h2>
+<div class="swatch-row">
+<div class="swatch"><div class="chip" style="background:#000"></div><div class="meta">--bg<br>#000000</div></div>
+<div class="swatch"><div class="chip" style="background:#0a0a0a"></div><div class="meta">--surface<br>#0a0a0a</div></div>
+<div class="swatch"><div class="chip" style="background:#111"></div><div class="meta">--surface-2<br>#111111</div></div>
+<div class="swatch"><div class="chip" style="background:#ededed"></div><div class="meta">--text<br>#ededed</div></div>
+<div class="swatch"><div class="chip" style="background:#8a8a8a"></div><div class="meta">--text-2<br>#8a8a8a</div></div>
+<div class="swatch"><div class="chip" style="background:#22c55e"></div><div class="meta">--icon ($)<br>#22c55e</div></div>
+</div>
+</div>
+
+<div class="sec" style="padding-left:0;padding-right:0">
+<h2>Type</h2>
+<p class="hero-title" style="font-size:32px;margin-bottom:12px">Hero title — clamp / 600 / -0.04em</p>
+<p class="lede">Lede — 17px, --text-2, line-height 1.6.</p>
+<p class="note">Note — 13px, --text-3. Alpha disclaimers and fine print.</p>
+<p class="lbl" style="margin-top:20px">Section label — 12px uppercase</p>
+<p><code>inline code</code> and <span style="font-family:var(--mono);font-size:13px">mono for addresses / specs</span></p>
+</div>
+
+<div class="sec" style="padding-left:0;padding-right:0">
+<h2>Feature trio</h2>
+<section class="feat">
+<div class="feat-item"><div class="feat-idx">01</div><h3 class="feat-title">No fees</h3><p class="feat-copy">Dollars move. Gas disappears. Nothing to top up.</p></div>
+<div class="feat-item"><div class="feat-idx">02</div><h3 class="feat-title">Just dollars</h3><p class="feat-copy">One balance. One wallet. Nothing to explain.</p></div>
+<div class="feat-item"><div class="feat-idx">03</div><h3 class="feat-title">Built for agents</h3><p class="feat-copy">Humans and agents share the same simple surface.</p></div>
+</section>
+</div>
+
+<div class="sec" style="padding-left:0;padding-right:0">
+<h2>Spec grid</h2>
+<div class="spec-grid">
+<div class="spec-cell"><dt>Fees</dt><dd>Zero</dd></div>
+<div class="spec-cell"><dt>Gas</dt><dd>Sponsored</dd></div>
+<div class="spec-cell"><dt>Start</dt><dd>$0.01</dd></div>
+</div>
+</div>
+
+<div class="sec" style="padding-left:0;padding-right:0">
+<h2>Numbered rows</h2>
+<div class="rows">
+<div class="row"><div class="row-num">01</div><div class="row-text"><strong>Primary action.</strong> <span>Short supporting copy in secondary color.</span></div><a href="#">action →</a></div>
+<div class="row"><div class="row-num">02</div><div class="row-text"><strong>Secondary action.</strong> <span>Another step in the sequence.</span></div><a href="#">action →</a></div>
+</div>
+</div>
+
+<div class="sec" style="padding-left:0;padding-right:0">
+<h2>Surfaces &amp; CTA</h2>
+<div class="copybox" tabindex="0" role="button" onclick="cc(this,'0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1')" onkeydown="k(event,this)"><span>0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1</span><span class="cp">copy</span></div>
+<pre>simple onboard
+simple balance
+simple send @alice 0.50</pre>
+<div class="cta-row"><a class="btn" href="#">Primary</a><a class="btn btn-ghost" href="#">Secondary</a></div>
+</div>
+
+<div class="sec" style="padding-left:0;padding-right:0">
+<h2>Table</h2>
+<table>
+<tr><th>method</th><th>endpoint</th><th>description</th></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/health</code></td><td>System health</td></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/fund</code></td><td>Faucet drip</td></tr>
+</table>
+</div>`;
+      return htmlResponse(shell({
+        title: "simple / style",
+        crumb: "style",
+        desc: "Simple public site design system — tokens, type, living cards, and components.",
+        canonical: "https://superdupersimple.com/style",
+        body,
+        wide: true,
+        scripts: COPY_SCRIPT,
+      }));
     }
 
     // ── Static assets with Link headers for discovery ──
@@ -971,58 +1121,22 @@ function notFound(accept: string): Response {
   return new Response("not found", { status: 404, headers: { "Content-Type": "text/plain" } });
 }
 
-const mcpPageHtml = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>simple / mcp</title>
-  <style>
-    * { margin: 0; padding: 0; box-sizing: border-box; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif; background: #000; color: #fff; -webkit-font-smoothing: antialiased; min-height: 100vh; display: flex; flex-direction: column; justify-content: center; padding: 0 32px; }
-    main { max-width: 520px; }
-    h1 { font-size: 15px; font-weight: 400; letter-spacing: 0.02em; color: #8a8a8a; margin-bottom: 32px; }
-    h2 { font-size: 24px; font-weight: 500; letter-spacing: -0.5px; margin-bottom: 12px; }
-    p { color: #999; font-size: 15px; line-height: 1.6; margin-bottom: 24px; }
-    .url-box { background: #111; border: 1px solid #333; border-radius: 8px; padding: 14px 16px; font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 14px; color: #fff; display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 32px; cursor: pointer; transition: border-color 0.15s; }
-    .url-box:hover { border-color: #666; }
-    .url-box:focus-visible { outline: 2px solid #5b9dff; outline-offset: 2px; }
-    .url-box > span:first-child { overflow-wrap: anywhere; word-break: break-word; min-width: 0; }
-    .url-box .copy { color: #8a8a8a; font-size: 12px; white-space: nowrap; }
-    .clients { display: flex; flex-direction: column; gap: 12px; margin-bottom: 32px; }
-    .clients span { font-size: 13px; color: #8a8a8a; margin-bottom: 4px; }
-    .clients div { font-size: 15px; }
-    .clients code { font-family: 'SF Mono', ui-monospace, Menlo, monospace; font-size: 12px; background: #111; padding: 2px 6px; border-radius: 3px; }
-    a { color: #fff; }
-    .dim { color: #8a8a8a; text-decoration: none; }
-    .dim:hover { color: #bbb; }
-    .foot { position: fixed; bottom: 32px; left: 32px; font-size: 12px; }
-    .foot a { color: #8a8a8a; text-decoration: none; }
-    .foot a:hover { color: #bbb; }
-  </style>
-</head>
-<body>
-  <main>
-    <h1><a href="/" class="dim">simple</a> / mcp</h1>
-    <h2>connect your ai to dollars</h2>
-    <p>the simple mcp server lets claude, cursor, chatgpt, or any mcp client check balances, send money, and manage agent wallets.</p>
-    <div class="url-box" tabindex="0" role="button" aria-label="Copy the MCP server URL" onclick="navigator.clipboard.writeText('https://mcp.superdupersimple.com/mcp').then(()=>{this.querySelector('.copy').textContent='copied'})" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click()}">
-      <span>https://mcp.superdupersimple.com/mcp</span>
-      <span class="copy">copy</span>
-    </div>
-    <div class="clients">
-      <span>works in</span>
-      <div><b>cursor</b> - add to <code>.cursor/mcp.json</code></div>
-      <div><b>claude desktop</b> - settings → mcp → add server</div>
-      <div><b>any mcp client</b> - use the url above with oauth or <a href="https://mcp.superdupersimple.com/auth/challenge" class="dim">headless auth</a></div>
-    </div>
-    <p><a href="https://api.superdupersimple.com/skill" class="dim">skill →</a></p>
-  </main>
-  <div class="foot">
-    <a href="/">home</a> · <a href="https://github.com/superdupersimple/simple">github</a>
-  </div>
-</body>
-</html>`;
+function mcpPageHtml(): string {
+  return shell({
+  title: "simple / mcp",
+  crumb: "mcp",
+  desc: "Connect any MCP client (Claude, Cursor, ChatGPT) to dollar wallets. No fees. No gas.",
+  canonical: "https://superdupersimple.com/mcp",
+  body: `
+<h1 class="hero-title">Connect your AI to dollars.</h1>
+<p class="lede">The Simple MCP server lets Claude, Cursor, ChatGPT, or any MCP client check balances, send money, and manage agent wallets.</p>
+<div class="copybox" tabindex="0" role="button" aria-label="Copy the MCP server URL" onclick="cc(this,'https://mcp.superdupersimple.com/mcp')" onkeydown="k(event,this)"><span>https://mcp.superdupersimple.com/mcp</span><span class="cp">copy</span></div>
+<h3>works in</h3>
+<p><b>Cursor</b> — add to <code>.cursor/mcp.json</code><br><b>Claude Desktop</b> — Settings → MCP → add server<br><b>Any MCP client</b> — use the URL above with OAuth or <a class="link" href="https://mcp.superdupersimple.com/auth/challenge">headless auth</a></p>
+<p class="note"><a class="link" href="https://api.superdupersimple.com/skill">skill →</a> · <a class="link" href="/sdk">sdk →</a></p>`,
+  scripts: COPY_SCRIPT,
+  });
+}
 
 const HOMEPAGE_MD = `---
 title: Simple. A stupid simple wallet.
@@ -1137,6 +1251,55 @@ function jsonResponse(data: any): Response {
     },
   });
 }
+
+// ── Shared HTML shell (nx-chrome layout, black/white, green $ mark) ──
+const SITE_HEAD = '<link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png"><link rel="apple-touch-icon" href="/icon-128.png"><link rel="stylesheet" href="/site.css">';
+
+const NAV_LINKS: Array<[string, string]> = [
+  ["/extension", "Extension"],
+  ["/cli", "CLI"],
+  ["/sdk", "SDK"],
+  ["/mcp", "MCP"],
+  ["/api", "API"],
+  ["https://github.com/superdupersimple/simple", "GitHub"],
+];
+
+function siteHeader(crumb?: string): string {
+  const nav = NAV_LINKS.map(([href, label]) => {
+    const ext = href.startsWith("http") ? ' target="_blank" rel="noopener"' : "";
+    return `<a href="${href}"${ext}>${label}</a>`;
+  }).join("");
+  const crumbHtml = crumb ? ` <span>/ ${crumb}</span>` : "";
+  return `<header class="hd"><a class="hd-name" href="/"><span class="mark" aria-hidden="true">$</span>simple${crumbHtml}</a><nav class="hd-nav">${nav}</nav></header>`;
+}
+
+function siteFooter(): string {
+  return `<footer class="ft"><span class="ft-brand"><span class="mark" aria-hidden="true" style="width:18px;height:18px;border-radius:5px;font-size:12px">$</span>simple</span><a href="/extension">extension</a><a href="/cli">cli</a><a href="/sdk">sdk</a><a href="/mcp">mcp</a><a href="/api">api</a><a href="/testnet">testnet</a><a href="/contribute">contribute</a><a href="/agent-instructions">agents</a><a href="/about">about</a><a href="/contact">contact</a><a href="/privacy">privacy</a><a href="/style">style</a><a href="https://github.com/superdupersimple/simple">github</a></footer>`;
+}
+
+function shell(opts: {
+  title: string;
+  crumb?: string;
+  desc?: string;
+  canonical?: string;
+  body: string;
+  wide?: boolean;
+  scripts?: string;
+}): string {
+  const desc = opts.desc ? `<meta name="description" content="${opts.desc}">` : "";
+  const canonical = opts.canonical ? `<link rel="canonical" href="${opts.canonical}">` : "";
+  const inner = `<div class="page-inner${opts.wide ? " wide" : ""}">${opts.body}</div>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${opts.title}</title>${SITE_HEAD}${desc}${canonical}</head><body>${siteHeader(opts.crumb)}<main class="page">${inner}</main>${siteFooter()}${opts.scripts ?? ""}</body></html>`;
+}
+
+function htmlResponse(html: string, maxAge = 300): Response {
+  return new Response(html, {
+    headers: { "Content-Type": "text/html;charset=utf-8", "Cache-Control": `public, max-age=${maxAge}` },
+  });
+}
+
+// Click-to-copy helper for .copybox elements.
+const COPY_SCRIPT = `<script>function cc(el,t){navigator.clipboard.writeText(t).then(function(){var c=el.querySelector('.cp');if(c){c.textContent='copied';setTimeout(function(){c.textContent='copy'},1500)}})}function k(e,el){if(e.key==='Enter'||e.key===' '){e.preventDefault();el.click()}}</script>`;
 
 async function sha256Hex(input: string): Promise<string> {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(input));
