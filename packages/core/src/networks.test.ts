@@ -65,6 +65,9 @@ describe("networks: profiles are distinct and correct", () => {
     expect(RADIUS_MAINNET.services.lighthouse).toBe("https://api.superdupersimple.com");
     expect(RADIUS_MAINNET.accountModel).toBe("ecdsa-simple");
     expect(RADIUS_MAINNET.realMoney).toBe(true);
+    // Precompile is live on mainnet at the same address as testnet (F4, 2026-12-10),
+    // but product accountModel stays ecdsa-simple until a PQ factory ships.
+    expect(RADIUS_MAINNET.mldsaPrecompile).toBe(RADIUS_TESTNET.mldsaPrecompile);
   });
 
   it("testnet targets Radius 72344 + ML-DSA precompile", () => {

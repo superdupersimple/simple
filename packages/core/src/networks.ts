@@ -80,7 +80,10 @@ export interface RadiusNetwork {
   readonly factory?: `0x${string}`;
   /** Paymaster deposit account (mainnet sponsored path). */
   readonly paymaster?: `0x${string}`;
-  /** Radius ML-DSA-87 verification precompile (testnet only today). */
+  /** Radius ML-DSA-87 verification precompile. Live on testnet AND mainnet at
+   * the same address (confirmed 2026-12-10 — see docs/radius-mldsa87-findings.md F4).
+   * Presence of the precompile ≠ PQ product path: mainnet still needs a PQ
+   * factory + bundler before `accountModel` can flip. */
   readonly mldsaPrecompile?: `0x${string}`;
   /** Account model exposed to the product on this network. */
   readonly accountModel: "ecdsa-simple" | "mldsa87";
@@ -104,6 +107,8 @@ export const RADIUS_MAINNET: RadiusNetwork = {
   entryPoint: "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F",
   factory: "0x7d8fB3E53d345601a02C3214e314f28668510b03",
   paymaster: "0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0",
+  // Same address as testnet — live accept/reject as of 2026-12-10 (F4).
+  mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
   accountModel: "ecdsa-simple",
   legacyGas: true,
   realMoney: true,

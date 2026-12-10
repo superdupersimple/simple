@@ -131,4 +131,32 @@ Context: Scale testing with 10–10,000 agent swarms, ~25,000+ on-chain transact
 
 ---
 
+---
+
+## 8. ML-DSA-87 precompile already live on mainnet (2026-12-10)
+
+**What we found:** Using the same Gate-B accept/reject probe as testnet F1
+(`npx tsx scripts/probe-pq-mainnet.mjs`), the ML-DSA-87 precompile at
+`0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` is **live on Radius mainnet
+(chain 723487)** with identical behavior to testnet:
+
+- Valid `@noble/post-quantum` ML-DSA-87 sig → `eth_call` returns `…0001`
+- Tampered message → `…0000`, no revert
+- EIP-8355 `0x14` is **not** the verifier on mainnet (returns empty `0x`)
+- `eth_estimateGas` reports **21000** on both nets (the known lie)
+
+**What's missing on mainnet:** the testnet `MLDSAAccountFactory`
+(`0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5`) has **no code** on mainnet.
+Crypto is there; the ERC-4337 account path is not.
+
+**Questions for Radius:**
+1. Was mainnet precompile enablement intentional / GA, or dogfood spillover?
+2. Is the address `0xeC97…8F22` the long-term mainnet address (vs EIP-8355 `0x14`)?
+3. Roadmap for a mainnet PQ account factory + public bundler that accepts ~7KB sigs?
+4. Will `eth_estimateGas` be fixed for precompile-heavy calls?
+
+Full write-up: [`docs/radius-mldsa87-findings.md`](radius-mldsa87-findings.md) §F4.
+
+---
+
 *Contact: https://superdupersimple.com | GitHub: superdupersimple/simple*

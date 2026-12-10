@@ -117,10 +117,45 @@ Extra lessons:
    SBC/native on the PQ SA is not enough. Failure mode: raw `Exec Failed`.
 6. **`simple report` / api-test x402** — PQ agents cannot pay mainnet x402 (#195).
 
+## ✅ F4 — ML-DSA-87 precompile is LIVE on Radius MAINNET (same address)
+
+**Status:** green · **Date:** 2026-12-10 · **Protocol:** radius-mldsa87 · **Chain:** `723487`
+
+Used the same Gate-B pattern as F1 (`LIVE_PRECOMPILE` in `e2e-testnet.mjs`) against
+`https://rpc.radiustech.xyz`. Control run on testnet first to prove encoding/RPC.
+
+| Probe | testnet `72344` | mainnet `723487` |
+|-------|-----------------|------------------|
+| `0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` valid → `…01` | ✅ | ✅ |
+| same addr tampered → `…00` (no revert) | ✅ | ✅ |
+| EIP-8355 `0x14` accept/reject | — | ❌ empty `0x` (not the verifier) |
+| `eth_estimateGas` on valid call | **21000 (lie)** | **21000 (lie)** |
+| Testnet `MLDSAAccountFactory` `0xd2f3…6dc5` has code | ✅ 3691 B | ❌ empty |
+| Canonical EP v0.7 has code | ✅ | ✅ |
+| Mainnet custom EP + Simple factory | ✅ | ✅ |
+
+Reproduce:
+
+```bash
+npx tsx scripts/probe-pq-mainnet.mjs
+# → docs/radius-mldsa87-mainnet-probe.json
+```
+
+**Impact / open questions for Radius:**
+1. Precompile address is **stable across mainnet + testnet** (`0xeC97…8F22`), not EIP-8355 `0x14`.
+2. Mainnet still has **no PQ account factory** — crypto is there; the ERC-4337 account
+   path (factory + handleOps for 7KB sigs) is not.
+3. The `eth_estimateGas` 21k lie is **also on mainnet** for this precompile.
+4. Product: Simple mainnet `accountModel` stays `ecdsa-simple` until a mainnet PQ
+   factory + bundler path exists. The precompile address can be recorded on
+   `RADIUS_MAINNET` for discovery without flipping the product model.
+
 ## Pending
 
 - Replace Anvil0 dogfood faucet with lighthouse `--env test` once sendDrip is
   PQ-aware (relay secret set; ECDSA drip still wrong model for ML-DSA SAs).
+- Ask Radius: intentional that mainnet already exposes the precompile? Roadmap
+  for a mainnet `MLDSAAccountFactory` + public bundler that accepts ~7KB sigs?
 
 Shipped 2026-12-09: #193 PQ swarm CLI · #194 Anvil submitter fallback ·
 #195 free `/report` on api-test (`X402_ENABLED=false`).
