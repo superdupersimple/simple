@@ -342,9 +342,13 @@ export function registerSendTools(
         maxAmount: z.string().describe('Max total spend in dollars (e.g. "5.00", max $100).'),
         durationHours: z.number().optional().describe("How long the key is valid (default 24 hours)."),
         signature: z.string().describe('Sign this message: "Simple: Create spending key\\nOwner: <your_eoa_lowercase>\\nMax: $<amount>"'),
+        holdingAddress: z
+          .string()
+          .optional()
+          .describe("Post-quantum: your ML-DSA holding smart account (defaults to your connected wallet). Backs the key's limit."),
       },
     },
-    async ({ maxAmount, durationHours, signature }) => {
+    async ({ maxAmount, durationHours, signature, holdingAddress }) => {
       const res = await env.LIGHTHOUSE_SERVICE.fetch(
         new Request("https://lighthouse/spending-key/create", {
           method: "POST",
@@ -354,6 +358,9 @@ export function registerSendTools(
             maxAmount,
             durationHours,
             signature,
+            // The holding SA backs the limit. For PQ wallets this is the ML-DSA
+            // SA (props.walletAddress); the ECDSA-derived SA would be empty. (#206)
+            holdingAddress: holdingAddress || props.walletAddress,
           }),
         }),
       );

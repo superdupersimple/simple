@@ -5669,6 +5669,7 @@ app.post("/spending-key/create", async (c) => {
     maxAmount: string;  // Max total spend in dollars (e.g. "5.00")
     durationHours?: number; // How long the key is valid (default 24h)
     signature: string;  // Owner signs: "Simple: Create spending key\nOwner: <eoa>\nMax: $<amount>"
+    holdingAddress?: string; // Post-quantum: the ML-DSA holding SA (not derivable from the ECDSA owner). (#206)
   }>().catch(() => null);
 
   if (!body?.owner || !body?.maxAmount || !body?.signature) {
@@ -5704,8 +5705,14 @@ app.post("/spending-key/create", async (c) => {
     return c.json({ ok: false, reason: "signature_verification_failed" }, 403);
   }
 
-  // Check the owner's SA has sufficient balance to back the key
-  const ownerSA = await deriveRecipientSA(body.owner as Hex, c.env);
+  // Check the owner's SA has sufficient balance to back the key. For
+  // post-quantum wallets the holding SA is the ML-DSA account, which can't be
+  // derived from the ECDSA owner EOA — accept it explicitly when provided so PQ
+  // wallets aren't wrongly rejected as insufficient. (#206)
+  const ownerSA =
+    body.holdingAddress && /^0x[0-9a-fA-F]{40}$/.test(body.holdingAddress)
+      ? (body.holdingAddress as Hex)
+      : await deriveRecipientSA(body.owner as Hex, c.env);
   const ownerBalance = await getSbcBalance(ownerSA, c.env.RADIUS_RPC);
   const maxRaw = BigInt(Math.round(maxDollars * 1e6));
   if (ownerBalance < maxRaw) {
