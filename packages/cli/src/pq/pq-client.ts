@@ -422,7 +422,7 @@ export async function resolveTestnetSubmitterKey(opts?: {
 
   const rpc = opts?.rpc ?? RADIUS_TESTNET.rpc;
   const min = opts?.minWei ?? MIN_SUBMITTER_WEI;
-  const publicClient = client(rpc);
+  const publicClient = client(RADIUS_TESTNET, rpc);
 
   let best: { key: Hex; bal: bigint } | null = null;
   for (const key of TESTNET_ANVIL_KEYS) {

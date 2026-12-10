@@ -17,9 +17,13 @@ export function Receive({
     });
   }, []);
 
-  // Account of record = Radius SA (PQ SA on testnet). Never show a signer key.
+  // Account of record = Radius SA (the ML-DSA SA on a post-quantum wallet, the
+  // ECDSA SA otherwise). Never show a signer key. On mainnet the post-quantum
+  // model is invisible — the receive UX is identical to an ECDSA wallet (Dollars
+  // + USDC on Base), only the shown SA address differs. The testnet-specific
+  // copy below is gated on the network, not the account model.
   const address = addresses?.radius ?? "";
-  const isPq = network === "testnet" || addresses?.accountModel === "mldsa87";
+  const isPq = network === "testnet";
 
   const handleCopy = () => {
     if (!address) return;

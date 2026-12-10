@@ -39,9 +39,11 @@ import {
   fundPqAccount,
   fundPqNative,
   sendPqSbc,
+  pqSendSponsored,
   TESTNET_DOGFOOD_KEY,
   TESTNET_DOGFOOD_EOA,
   RADIUS_TESTNET,
+  RADIUS_MAINNET,
   type VaultCiphertext,
   type DerivedKeys,
   type LockoutState,
@@ -98,6 +100,26 @@ async function refreshNetworkServices(): Promise<ExtNetworkName> {
 
 function isTestnet(): boolean {
   return ACTIVE_NETWORK === "testnet";
+}
+
+/**
+ * The Radius account model for the ACTIVE network.
+ * - testnet is always post-quantum (ML-DSA-87).
+ * - mainnet depends on the wallet's stored `radiusModel`: NEW wallets created
+ *   after the PQ rollout are "mldsa87"; existing/imported wallets default to
+ *   "ecdsa-simple" so their funds (held in the ECDSA SA) stay visible. This is
+ *   migration-safe — we never silently re-point an existing wallet to an empty
+ *   PQ account.
+ */
+async function getRadiusModel(): Promise<"ecdsa-simple" | "mldsa87"> {
+  if (isTestnet()) return "mldsa87";
+  const { radiusModel } = await chrome.storage.local.get("radiusModel");
+  return radiusModel === "mldsa87" ? "mldsa87" : "ecdsa-simple";
+}
+
+/** True when the active Radius wallet signs with ML-DSA-87 (post-quantum). */
+async function isPqActive(): Promise<boolean> {
+  return (await getRadiusModel()) === "mldsa87";
 }
 
 export default defineBackground(() => {
@@ -455,13 +477,18 @@ async function deriveDualAddresses(mnemonic: string) {
   }
 }
 
-/** Persist both address sets; caller owns key zeroing. */
+/** Persist both address sets; caller owns key zeroing.
+ *  @param opts.radiusModel  mainnet account model for this wallet. NEW wallets
+ *    pass "mldsa87" (post-quantum default); imported/existing pass
+ *    "ecdsa-simple" so funds already in the ECDSA SA remain visible. */
 async function persistDualWallet(opts: {
   mnemonic: string;
   password: string;
   storeTempMnemonic?: boolean;
+  radiusModel?: "ecdsa-simple" | "mldsa87";
 }) {
   const { addresses, pqAddresses, keys } = await deriveDualAddresses(opts.mnemonic);
+  const radiusModel = opts.radiusModel ?? "ecdsa-simple";
   try {
     const { vault, aesKeyExported } = await encryptVault(opts.mnemonic, opts.password);
     await chrome.storage.local.set({
@@ -471,6 +498,7 @@ async function persistDualWallet(opts: {
       pqAddresses,
       pqBalance: "0.00",
       pqActivity: [],
+      radiusModel,
     });
     // Drop legacy separate PQ vault if present
     await chrome.storage.local.remove(["pqVault", "pqUsername"]);
@@ -480,12 +508,22 @@ async function persistDualWallet(opts: {
     await chrome.storage.session.remove("pqUnlocked");
     setSignedFetchConfig(buildSignedFetchConfig(keys.evmPrivateKeyHex, addresses.eoa));
     resetAutoLockTimer();
-    requestLighthouseFunding(addresses.eoa);
-    void requestPqDogfoodFunding(pqAddresses.radius);
+    // Funding: a post-quantum mainnet wallet drips into its ML-DSA SA via the
+    // lighthouse (the invisible auth EOA is the faucet identity). ECDSA mainnet
+    // wallets drip into their ECDSA SA as before. Testnet seeds the PQ SA from
+    // the dogfood faucet.
+    if (isTestnet()) {
+      void requestPqDogfoodFunding(pqAddresses.radius);
+    } else if (radiusModel === "mldsa87") {
+      requestLighthouseFunding(addresses.eoa, { model: "mldsa87", smartAccount: pqAddresses.radius });
+    } else {
+      requestLighthouseFunding(addresses.eoa);
+    }
     pollBalance();
     // Always scan activity (mainnet lighthouse/on-chain + testnet PQ logs).
     void pollActivity();
-    if (!isTestnet()) {
+    if (!isTestnet() && radiusModel !== "mldsa87") {
+      // Base→Radius auto-settle currently assumes an ECDSA Radius SA; skip for PQ.
       tryAutoSettle();
     }
     return { addresses, pqAddresses };
@@ -534,16 +572,34 @@ async function handleCreateWallet(password: string) {
   }
 
   const mnemonic = createMnemonic();
+  // NEW wallets default to post-quantum on mainnet (ML-DSA-87). Testnet is
+  // always PQ. The ECDSA key derived from the same phrase becomes the invisible
+  // auth key (relay/directory) + Base incoming address.
   const { addresses, pqAddresses } = await persistDualWallet({
     mnemonic,
     password,
     storeTempMnemonic: true,
+    radiusModel: "mldsa87",
   });
 
   return {
     ok: true,
-    addresses: isTestnet() ? pqAddresses : addresses,
+    addresses: isTestnet() ? pqAddresses : mainnetAddressView(addresses, pqAddresses, "mldsa87"),
   };
+}
+
+/** Build the single-SA address view the UI shows for a given model.
+ *  Post-quantum: Radius = ML-DSA SA; Base/eoa stay ECDSA (incoming + invisible
+ *  auth). ECDSA: unchanged. */
+function mainnetAddressView(
+  addresses: { radius: string; base: string; eoa: string },
+  pqAddresses: { radius: string },
+  model: "ecdsa-simple" | "mldsa87",
+) {
+  if (model === "mldsa87") {
+    return { radius: pqAddresses.radius, base: addresses.base, eoa: addresses.eoa, accountModel: "mldsa87" as const };
+  }
+  return { ...addresses, accountModel: "ecdsa-simple" as const };
 }
 
 type PqActivityItem = {
@@ -610,12 +666,16 @@ async function requestPqDogfoodFunding(smartAccount: string) {
   }
 }
 
-/** Request faucet drip from the lighthouse. Seeds Activity so the feed isn't empty while on-chain scan catches up. */
-function requestLighthouseFunding(eoaAddress: string) {
+/** Request faucet drip from the lighthouse. Seeds Activity so the feed isn't empty while on-chain scan catches up.
+ *  For post-quantum wallets, pass { model:"mldsa87", smartAccount } so the drip
+ *  lands 100% in the ML-DSA SA (eoaAddress is the invisible auth-key identity). */
+function requestLighthouseFunding(eoaAddress: string, pq?: { model: "mldsa87"; smartAccount: string }) {
+  const body: Record<string, unknown> = { address: eoaAddress };
+  if (pq) { body.model = pq.model; body.smartAccount = pq.smartAccount; }
   _originalFetch(`${LIGHTHOUSE_URL}/fund`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ address: eoaAddress }),
+    body: JSON.stringify(body),
   })
     .then((r) => r.json())
     .then(async (res: unknown) => {
@@ -864,6 +924,7 @@ async function handleGetState() {
     pqAddresses,
     pqBalance,
     pqActivity,
+    radiusModel,
   } = await chrome.storage.local.get([
     "vault",
     "balance",
@@ -876,6 +937,7 @@ async function handleGetState() {
     "pqAddresses",
     "pqBalance",
     "pqActivity",
+    "radiusModel",
   ]);
 
   const validVault = vault && typeof vault.ct === "string";
@@ -906,18 +968,28 @@ async function handleGetState() {
     };
   }
 
+  // Mainnet post-quantum: surface the ML-DSA SA as the one Radius address while
+  // keeping Base (ECDSA) for incoming. Balance + activity come from the same
+  // lighthouse/Brale paths, just keyed to the PQ SA (see pollBalance/pollActivity).
+  const mainnetPq = radiusModel === "mldsa87";
+  const mainnetAddresses = validVault
+    ? (mainnetPq && pqAddresses?.radius && addresses
+        ? mainnetAddressView(addresses, pqAddresses, "mldsa87")
+        : (addresses ?? null))
+    : null;
+
   return {
     hasWallet: !!validVault,
     isUnlocked: !!aesKey,
     balance: validVault ? (balance ?? "0.00") : "0.00",
-    addresses: validVault ? (addresses ?? null) : null,
+    addresses: mainnetAddresses,
     activity: validVault ? (activity ?? []) : [],
     settling: validVault ? (settling ?? null) : null,
     pendingSend: validVault ? (pendingSend ?? null) : null,
     username: validVault ? (username ?? undefined) : undefined,
     paylinkHolds: validVault ? (paylinkHolds ?? "0") : "0",
     network: "mainnet" as const,
-    accountModel: "ecdsa-simple" as const,
+    accountModel: (mainnetPq ? "mldsa87" : "ecdsa-simple") as "ecdsa-simple" | "mldsa87",
   };
 }
 
@@ -969,7 +1041,9 @@ async function handleSend(to: string, amount: string) {
 
   await refreshNetworkServices();
 
-  if (isTestnet()) {
+  // Post-quantum wallets (always on testnet; opt-in-by-default for new mainnet
+  // wallets) send via the ML-DSA smart account.
+  if (await isPqActive()) {
     return handleSendPq(to, amount);
   }
 
@@ -1013,7 +1087,11 @@ async function handleSend(to: string, amount: string) {
   }
 }
 
-/** Send SBC from the PQ smart account via self-handleOps (dogfood submitter). */
+/** Send SBC from the ML-DSA smart account.
+ *  - mainnet: gasless sponsored UserOp via the relay/paymaster (pqSendSponsored).
+ *    The invisible ECDSA auth key signs the relay request; the ML-DSA key signs
+ *    the userOpHash. The user never sees either — just the one SA.
+ *  - testnet: self-submitted handleOps with the dogfood submitter. */
 async function handleSendPq(to: string, amount: string) {
   const { aesKey } = await chrome.storage.session.get("aesKey");
   if (!aesKey) return { ok: false, error: "Wallet is locked" };
@@ -1021,40 +1099,61 @@ async function handleSendPq(to: string, amount: string) {
   const { vault } = (await chrome.storage.local.get("vault")) as { vault?: VaultCiphertext };
   if (!vault) return { ok: false, error: "No wallet" };
 
+  const net = isTestnet() ? RADIUS_TESTNET : RADIUS_MAINNET;
   const mnemonic = await decryptVaultWithKey(vault, aesKey);
   const seed = pqSeedFromMnemonic(mnemonic);
-  const wallet = await createPqWallet({ seed });
+  const wallet = await createPqWallet({ seed, net });
 
   const amountRaw = BigInt(Math.round(parseFloat(amount) * 1e6));
   if (!(amountRaw > 0n)) return { ok: false, error: "Invalid amount" };
 
   try {
-    const result = await sendPqSbc({
-      wallet,
-      to: to as Hex,
-      amountRaw,
-      submitterKey: TESTNET_DOGFOOD_KEY,
-    });
-    await appendPqActivity({
-      id: `send:${result.txHash}`,
-      type: "send",
-      amount: formatUnits6(amountRaw),
-      chain: "radius",
-      counterparty: to,
-      txHash: result.txHash,
-      timestamp: new Date().toISOString(),
-      detailUrl: `${RADIUS_TESTNET.explorer}/tx/${result.txHash}`,
-      asset: "SBC",
-    });
+    let txHash: string | null;
+    let userOpHash: string;
+    if (net.realMoney) {
+      // Mainnet: gasless sponsored send. The ECDSA key derived from the same
+      // phrase is the invisible auth key that signs the relay request.
+      const keys = deriveKeys(mnemonic);
+      try {
+        const { encodeFunctionData, erc20Abi, getAddress } = await import("viem");
+        const result = await pqSendSponsored({
+          net,
+          signer: { smartAccount: wallet.smartAccount, publicKey: wallet.publicKey, secretKey: wallet.secretKey },
+          authKey: keys.evmPrivateKeyHex as Hex,
+          calls: [{
+            to: getAddress(net.sbc),
+            data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to as Hex, amountRaw] }),
+          }],
+        });
+        txHash = result.txHash;
+        userOpHash = result.userOpHash;
+      } finally {
+        zeroKeys(keys);
+      }
+    } else {
+      const result = await sendPqSbc({ wallet, to: to as Hex, amountRaw, submitterKey: TESTNET_DOGFOOD_KEY, net });
+      txHash = result.txHash;
+      userOpHash = result.userOpHash;
+    }
+
+    // Testnet feed is on-chain-scanned locally; seed a row so it shows instantly.
+    if (!net.realMoney && txHash) {
+      await appendPqActivity({
+        id: `send:${txHash}`,
+        type: "send",
+        amount: formatUnits6(amountRaw),
+        chain: "radius",
+        counterparty: to,
+        txHash,
+        timestamp: new Date().toISOString(),
+        detailUrl: `${RADIUS_TESTNET.explorer}/tx/${txHash}`,
+        asset: "SBC",
+      });
+    }
     resetAutoLockTimer();
     pollBalance();
     void pollActivity();
-    return {
-      ok: true,
-      success: true,
-      txHash: result.txHash,
-      userOpHash: result.userOpHash,
-    };
+    return { ok: true, success: true, txHash, userOpHash };
   } catch (e) {
     return { ok: false, error: (e as Error).message?.slice(0, 160) ?? "Send failed" };
   }
@@ -1075,15 +1174,21 @@ async function pollBalance() {
       return;
     }
 
-    const { addresses } = await chrome.storage.local.get("addresses");
+    const { addresses, pqAddresses, radiusModel } = await chrome.storage.local.get(["addresses", "pqAddresses", "radiusModel"]);
     if (!addresses?.radius) return;
+
+    // Post-quantum mainnet: the one Radius address is the ML-DSA SA. Query the
+    // lighthouse by the SA (it reverse-indexes sa:<SA> at /fund). ECDSA keys by EOA.
+    const pqMain = radiusModel === "mldsa87" && !!pqAddresses?.radius;
+    const radiusSA = pqMain ? (pqAddresses.radius as string) : addresses.radius;
+    const balanceKey = pqMain ? (pqAddresses.radius as string) : addresses.eoa;
 
     // One balance = lighthouse displayTotal (SA + EOA float as a single number).
     // Do not surface SA/EOA as two balances in the UI.
-    let balance = await getDisplayBalance(addresses.radius);
+    let balance = await getDisplayBalance(radiusSA);
     let paylinkHolds = "0";
     try {
-      const res = await _originalFetch(`${LIGHTHOUSE_URL}/balance/${addresses.eoa}`);
+      const res = await _originalFetch(`${LIGHTHOUSE_URL}/balance/${balanceKey}`);
       if (res.ok) {
         const data = await res.json() as {
           displayTotal?: string;
@@ -1112,7 +1217,7 @@ async function pollBalance() {
       if (prev.length === 0) {
         await chrome.storage.local.set({
           activity: [{
-            id: `funded-stub:${addresses.radius}`,
+            id: `funded-stub:${radiusSA}`,
             type: "receive",
             amount: balance,
             chain: "radius",
@@ -1141,17 +1246,24 @@ async function pollActivity() {
       return;
     }
 
-    const { addresses, activity: cachedActivity } = await chrome.storage.local.get([
+    const { addresses, activity: cachedActivity, pqAddresses, radiusModel } = await chrome.storage.local.get([
       "addresses",
       "activity",
+      "pqAddresses",
+      "radiusModel",
     ]);
     if (!addresses?.radius) return;
+
+    // Post-quantum mainnet: scan the ML-DSA SA (the one shown address). Base
+    // incoming + the invisible auth EOA are unchanged.
+    const pqMain = radiusModel === "mldsa87" && !!pqAddresses?.radius;
+    const radiusSA = pqMain ? (pqAddresses.radius as string) : addresses.radius;
 
     // Pass Kernel Base address as baseAddress — never the Radius EOA (#174).
     // Corrupt Activity amounts were sticky when EOA was wrongly used as Base
     // and when chrome.storage cache outranked fresh Brale amount_raw.
     const items = await getActivity(
-      addresses.radius,
+      radiusSA,
       addresses.base,
       cachedActivity ?? [],
       addresses.eoa,
@@ -1482,19 +1594,29 @@ async function handleRegisterUsername(username: string) {
     return { ok: false, error: "Lowercase letters, numbers, and underscores only" };
   }
 
-  const { addresses } = await chrome.storage.local.get("addresses");
+  const { addresses, pqAddresses, radiusModel } = await chrome.storage.local.get(["addresses", "pqAddresses", "radiusModel"]);
   if (!addresses?.eoa) return { ok: false, error: "No wallet found" };
 
+  // The signer is always the ECDSA auth key (addresses.eoa). For a post-quantum
+  // wallet the directory stores the ML-DSA SA as the holding address (where @name
+  // resolves to), while the auth EOA proves ownership. Message shape mirrors the
+  // directory worker's PQ branch.
   const walletAddress = addresses.eoa as string;
-  const message = `Register @${username} for ${walletAddress}`;
+  const pqMain = radiusModel === "mldsa87" && !!pqAddresses?.radius;
+  const holdingAddress = pqMain ? (pqAddresses.radius as string) : walletAddress;
+  const message = pqMain
+    ? `Register @${username} for ${walletAddress} holding ${holdingAddress}`
+    : `Register @${username} for ${walletAddress}`;
   const signature = await signMessageInternal(message);
 
   try {
     const directoryUrl = servicesForNetwork(ACTIVE_NETWORK).directory;
+    const regBody: Record<string, unknown> = { username, walletAddress, signature };
+    if (pqMain) { regBody.model = "mldsa87"; regBody.holdingAddress = holdingAddress; }
     const res = await _originalFetch(`${directoryUrl}/register`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ username, walletAddress, signature }),
+      body: JSON.stringify(regBody),
     });
 
     if (!res.ok) {
@@ -1516,15 +1638,20 @@ async function handleRegisterUsername(username: string) {
  */
 async function verifyDirectoryRegistration() {
   try {
-    const { username, addresses } = await chrome.storage.local.get(["username", "addresses"]);
+    const { username, addresses, pqAddresses, radiusModel } = await chrome.storage.local.get(["username", "addresses", "pqAddresses", "radiusModel"]);
     if (!username || !addresses?.eoa) return;
+
+    // For post-quantum wallets, @name resolves to the ML-DSA SA (holding address),
+    // not the auth EOA. Compare against the expected destination for the model.
+    const pqMain = radiusModel === "mldsa87" && !!pqAddresses?.radius;
+    const expectedDest = (pqMain ? (pqAddresses.radius as string) : (addresses.eoa as string)).toLowerCase();
 
     const directoryUrl = servicesForNetwork(ACTIVE_NETWORK).directory;
     const res = await _originalFetch(`${directoryUrl}/resolve/${encodeURIComponent(username)}`);
     if (res.ok) {
-      const data = await res.json() as { routes?: { destination: string }[] };
-      const dest = data.routes?.[0]?.destination?.toLowerCase();
-      if (dest === addresses.eoa.toLowerCase()) return; // correct — nothing to do
+      const data = await res.json() as { routes?: { destination: string }[]; holding_address?: string };
+      const dest = (data.holding_address ?? data.routes?.[0]?.destination)?.toLowerCase();
+      if (dest === expectedDest) return; // correct — nothing to do
     }
 
     // Registration missing or points to wrong address — re-register
@@ -1973,6 +2100,36 @@ async function handleDappRequest(
         { tx, origin, summary: decoded.summary },
         origin,
       );
+
+      // Post-quantum mainnet wallet: execute the (SBC) call from the ML-DSA SA
+      // as a gasless sponsored UserOp. The invisible ECDSA auth key signs the
+      // relay request; the ML-DSA key signs the userOpHash.
+      if (await isPqActive()) {
+        const { vault } = (await chrome.storage.local.get("vault")) as { vault?: VaultCiphertext };
+        if (!vault) throw Object.assign(new Error("No wallet"), { code: 4100 });
+        const mnemonic = await decryptVaultWithKey(vault, aesKey!);
+        const wallet = await createPqWallet({ seed: pqSeedFromMnemonic(mnemonic), net: RADIUS_MAINNET });
+        const keys = deriveKeys(mnemonic);
+        try {
+          const result = await pqSendSponsored({
+            net: RADIUS_MAINNET,
+            signer: { smartAccount: wallet.smartAccount, publicKey: wallet.publicKey, secretKey: wallet.secretKey },
+            authKey: keys.evmPrivateKeyHex as Hex,
+            calls: [{
+              to: tx.to as Hex,
+              data: (tx.data ?? "0x") as Hex,
+              value: tx.value ? BigInt(tx.value) : 0n,
+            }],
+          });
+          resetAutoLockTimer();
+          pollBalance();
+          void pollActivity();
+          if (result.txHash) return result.txHash;
+          return result.userOpHash;
+        } finally {
+          zeroKeys(keys);
+        }
+      }
 
       const keys = await getUnlockedKeys();
       try {
