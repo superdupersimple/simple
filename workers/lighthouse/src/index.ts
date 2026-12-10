@@ -15,6 +15,7 @@ import {
   defineChain,
   encodeFunctionData,
   erc20Abi,
+  getAddress,
   http,
   parseAbi,
   type Hex,
@@ -328,6 +329,14 @@ export async function deriveNonceKeyFromIdempotency(idempotencyKey: string): Pro
 const SBC_ADDRESS = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb" as const;
 const ENTRY_POINT = "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F" as const;
 const FACTORY = "0x7d8fB3E53d345601a02C3214e314f28668510b03" as const;
+// Post-quantum (ML-DSA-87) account factory, bound to the custom EntryPoint above.
+// Deployed 2026-12-10 (docs/radius-mldsa87-findings.md F6/F7). New Radius wallets
+// default to PQ; existing ECDSA wallets keep using FACTORY.
+const MLDSA_FACTORY = "0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8" as const;
+// ML-DSA-87 sizes — the UserOp signature carries publicKey(2592)||sig(4627).
+const MLDSA_PUBKEY_BYTES = 2592;
+const MLDSA_SIG_BYTES = 4627;
+const MLDSA_USEROP_SIG_HEXLEN = (MLDSA_PUBKEY_BYTES + MLDSA_SIG_BYTES) * 2; // 14438
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
 // Addresses that must NEVER receive funds — sends here are permanently lost (#44)
@@ -1046,7 +1055,7 @@ app.post("/funder/consolidate", async (c) => {
 // When `sponsor` is provided, funds come from that sponsor's escrow budget.
 // Without `sponsor`, funds come from the lighthouse general pool (legacy behavior).
 app.post("/fund", async (c) => {
-  const body = await c.req.json<{ address: string; sponsor?: string }>().catch(() => null);
+  const body = await c.req.json<{ address: string; sponsor?: string; model?: string; smartAccount?: string }>().catch(() => null);
 
   if (!body?.address || !/^0x[0-9a-fA-F]{40}$/.test(body.address)) {
     return c.json({ ok: false, reason: "invalid_address" }, 400);
@@ -1054,6 +1063,21 @@ app.post("/fund", async (c) => {
 
   const address = body.address as Hex;
   const sponsor = body.sponsor?.toLowerCase();
+
+  // Post-quantum wallets: the SA is derived from the ML-DSA public key, not the
+  // EOA, so the client supplies it. `address` is then the INVISIBLE ECDSA auth
+  // EOA (request-signing / faucet identity), and all dollars land in the one SA.
+  const isPq = body.model === "mldsa87";
+  if (isPq && (!body.smartAccount || !/^0x[0-9a-fA-F]{40}$/.test(body.smartAccount))) {
+    return c.json({ ok: false, reason: "invalid_smart_account", hint: "PQ funding requires the ML-DSA smart account address." }, 400);
+  }
+  // Resolve the recipient SA once: PQ → client-supplied ML-DSA SA; ECDSA → derived.
+  let _recipientSA: Hex | null = null;
+  const resolveRecipientSA = async (): Promise<Hex> => {
+    if (_recipientSA) return _recipientSA;
+    _recipientSA = isPq ? (getAddress(body!.smartAccount!) as Hex) : await deriveRecipientSA(address, c.env);
+    return _recipientSA;
+  };
 
   // Rate limit unsponsored (faucet) funding — sponsored funding uses the sponsor's own budget
   if (!sponsor) {
@@ -1103,7 +1127,7 @@ app.post("/fund", async (c) => {
 
       // Balance gate — only re-drip if genuinely drained
       try {
-        const recipientSA = await deriveRecipientSA(address, c.env);
+        const recipientSA = await resolveRecipientSA();
         const saBalance = await getSbcBalance(recipientSA, c.env.RADIUS_RPC);
         if (saBalance > LOW_BALANCE_THRESHOLD) {
           return c.json({
@@ -1129,7 +1153,7 @@ app.post("/fund", async (c) => {
     // but will have an on-chain balance. Don't double-drip.
     if (!existingRaw && !sponsor) {
       try {
-        const recipientSA = await deriveRecipientSA(address, c.env);
+        const recipientSA = await resolveRecipientSA();
         const saBalance = await getSbcBalance(recipientSA, c.env.RADIUS_RPC);
         if (saBalance > 0n) {
           // Backfill the funded: key for future fast lookups
@@ -1168,8 +1192,9 @@ app.post("/fund", async (c) => {
     }
 
     // Derive the recipient's SimpleAccount address
-    // Funds split: 70% → SA (sends/swarm), 30% → EOA (x402 payments) (#122)
-    const recipientSA = await deriveRecipientSA(address, c.env);
+    // Funds split: 70% → SA (sends/swarm), 30% → EOA (x402 payments) (#122).
+    // PQ wallets put 100% in the single SA — the EOA is invisible and /report is free.
+    const recipientSA = await resolveRecipientSA();
 
     // Check funder balance (the lighthouse SA actually sends the tokens)
     const funderSA = await getFunderSA(c.env);
@@ -1189,9 +1214,10 @@ app.post("/fund", async (c) => {
 
     // Build and submit sponsored UserOp — send to the recipient's SA
     try {
-      // Split drip: SA gets the main balance, EOA gets a small float for x402 payments (#122)
-      const eoaFloat = dripAmount * 3n / 10n; // 30% → EOA for x402 (3 reports)
-      const saAmount = dripAmount - eoaFloat;  // 70% → SA for sends/swarm
+      // Split drip: SA gets the main balance, EOA gets a small float for x402 payments (#122).
+      // PQ wallets: 100% → SA (one-balance UX; the auth EOA is invisible, /report is free).
+      const eoaFloat = isPq ? 0n : (dripAmount * 3n / 10n); // 30% → EOA for x402 (3 reports)
+      const saAmount = dripAmount - eoaFloat;               // 70% → SA for sends/swarm
       const transfers: { recipient: Hex; amount: bigint }[] = [
         { recipient: recipientSA, amount: saAmount },
       ];
@@ -1226,6 +1252,7 @@ app.post("/fund", async (c) => {
         ok: true,
         txHash,
         address,                                            // the funded EOA (documented)
+        model: isPq ? "mldsa87" : "ecdsa-simple",           // account model of the funded wallet
         smartAccount: recipientSA,                          // documented name
         holding_address: recipientSA,                       // where most dollars sit (#177)
         funded: `$${(Number(dripAmount) / 1e6).toFixed(2)}`, // documented display dollars
@@ -1605,17 +1632,25 @@ app.get("/agent", (c) => {
 // When a parent funds a child directly (batched UserOp), the child has SBC but isn't
 // registered in KV. This endpoint lets them register without pulling from the faucet.
 app.post("/agent/register", async (c) => {
-  const body = await c.req.json<{ address: string }>().catch(() => null);
+  const body = await c.req.json<{ address: string; model?: string; smartAccount?: string }>().catch(() => null);
   if (!body?.address || !/^0x[0-9a-fA-F]{40}$/.test(body.address)) {
     return c.json({ ok: false, reason: "invalid_address", hint: 'POST {"address":"0x<your_eoa>"}' }, 400);
   }
 
+  // PQ wallets: the SA is the client-supplied ML-DSA account; `address` is the
+  // invisible auth EOA. Resolve the SA accordingly.
+  const isPqReg = body.model === "mldsa87";
+  if (isPqReg && (!body.smartAccount || !/^0x[0-9a-fA-F]{40}$/.test(body.smartAccount))) {
+    return c.json({ ok: false, reason: "invalid_smart_account", hint: "PQ register requires the ML-DSA smart account address." }, 400);
+  }
   const eoa = body.address.toLowerCase() as Hex;
+  const resolveSa = async (): Promise<Hex> =>
+    isPqReg ? (getAddress(body!.smartAccount!) as Hex) : await deriveRecipientSA(eoa, c.env);
 
   // Already registered? Return success (idempotent)
   const existing = await c.env.FUNDED.get(`funded:${eoa}`);
   if (existing) {
-    const sa = await deriveRecipientSA(eoa, c.env);
+    const sa = await resolveSa();
     const balance = await getSbcBalance(sa, c.env.RADIUS_RPC);
     return c.json({
       ok: true,
@@ -1626,7 +1661,7 @@ app.post("/agent/register", async (c) => {
   }
 
   // Verify the SA actually has funds (prevents abuse — can't register empty wallets)
-  const sa = await deriveRecipientSA(eoa, c.env);
+  const sa = await resolveSa();
   const saBalance = await getSbcBalance(sa, c.env.RADIUS_RPC);
   const eoaBalance = await getSbcBalance(eoa, c.env.RADIUS_RPC);
   const totalBalance = saBalance + eoaBalance;
@@ -1840,7 +1875,9 @@ app.get("/history/:eoa", async (c) => {
     // 2. On-chain scan from owner EOA (derives holding SA) — never treat SA as EOA
     let onchainTxs: unknown[] = [];
     if (forceOnchain || kvTxs.length === 0) {
-      onchainTxs = await scanOnChainTransfers(ownerEoa as Hex, c.env.RADIUS_RPC, limit);
+      // Pass the resolved holding SA explicitly so post-quantum SAs (which can't
+      // be derived from the EOA) are still scanned for activity.
+      onchainTxs = await scanOnChainTransfers(ownerEoa as Hex, c.env.RADIUS_RPC, limit, [holdingSa as Hex]);
     }
 
     // 3. Merge and deduplicate by txHash+from+to+amount (a single tx can
@@ -1958,10 +1995,13 @@ app.post("/history/:eoa/reconcile", async (c) => {
 
 app.post("/send/prepare", async (c) => {
   const body = await c.req.json<{
-    from: string;    // Agent's EOA
+    from: string;    // Agent's EOA (for PQ wallets: the invisible auth EOA)
     to: string;      // Recipient address
     amount: string;  // Dollar amount, e.g. "0.50"
     toEoa?: boolean; // Send directly to EOA (skip SA derivation) — needed for x402
+    model?: string;  // "mldsa87" for post-quantum wallets (default ECDSA)
+    sender?: string; // PQ: the ML-DSA smart account (account of record)
+    publicKey?: string; // PQ: the ML-DSA-87 public key (hex) for initCode
   }>().catch(() => null);
 
   if (!body?.from || !body?.to || !body?.amount) {
@@ -1975,6 +2015,19 @@ app.post("/send/prepare", async (c) => {
   // Normalize addresses — accept any casing (#45), reject denylist (#44)
   if (!/^0x[0-9a-fA-F]{40}$/.test(body.from)) {
     return c.json({ ok: false, reason: "invalid_from" }, 400);
+  }
+
+  // Post-quantum send: the sender SA is the ML-DSA account (not derived from the
+  // EOA). `from` remains the invisible auth EOA (grant/rate-limit/history key).
+  const isPqSend = body.model === "mldsa87";
+  if (isPqSend) {
+    if (!body.sender || !/^0x[0-9a-fA-F]{40}$/.test(body.sender)) {
+      return c.json({ ok: false, reason: "invalid_sender", hint: "PQ send requires the ML-DSA smart account in `sender`." }, 400);
+    }
+    const pk = (body.publicKey ?? "").replace(/^0x/, "");
+    if (pk.length !== MLDSA_PUBKEY_BYTES * 2 || !/^[0-9a-fA-F]+$/.test(pk)) {
+      return c.json({ ok: false, reason: "invalid_public_key", hint: `PQ send requires the ${MLDSA_PUBKEY_BYTES}-byte ML-DSA-87 public key in \`publicKey\`.` }, 400);
+    }
   }
 
   // Resolve @username → 0x address via directory (#126)
@@ -2035,7 +2088,8 @@ app.post("/send/prepare", async (c) => {
     const { getUserOperationHash } = await import("viem/account-abstraction");
 
     const senderEoa = body.from as Hex;
-    const senderSA = await deriveRecipientSA(senderEoa, c.env);
+    // PQ: the SA is the client-supplied ML-DSA account; ECDSA: derive from EOA.
+    const senderSA = isPqSend ? (getAddress(body.sender!) as Hex) : await deriveRecipientSA(senderEoa, c.env);
 
     // Recipient routing:
     // - Self-transfer (from === to): send to EOA directly (for x402 funding)
@@ -2111,14 +2165,22 @@ app.post("/send/prepare", async (c) => {
     const code = await publicClient.getCode({ address: senderSA });
     const isDeployed = code !== undefined && code !== "0x";
 
+    const sendFactory = (isPqSend ? MLDSA_FACTORY : FACTORY) as Hex;
     let initCode = "0x" as Hex;
     if (!isDeployed) {
-      const factoryCalldata = encodeFunctionData({
-        abi: [{ name: "createAccount", type: "function", inputs: [{ name: "owner", type: "address" }, { name: "salt", type: "uint256" }], outputs: [{ name: "", type: "address" }] }],
-        functionName: "createAccount",
-        args: [senderEoa, 0n],
-      });
-      initCode = concat([FACTORY as Hex, factoryCalldata]);
+      const factoryCalldata = isPqSend
+        ? encodeFunctionData({
+            // PQ factory: createAccount(bytes publicKey, uint256 salt)
+            abi: [{ name: "createAccount", type: "function", inputs: [{ name: "publicKey", type: "bytes" }, { name: "salt", type: "uint256" }], outputs: [{ name: "", type: "address" }] }],
+            functionName: "createAccount",
+            args: [("0x" + (body.publicKey ?? "").replace(/^0x/, "")) as Hex, 0n],
+          })
+        : encodeFunctionData({
+            abi: [{ name: "createAccount", type: "function", inputs: [{ name: "owner", type: "address" }, { name: "salt", type: "uint256" }], outputs: [{ name: "", type: "address" }] }],
+            functionName: "createAccount",
+            args: [senderEoa, 0n],
+          });
+      initCode = concat([sendFactory, factoryCalldata]);
     }
 
     // Get paymaster data from relay (using lighthouse's own auth)
@@ -2127,18 +2189,26 @@ app.post("/send/prepare", async (c) => {
 
     const gasPrice = await publicClient.getGasPrice();
 
+    // Gas: the ~7 KB ML-DSA signature + precompile staticcall make PQ validation
+    // far heavier than ECDSA. First deploy needs ~1.6M verification (#PQ_GAS_CEILINGS).
+    const pqGas = isPqSend
+      ? (isDeployed
+          ? { callGasLimit: 250000n, verificationGasLimit: 400000n, preVerificationGas: 300000n }
+          : { callGasLimit: 250000n, verificationGasLimit: 1600000n, preVerificationGas: 300000n })
+      : { callGasLimit: 150000n, verificationGasLimit: 240000n, preVerificationGas: 25000n };
+
     // Build the UserOp (without signature)
     const userOp = {
       sender: senderSA,
       nonce,
       callData: executeCalldata,
-      callGasLimit: 150000n,
-      verificationGasLimit: 240000n,
-      preVerificationGas: 25000n,
+      callGasLimit: pqGas.callGasLimit,
+      verificationGasLimit: pqGas.verificationGasLimit,
+      preVerificationGas: pqGas.preVerificationGas,
       maxFeePerGas: gasPrice,
       maxPriorityFeePerGas: gasPrice,
       signature: "0x" as Hex, // placeholder
-      ...(initCode !== "0x" ? { factory: FACTORY as Hex, factoryData: `0x${initCode.slice(42)}` as Hex } : {}),
+      ...(initCode !== "0x" ? { factory: sendFactory, factoryData: `0x${initCode.slice(42)}` as Hex } : {}),
     };
 
     // Get paymaster sponsorship
@@ -2226,11 +2296,18 @@ app.post("/send/prepare", async (c) => {
         note: "Verify these match your intent. You can recompute the userOpHash from the userOp below.",
       },
       userOp: userOpForResponse,
-      sign_instructions: {
-        message: `Sign this hash with EIP-191 personal_sign using your private key.`,
-        hash: userOpHash,
-        example: 'npm install @noble/curves@1 @noble/hashes@1 — then see /skill for the personalSign function.',
-      },
+      sign_instructions: isPqSend
+        ? {
+            message: "ML-DSA-87 sign this userOpHash and place publicKey(2592)||signature(4627) on userOp.signature.",
+            hash: userOpHash,
+            scheme: "ml-dsa-87",
+            example: "See @s-i-m-p-l-e/core signUserOpHash(keypair, userOpHash).",
+          }
+        : {
+            message: `Sign this hash with EIP-191 personal_sign using your private key.`,
+            hash: userOpHash,
+            example: 'npm install @noble/curves@1 @noble/hashes@1 — then see /skill for the personalSign function.',
+          },
       expires_in: 120,
     });
   } catch (e) {
@@ -2508,8 +2585,14 @@ app.post("/send/execute", async (c) => {
     return c.json({ ok: false, reason: "session_expired_or_not_found", hint: "Sessions expire after 2 minutes. Call /send/prepare again." }, 404);
   }
 
-  if (!/^0x[0-9a-fA-F]{130}$/.test(body.signature)) {
-    return c.json({ ok: false, reason: "invalid_signature", hint: "Expected 65 bytes: 0x + r(32) + s(32) + v(1)" }, 400);
+  // Accept a 65-byte ECDSA signature OR a ~7 KB ML-DSA-87 signature
+  // (publicKey(2592)||sig(4627)) for post-quantum wallets. The relay/EntryPoint
+  // enforces the real check on-chain; this is just a shape guard.
+  const sigBody = body.signature.replace(/^0x/, "");
+  const isEcdsaSig = /^[0-9a-fA-F]{130}$/.test(sigBody);
+  const isMldsaSig = sigBody.length === MLDSA_USEROP_SIG_HEXLEN && /^[0-9a-fA-F]+$/.test(sigBody);
+  if (!isEcdsaSig && !isMldsaSig) {
+    return c.json({ ok: false, reason: "invalid_signature", hint: "Expected 65-byte ECDSA (0x+r+s+v) or ML-DSA-87 (publicKey||sig)" }, 400);
   }
 
   // Delete session immediately (one-time use)
@@ -2753,8 +2836,11 @@ app.post("/send/batch/execute", async (c) => {
     if (!op.sessionId || !op.signature) {
       return c.json({ ok: false, reason: "invalid_operation", hint: "Each operation needs sessionId and signature" }, 400);
     }
-    if (!/^0x[0-9a-fA-F]{130}$/.test(op.signature)) {
-      return c.json({ ok: false, reason: "invalid_signature", sessionId: op.sessionId, hint: "Expected 65 bytes: 0x + r(32) + s(32) + v(1)" }, 400);
+    const opSig = op.signature.replace(/^0x/, "");
+    const okEcdsa = /^[0-9a-fA-F]{130}$/.test(opSig);
+    const okMldsa = opSig.length === MLDSA_USEROP_SIG_HEXLEN && /^[0-9a-fA-F]+$/.test(opSig);
+    if (!okEcdsa && !okMldsa) {
+      return c.json({ ok: false, reason: "invalid_signature", sessionId: op.sessionId, hint: "Expected 65-byte ECDSA or ML-DSA-87 signature" }, 400);
     }
   }
 
@@ -8737,7 +8823,7 @@ async function verifyTransferReceipt(
  * Radius caps eth_getLogs at 1,000,000 blocks (~16 min window).
  * Returns transactions in the same shape as KV history records.
  */
-async function scanOnChainTransfers(eoa: Hex, rpcUrl: string, limit: number): Promise<unknown[]> {
+async function scanOnChainTransfers(eoa: Hex, rpcUrl: string, limit: number, extraAddresses: Hex[] = []): Promise<unknown[]> {
   // Transfer(address indexed from, address indexed to, uint256 value)
   const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
@@ -8767,9 +8853,14 @@ async function scanOnChainTransfers(eoa: Hex, rpcUrl: string, limit: number): Pr
     // Pad address to 32 bytes for topic filter
     const padAddr = (addr: string) => "0x" + addr.slice(2).toLowerCase().padStart(64, "0");
 
-    // Build addresses to scan (EOA + SA if different)
-    const addresses = [eoa];
-    if (sa && sa !== eoa.toLowerCase()) addresses.push(sa as Hex);
+    // Build addresses to scan (EOA + derived SA + any explicit extras, e.g. a
+    // post-quantum ML-DSA SA that can't be derived from the EOA). Deduped.
+    const addrSet = new Set<string>([eoa.toLowerCase()]);
+    if (sa) addrSet.add(sa);
+    for (const extra of extraAddresses) {
+      if (/^0x[0-9a-fA-F]{40}$/.test(extra)) addrSet.add(extra.toLowerCase());
+    }
+    const addresses = Array.from(addrSet) as Hex[];
 
     type LogRow = { transactionHash: string; topics: string[]; data: string; blockNumber: string };
     const pending: { txHash: string; from: string; to: string; amount: string; blockNumber: string; type: "receive" | "send" }[] = [];

@@ -12,6 +12,7 @@ export {
   baseSettleFor,
   isRealMoney,
   isPostQuantum,
+  mldsaFactoryFor,
   networkLabel,
   networkBadge,
   explorerAddressLink,
@@ -45,6 +46,24 @@ export {
   getMldsaAccountAddress,
   mldsaAccountCommitment,
 } from "./mldsa-account";
+
+export {
+  PQ_GAS_CEILINGS,
+  createSignedRelayRpc,
+  pqSendSponsored,
+  pqSendUserOp,
+  type PqCall,
+  type PqSigner,
+  type PqSponsoredResult,
+} from "./pq-send";
+
+export {
+  deriveRadiusWallet,
+  type AccountModel,
+  type RadiusWallet,
+  type PqIdentity,
+  type AuthIdentity,
+} from "./radius-wallet";
 
 export {
   createPqWallet,

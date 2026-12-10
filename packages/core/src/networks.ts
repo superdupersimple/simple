@@ -75,9 +75,14 @@ export interface RadiusNetwork {
   readonly sbcDecimals: number;
   /** ERC-4337 EntryPoint. Mainnet = custom; testnet = canonical v0.7. */
   readonly entryPoint: `0x${string}`;
-  /** Account factory. Mainnet = ECDSA SimpleAccount factory. Testnet = the
-   * ML-DSA account factory (populated once deployed; see Phase 3). */
+  /** Legacy ECDSA SimpleAccount factory. Mainnet = the original factory that
+   * existing ECDSA wallets were created with (kept so they keep working).
+   * Testnet historically pointed `factory` at the ML-DSA factory. */
   readonly factory?: `0x${string}`;
+  /** ML-DSA-87 account factory (CREATE2, bound to `entryPoint`). This is the
+   * factory NEW wallets use when `accountModel === "mldsa87"`. Mainnet value
+   * deployed 2026-12-10 (see docs/radius-mldsa87-findings.md F6/F7). */
+  readonly mldsaFactory?: `0x${string}`;
   /** Paymaster deposit account (mainnet sponsored path). */
   readonly paymaster?: `0x${string}`;
   /** Radius ML-DSA-87 verification precompile. Live on testnet AND mainnet at
@@ -105,11 +110,17 @@ export const RADIUS_MAINNET: RadiusNetwork = {
   sbc: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
   sbcDecimals: 6,
   entryPoint: "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F",
+  // Legacy ECDSA SimpleAccount factory — existing ECDSA wallets keep resolving here.
   factory: "0x7d8fB3E53d345601a02C3214e314f28668510b03",
+  // Production ML-DSA-87 factory bound to the custom EntryPoint above.
+  // Deployed 2026-12-10, tx 0x425e6428fd3472fd9733173e49e33e9f61f9679e6b831c9cf3ca5a4867c12020.
+  mldsaFactory: "0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8",
   paymaster: "0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0",
   // Same address as testnet — live accept/reject as of 2026-12-10 (F4).
   mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
-  accountModel: "ecdsa-simple",
+  // PQ is the default for NEW Radius mainnet wallets. Existing ECDSA wallets
+  // keep working (resolved per-wallet via `factory`); Base stays ECDSA.
+  accountModel: "mldsa87",
   legacyGas: true,
   realMoney: true,
   services: {
@@ -167,6 +178,7 @@ export const RADIUS_TESTNET: RadiusNetwork = {
   // Deployed 2026-12-09 via Anvil0 on Radius testnet (dogfood deployer).
   // Proven: CLI onboard → fund → ML-DSA handleOps send (see docs/radius-mldsa87-findings.md F2).
   factory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
+  mldsaFactory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
   paymaster: undefined,
   // Radius ML-DSA-87 (FIPS 204) verification precompile, empty context.
   mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
@@ -280,16 +292,30 @@ export function isPostQuantum(net: RadiusNetwork): boolean {
   return net.accountModel === "mldsa87";
 }
 
-/** Human label for a network — testnet always calls out post-quantum. */
+/**
+ * The account factory NEW wallets use on this network, given its default
+ * `accountModel`. PQ networks hand back `mldsaFactory`; ECDSA networks the
+ * legacy `factory`. Existing wallets are resolved per-wallet, not here.
+ */
+export function mldsaFactoryFor(net: RadiusNetwork): `0x${string}` | undefined {
+  return net.accountModel === "mldsa87" ? net.mldsaFactory ?? net.factory : net.factory;
+}
+
+/**
+ * Human label for a network. Decoupled from `name`: the post-quantum call-out
+ * is reserved for the testnet dogfood (play money). Mainnet stays deliberately
+ * quiet about the signing scheme — PQ is invisible to end users there, who see
+ * one real-money SA. Keyed off `realMoney` so a PQ mainnet never self-labels.
+ */
 export function networkLabel(net: RadiusNetwork): string {
-  return net.name === "testnet"
-    ? "testnet (post-quantum · ML-DSA-87)"
-    : "mainnet (real money)";
+  return net.realMoney
+    ? "mainnet (real money)"
+    : "testnet (post-quantum · ML-DSA-87)";
 }
 
 /** Compact badge token, e.g. `[mainnet]` / `[testnet · post-quantum]`. */
 export function networkBadge(net: RadiusNetwork): string {
-  return net.name === "testnet" ? "[testnet · post-quantum]" : "[mainnet]";
+  return net.realMoney ? "[mainnet]" : "[testnet · post-quantum]";
 }
 
 /** Explorer deep-link to an address page. */

@@ -27,7 +27,7 @@ import {
   toPackedUserOperation,
   type UserOperation,
 } from "viem/account-abstraction";
-import { RADIUS_TESTNET } from "./networks.js";
+import { RADIUS_TESTNET, type RadiusNetwork } from "./networks.js";
 import {
   generateMlDsa87Keypair,
   signUserOpHash,
@@ -59,20 +59,28 @@ export interface PqSendResult {
   deployed: boolean;
 }
 
-const radiusTest = defineChain({
-  id: RADIUS_TESTNET.chainId,
-  name: "Radius Testnet",
-  nativeCurrency: { name: "RUSD", symbol: "RUSD", decimals: 18 },
-  rpcUrls: { default: { http: [RADIUS_TESTNET.rpc] } },
-});
-
-function client(rpc = RADIUS_TESTNET.rpc): PublicClient {
-  return createPublicClient({ chain: radiusTest, transport: http(rpc) });
+/** viem chain for a Radius network (mainnet or testnet). */
+function chainFor(net: RadiusNetwork) {
+  return defineChain({
+    id: net.chainId,
+    name: net.name === "mainnet" ? "Radius" : "Radius Testnet",
+    nativeCurrency: { name: "RUSD", symbol: "RUSD", decimals: 18 },
+    rpcUrls: { default: { http: [net.rpc] } },
+  });
 }
 
-function requireFactory(): Address {
-  if (!RADIUS_TESTNET.factory) throw new Error("RADIUS_TESTNET.factory is not set");
-  return getAddress(RADIUS_TESTNET.factory);
+/** The testnet chain, retained as a named export for back-compat. */
+const radiusTest = chainFor(RADIUS_TESTNET);
+
+function client(net: RadiusNetwork = RADIUS_TESTNET, rpc: string = net.rpc): PublicClient {
+  return createPublicClient({ chain: chainFor(net), transport: http(rpc) });
+}
+
+/** The ML-DSA factory for a network (PQ factory preferred, legacy factory fallback). */
+function requireFactory(net: RadiusNetwork = RADIUS_TESTNET): Address {
+  const f = net.mldsaFactory ?? net.factory;
+  if (!f) throw new Error(`${net.name}.mldsaFactory is not set`);
+  return getAddress(f);
 }
 
 /**
@@ -93,11 +101,13 @@ export async function createPqWallet(opts?: {
   seed?: Uint8Array;
   salt?: bigint;
   rpc?: string;
+  net?: RadiusNetwork;
 }): Promise<PqWallet> {
-  const factory = requireFactory();
+  const net = opts?.net ?? RADIUS_TESTNET;
+  const factory = requireFactory(net);
   const kp = generateMlDsa87Keypair(opts?.seed);
   const smartAccount = await getMldsaAccountAddress({
-    rpc: opts?.rpc ?? RADIUS_TESTNET.rpc,
+    rpc: opts?.rpc ?? net.rpc,
     factory,
     publicKey: kp.publicKey,
     salt: opts?.salt ?? 0n,
@@ -115,13 +125,14 @@ export async function createPqWallet(opts?: {
 export async function walletFromPqKeys(
   publicKeyHex: Hex,
   secretKeyHex: Hex,
-  opts?: { salt?: bigint; rpc?: string },
+  opts?: { salt?: bigint; rpc?: string; net?: RadiusNetwork },
 ): Promise<PqWallet> {
+  const net = opts?.net ?? RADIUS_TESTNET;
   const publicKey = mldsaHexUtils.fromHex(publicKeyHex);
   const secretKey = mldsaHexUtils.fromHex(secretKeyHex);
-  const factory = requireFactory();
+  const factory = requireFactory(net);
   const smartAccount = await getMldsaAccountAddress({
-    rpc: opts?.rpc ?? RADIUS_TESTNET.rpc,
+    rpc: opts?.rpc ?? net.rpc,
     factory,
     publicKey,
     salt: opts?.salt ?? 0n,
@@ -136,10 +147,14 @@ export async function walletFromPqKeys(
 }
 
 /** SBC balance of a PQ smart account (raw 6-decimal units). */
-export async function getPqBalance(smartAccount: Address, rpc = RADIUS_TESTNET.rpc): Promise<bigint> {
-  const c = client(rpc);
+export async function getPqBalance(
+  smartAccount: Address,
+  opts: { rpc?: string; net?: RadiusNetwork } = {},
+): Promise<bigint> {
+  const net = opts.net ?? RADIUS_TESTNET;
+  const c = client(net, opts.rpc ?? net.rpc);
   return (await c.readContract({
-    address: getAddress(RADIUS_TESTNET.sbc),
+    address: getAddress(net.sbc),
     abi: erc20Abi,
     functionName: "balanceOf",
     args: [getAddress(smartAccount)],
@@ -147,8 +162,12 @@ export async function getPqBalance(smartAccount: Address, rpc = RADIUS_TESTNET.r
 }
 
 /** Whether the PQ account contract is already deployed. */
-export async function isPqDeployed(smartAccount: Address, rpc = RADIUS_TESTNET.rpc): Promise<boolean> {
-  const code = await client(rpc).getCode({ address: smartAccount });
+export async function isPqDeployed(
+  smartAccount: Address,
+  opts: { rpc?: string; net?: RadiusNetwork } = {},
+): Promise<boolean> {
+  const net = opts.net ?? RADIUS_TESTNET;
+  const code = await client(net, opts.rpc ?? net.rpc).getCode({ address: smartAccount });
   return !!code && code !== "0x";
 }
 
@@ -161,14 +180,16 @@ export async function fundPqAccount(opts: {
   amountRaw: bigint;
   funderKey: Hex;
   rpc?: string;
+  net?: RadiusNetwork;
 }): Promise<Hex> {
-  const rpc = opts.rpc ?? RADIUS_TESTNET.rpc;
+  const net = opts.net ?? RADIUS_TESTNET;
+  const rpc = opts.rpc ?? net.rpc;
   const account = privateKeyToAccount(opts.funderKey);
-  const publicClient = client(rpc);
-  const wallet = createWalletClient({ account, chain: radiusTest, transport: http(rpc) });
+  const publicClient = client(net, rpc);
+  const wallet = createWalletClient({ account, chain: chainFor(net), transport: http(rpc) });
   const gasPrice = await publicClient.getGasPrice();
   const hash = await wallet.writeContract({
-    address: getAddress(RADIUS_TESTNET.sbc),
+    address: getAddress(net.sbc),
     abi: erc20Abi,
     functionName: "transfer",
     args: [getAddress(opts.to), opts.amountRaw],
@@ -192,11 +213,13 @@ export async function fundPqNative(opts: {
   amountWei: bigint;
   funderKey: Hex;
   rpc?: string;
+  net?: RadiusNetwork;
 }): Promise<Hex> {
-  const rpc = opts.rpc ?? RADIUS_TESTNET.rpc;
+  const net = opts.net ?? RADIUS_TESTNET;
+  const rpc = opts.rpc ?? net.rpc;
   const account = privateKeyToAccount(opts.funderKey);
-  const publicClient = client(rpc);
-  const wallet = createWalletClient({ account, chain: radiusTest, transport: http(rpc) });
+  const publicClient = client(net, rpc);
+  const wallet = createWalletClient({ account, chain: chainFor(net), transport: http(rpc) });
   const gasPrice = await publicClient.getGasPrice();
   const hash = await wallet.sendTransaction({
     to: getAddress(opts.to),
@@ -224,19 +247,21 @@ export async function sendPqSbc(opts: {
   submitterKey: Hex;
   rpc?: string;
   salt?: bigint;
+  net?: RadiusNetwork;
 }): Promise<PqSendResult> {
-  const rpc = opts.rpc ?? RADIUS_TESTNET.rpc;
-  const factory = requireFactory();
-  const publicClient = client(rpc);
+  const net = opts.net ?? RADIUS_TESTNET;
+  const rpc = opts.rpc ?? net.rpc;
+  const factory = requireFactory(net);
+  const publicClient = client(net, rpc);
   const submitter = privateKeyToAccount(opts.submitterKey);
   const walletClient = createWalletClient({
     account: submitter,
-    chain: radiusTest,
+    chain: chainFor(net),
     transport: http(rpc),
   });
 
-  const deployed = await isPqDeployed(opts.wallet.smartAccount, rpc);
-  const entryPoint = getAddress(RADIUS_TESTNET.entryPoint);
+  const deployed = await isPqDeployed(opts.wallet.smartAccount, { rpc, net });
+  const entryPoint = getAddress(net.entryPoint);
   const nonce = (await publicClient.readContract({
     address: entryPoint,
     abi: entryPoint07Abi,
@@ -260,7 +285,7 @@ export async function sendPqSbc(opts: {
     ],
     functionName: "execute",
     args: [
-      RADIUS_TESTNET.sbc,
+      net.sbc,
       0n,
       encodeFunctionData({
         abi: erc20Abi,
@@ -301,7 +326,7 @@ export async function sendPqSbc(opts: {
     userOperation: unsigned,
     entryPointAddress: entryPoint,
     entryPointVersion: "0.7",
-    chainId: RADIUS_TESTNET.chainId,
+    chainId: net.chainId,
   });
 
   const signature = signUserOpHash(

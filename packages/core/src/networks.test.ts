@@ -9,6 +9,7 @@ import {
   servicesFor,
   isRealMoney,
   isPostQuantum,
+  mldsaFactoryFor,
   networkLabel,
   networkBadge,
   explorerAddressLink,
@@ -61,12 +62,14 @@ describe("networks: profiles are distinct and correct", () => {
     expect(RADIUS_MAINNET.chainId).toBe(723487);
     expect(RADIUS_MAINNET.rpc).toBe("https://rpc.radiustech.xyz");
     expect(RADIUS_MAINNET.entryPoint).toBe("0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F");
+    // Legacy ECDSA factory stays pinned so existing ECDSA wallets keep resolving.
     expect(RADIUS_MAINNET.factory).toBe("0x7d8fB3E53d345601a02C3214e314f28668510b03");
     expect(RADIUS_MAINNET.services.lighthouse).toBe("https://api.superdupersimple.com");
-    expect(RADIUS_MAINNET.accountModel).toBe("ecdsa-simple");
+    // PQ is now the default model for NEW mainnet wallets (F6/F7 proof, 2026-12-10).
+    expect(RADIUS_MAINNET.accountModel).toBe("mldsa87");
+    expect(RADIUS_MAINNET.mldsaFactory).toBe("0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8");
     expect(RADIUS_MAINNET.realMoney).toBe(true);
-    // Precompile is live on mainnet at the same address as testnet (F4, 2026-12-10),
-    // but product accountModel stays ecdsa-simple until a PQ factory ships.
+    // Precompile is live on mainnet at the same address as testnet (F4, 2026-12-10).
     expect(RADIUS_MAINNET.mldsaPrecompile).toBe(RADIUS_TESTNET.mldsaPrecompile);
   });
 
@@ -127,7 +130,8 @@ describe("networks: labels, badges, helpers", () => {
     expect(isRealMoney(RADIUS_MAINNET)).toBe(true);
     expect(isRealMoney(RADIUS_TESTNET)).toBe(false);
     expect(isPostQuantum(RADIUS_TESTNET)).toBe(true);
-    expect(isPostQuantum(RADIUS_MAINNET)).toBe(false);
+    // Mainnet default model is now PQ (invisible to end users).
+    expect(isPostQuantum(RADIUS_MAINNET)).toBe(true);
   });
 
   it("labels and badges call out post-quantum on testnet", () => {
@@ -136,6 +140,11 @@ describe("networks: labels, badges, helpers", () => {
     expect(networkBadge(RADIUS_TESTNET)).toBe("[testnet · post-quantum]");
     expect(networkLabel(RADIUS_MAINNET)).toContain("real money");
     expect(networkBadge(RADIUS_MAINNET)).toBe("[mainnet]");
+  });
+
+  it("mldsaFactoryFor returns the PQ factory for PQ-default networks", () => {
+    expect(mldsaFactoryFor(RADIUS_MAINNET)).toBe("0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8");
+    expect(mldsaFactoryFor(RADIUS_TESTNET)).toBe(RADIUS_TESTNET.mldsaFactory);
   });
 
   it("explorer links use the right host per network", () => {
