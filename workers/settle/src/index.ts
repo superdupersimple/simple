@@ -165,33 +165,6 @@ function getPrivateKey(env: Env): Hex {
   return (key.startsWith("0x") ? key : `0x${key}`) as Hex;
 }
 
-/** Derive ECDSA SimpleAccount on Radius mainnet. Testnet PQ SAs require an
- * explicit `radiusAddress` (factory needs the ML-DSA public key). */
-async function deriveRadiusSA(
-  eoaAddress: Hex,
-  radiusRpc: string,
-  cfg: SettleNetworkConfig,
-): Promise<Hex> {
-  if (!cfg.radiusFactory) {
-    throw new Error("radius_address_required");
-  }
-  const client = createPublicClient({
-    chain: {
-      id: cfg.radiusChainId,
-      name: "Radius",
-      nativeCurrency: { name: "RUSD", symbol: "RUSD", decimals: 18 },
-      rpcUrls: { default: { http: [radiusRpc] } },
-    },
-    transport: http(radiusRpc),
-  });
-  return await client.readContract({
-    address: cfg.radiusFactory,
-    abi: factoryAbi,
-    functionName: "getAddress",
-    args: [eoaAddress, 0n],
-  }) as Hex;
-}
-
 /** Check if a paymaster/bundler error is actually a rate limit */
 function isPaymasterRateLimit(detail: unknown): boolean {
   const str = JSON.stringify(detail ?? "").toLowerCase();
@@ -311,8 +284,12 @@ app.get("/check/:eoa", async (c) => {
       chainId: cfg.baseChainId,
       tokens,
       totalUsd: totalUsd.toFixed(2),
+      // Settlement signs an EIP-2612 permit with this address's ECDSA key, so it
+      // MUST be your wallet's signing EOA — not the Radius ML-DSA SA (which has
+      // no key on Base and would strand any funds sent there). See #203.
+      note: "This must be your Base signing EOA. Do NOT deposit Base funds to your Radius smart-account address — it has no key on Base and funds there cannot be settled.",
       hint: tokens.length > 0
-        ? `You have $${totalUsd.toFixed(2)} on ${cfg.baseName}. Call POST /prepare to swap it to SBC on Radius${gasHint}`
+        ? `You have $${totalUsd.toFixed(2)} on ${cfg.baseName}. Call POST /prepare with {"from":"${eoa}","radiusAddress":"0x<your_radius_sa>"} to swap it to SBC on Radius${gasHint}`
         : `No unsettled balances on ${cfg.baseName}.`,
     });
   } catch (e) {
@@ -331,15 +308,20 @@ app.post("/prepare", async (c) => {
   const eoaAddress = body.from.toLowerCase() as Hex;
   const permitDomains = permitDomainsFor(cfg);
 
-  // Testnet PQ SAs can't be derived from EOA alone — require the holding address.
-  if (cfg.name === "testnet" && !body.radiusAddress) {
+  // The holding smart-account (SA) is the swap recipient on Radius. ML-DSA (PQ)
+  // SAs — now the mainnet default — can't be derived from the EOA, and deriving
+  // an ECDSA SA for a PQ wallet would misroute funds to an SA the wallet never
+  // shows (stranded). So require the caller's holding SA explicitly on every
+  // network. `from` is the Base SIGNING EOA (where the funds must sit and which
+  // signs the permit) — NOT the Radius SA. See #203.
+  if (!body.radiusAddress) {
     return c.json({
       ok: false,
       reason: "radius_address_required",
-      hint: 'On testnet pass your PQ smart-account address: POST {"from":"0x<eoa>","radiusAddress":"0x<pq_sa>"}',
+      hint: 'Pass your wallet\'s Radius smart-account (holding) address, and deposit Base funds to your signing EOA (not the Radius SA): POST {"from":"0x<base_eoa>","radiusAddress":"0x<radius_sa>"}',
     }, 400);
   }
-  if (body.radiusAddress && !/^0x[0-9a-fA-F]{40}$/.test(body.radiusAddress)) {
+  if (!/^0x[0-9a-fA-F]{40}$/.test(body.radiusAddress)) {
     return c.json({ ok: false, reason: "invalid_radius_address" }, 400);
   }
 
@@ -383,10 +365,9 @@ app.post("/prepare", async (c) => {
       args: [eoaAddress, 0n],
     }) as Hex;
 
-    // Radius recipient: explicit address, else ECDSA SA (mainnet only)
-    const radiusSA = body.radiusAddress
-      ? body.radiusAddress.toLowerCase() as Hex
-      : await deriveRadiusSA(eoaAddress, c.env.RADIUS_RPC, cfg);
+    // Radius recipient: always the caller's explicit holding SA (PQ or ECDSA).
+    // Required above — never derived, so PQ funds are never misrouted (#203).
+    const radiusSA = body.radiusAddress.toLowerCase() as Hex;
 
     // Build cross-chain order against the network's Brale swap host
     const buildRes = await fetch(`${cfg.swapApi}/api/xchain/evm-origin/open/build`, {
@@ -465,6 +446,8 @@ app.post("/prepare", async (c) => {
       network: cfg.name,
       token: chosen.symbol,
       amount: `$${chosen.usdAmount.toFixed(2)}`,
+      baseDepositAddress: eoaAddress, // where Base funds must sit (your signing EOA)
+      recipient: radiusSA,            // where SBC lands on Radius (your holding SA)
       baseSA,
       radiusSA,
       escrow: build.escrow,
