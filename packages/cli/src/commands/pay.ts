@@ -6,6 +6,8 @@
  */
 import { parseArgs } from "node:util";
 import { resolveStore, loadCredentials } from "../store.js";
+import { loadPqWallet } from "../pq-store.js";
+import { ensurePqEoaFloat } from "../pq-float.js";
 import { fail, succeed } from "../output.js";
 import type { Hex } from "viem";
 
@@ -54,7 +56,10 @@ export async function pay(args: string[]): Promise<void> {
   if (!url) fail(json, "Usage: simple pay <url> [--max 0.001]");
 
   const creds = loadCredentials(store);
-  if (!creds) fail(json, "No wallet found. Run 'simple onboard' first.");
+  // Post-quantum wallets have no ECDSA keychain creds — they pay x402 with the
+  // invisible courier key, funded from the ML-DSA vault. (#203)
+  const pqWallet = creds ? null : loadPqWallet(store);
+  if (!creds && !pqWallet) fail(json, "No wallet found. Run 'simple onboard' first.");
 
   if (!json) console.log(`💳 Paying for access: ${url}\n`);
 
@@ -77,14 +82,35 @@ export async function pay(args: string[]): Promise<void> {
     return;
   }
 
-  // Step 2: Use radius-sdk to handle the full payment flow
+  // Step 2: Resolve the x402 signer. ECDSA wallets sign from their EOA directly;
+  // PQ wallets use the courier key, auto-seeded from the ML-DSA vault. (#203)
+  let signerKey: Hex;
+  let eoaAddr: string;
+  if (creds) {
+    signerKey = creds.privateKey as Hex;
+    eoaAddr = creds.eoa;
+  } else {
+    try {
+      if (!json) console.log("   Post-quantum wallet — preparing courier key for x402...");
+      const seeded = await ensurePqEoaFloat(pqWallet!, maxAmount, (m) => {
+        if (!json) console.log(`   ${m}`);
+      });
+      signerKey = seeded.signerKey;
+      eoaAddr = seeded.eoa;
+    } catch (e) {
+      fail(json, e instanceof Error ? e.message : String(e));
+      return;
+    }
+  }
+
+  // Step 3: Use radius-sdk to handle the full payment flow
   if (!json) console.log("   Step 2: Negotiating payment via radius-sdk...");
 
   try {
     const { createRadiusFetch } = await import("radius-sdk/client");
 
     const radiusFetch = createRadiusFetch({
-      signer: creds!.privateKey as Hex,
+      signer: signerKey,
       network: "radius",
       maxPerRequest: `$${maxAmount.toFixed(6)}`,
     });
@@ -147,9 +173,9 @@ export async function pay(args: string[]): Promise<void> {
     const msg = err.message ?? String(e);
 
     if (msg.includes("insufficient") || msg.includes("balance")) {
-      fail(json, `Insufficient EOA balance for x402 payment. Transfer funds to your EOA first:\n  simple send ${creds!.eoa} ${maxAmount} --to-eoa`, {
+      fail(json, `Insufficient courier (EOA) balance for x402 payment. Transfer funds to your EOA first:\n  simple send ${eoaAddr} ${maxAmount} --to-eoa`, {
         error: msg,
-        hint: "x402 payments require funds on your EOA, not your SA.",
+        hint: "x402 payments are signed by the ECDSA courier key, funded from your SA/vault.",
       });
     } else {
       fail(json, `x402 payment failed: ${msg.slice(0, 200)}`, {
