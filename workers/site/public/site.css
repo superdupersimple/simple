@@ -120,8 +120,16 @@ a:focus-visible, button:focus-visible, [tabindex]:focus-visible {
 }
 .sec h3 { font-size: 15px; font-weight: 600; margin: 26px 0 8px; color: var(--text); }
 .sec p { font-size: 15px; line-height: 1.65; color: var(--text-2); margin-bottom: 12px; }
-.sec a.link { color: var(--text); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--text-3); }
-.sec a.link:hover { text-decoration-color: var(--text); }
+
+/* Base content typography for shell pages (body lives in .page-inner, not .sec).
+ * :not([class]) leaves .lede / .note and other classed elements untouched. */
+.page-inner h3:not([class]) { font-size: 15px; font-weight: 600; margin: 26px 0 8px; color: var(--text); }
+.page-inner p:not([class]) { font-size: 15px; line-height: 1.65; color: var(--text-2); margin-bottom: 12px; }
+.page-inner > h3:not([class]):first-child { margin-top: 0; }
+
+/* Inline prose links — underlined everywhere, not only inside .sec */
+.link { color: var(--text); text-decoration: underline; text-underline-offset: 2px; text-decoration-color: var(--text-3); }
+.link:hover { text-decoration-color: var(--text); }
 
 /* ── Spec / data grid ── */
 .spec-grid {

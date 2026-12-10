@@ -1293,7 +1293,7 @@ function siteHeader(crumb?: string): string {
 }
 
 function siteFooter(): string {
-  return `<footer class="ft"><span class="ft-brand"><span class="mark" aria-hidden="true" style="width:18px;height:18px;border-radius:5px;font-size:12px">$</span>simple</span><a href="/extension">extension</a><a href="/cli">cli</a><a href="/sdk">sdk</a><a href="/mcp">mcp</a><a href="/api">api</a><a href="/contribute">contribute</a><a href="/about">about</a><a href="/contact">contact</a><a href="/privacy">privacy</a><a href="/style">style</a><a href="https://github.com/superdupersimple/simple">github</a></footer>`;
+  return `<footer class="ft"><span class="ft-brand"><span class="mark" aria-hidden="true" style="width:18px;height:18px;border-radius:5px;font-size:12px">$</span>simple</span><a href="/extension">extension</a><a href="/cli">cli</a><a href="/sdk">sdk</a><a href="/mcp">mcp</a><a href="/api">api</a><a href="/testnet">testnet</a><a href="/contribute">contribute</a><a href="/agent-instructions">agents</a><a href="/about">about</a><a href="/contact">contact</a><a href="/privacy">privacy</a><a href="/style">style</a><a href="https://github.com/superdupersimple/simple">github</a></footer>`;
 }
 
 function shell(opts: {

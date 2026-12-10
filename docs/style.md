@@ -53,7 +53,7 @@ claim). Do not theme sections, buttons, or links green.
 ## Ambient signal field (the site-wide motif)
 
 One flowing-line `<canvas>` lives behind **every** page. It is fixed to the
-viewport, whisper-quiet (alpha ~0.02–0.06), and shows through the translucent
+viewport, quiet (line alpha ~0.03–0.09), and shows through the translucent
 header and transparent sections so the whole site breathes the same language —
 the nx move. This is the primary expression of the brand's motion, not a boxed
 component.
