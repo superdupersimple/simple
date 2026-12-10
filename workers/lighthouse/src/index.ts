@@ -4140,6 +4140,7 @@ app.post("/grants", async (c) => {
     durationHours?: number;  // default 24
     allowedRecipients?: string[];
     signature?: string;      // sponsor must sign to prove ownership
+    holdingAddress?: string; // Post-quantum: ML-DSA holding SA that backs the grant (not derivable from the ECDSA sponsor). (#207)
   }>().catch(() => null);
 
   if (!body?.sponsor || !body?.agentEoa || !body?.maxAmountUsd) {
@@ -4215,13 +4216,25 @@ app.post("/grants", async (c) => {
     const agentSA = await deriveRecipientSA(body.agentEoa as `0x${string}`, c.env);
     const agentBalance = await getSbcBalance(agentSA, c.env.RADIUS_RPC);
 
+    // Post-quantum: the ML-DSA holding SA isn't derivable from the ECDSA
+    // sponsor/agent EOA, so accept it explicitly and count its balance as
+    // backing. Mirrors the spending-key fix (#206). (#207)
+    let pqBalance = 0n;
+    if (body.holdingAddress && /^0x[0-9a-fA-F]{40}$/.test(body.holdingAddress)) {
+      const h = body.holdingAddress.toLowerCase();
+      if (h !== sponsorSA.toLowerCase() && h !== agentSA.toLowerCase()) {
+        pqBalance = await getSbcBalance(body.holdingAddress as Hex, c.env.RADIUS_RPC);
+      }
+    }
+
     // Sum of existing grants for this sponsor→agent pair
     const existingGrantKey = `grant:${body.sponsor.toLowerCase()}:${body.agentEoa.toLowerCase()}`;
     const existingData = await c.env.FUNDED.get(existingGrantKey);
     const existingGrantMax = existingData ? BigInt(JSON.parse(existingData).maxAmount) : 0n;
 
-    // The grant must be backed by real funds: either in escrow, in sponsor's SA, or already in agent's SA
-    const totalBacking = escrowBalance + sponsorBalance + agentBalance;
+    // The grant must be backed by real funds: escrow, sponsor SA, agent SA, or
+    // (post-quantum) the ML-DSA holding SA.
+    const totalBacking = escrowBalance + sponsorBalance + agentBalance + pqBalance;
     const totalGranted = BigInt(maxAmount) + existingGrantMax;
     if (totalBacking < totalGranted) {
       return c.json({
