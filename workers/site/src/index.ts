@@ -498,25 +498,6 @@ EIP-191 signed requests (bring your own key), and OAuth 2.1 for the MCP server.
 <h1 class="hero-title">A wallet in your browser.</h1>
 <p class="lede">Send, receive, and manage dollars from a Chrome extension. Keys never leave your machine. No fees. No gas.</p>
 
-<div class="phone-wrap">
-  <div class="phone" role="img" aria-label="Simple wallet popup showing a balance and recent activity">
-    <div class="phone-hd"><span class="mark" aria-hidden="true">$</span><span class="phone-gear">⚙</span></div>
-    <div class="phone-balance">
-      <span class="phone-badge">mainnet</span>
-      <div class="phone-amt">$12.40</div>
-    </div>
-    <div class="phone-actions">
-      <div class="phone-btn phone-btn-send">Send</div>
-      <div class="phone-btn phone-btn-recv">Receive</div>
-    </div>
-    <div class="phone-activity">
-      <p class="phone-act-lbl">Activity</p>
-      <div class="phone-act-row"><span class="phone-act-icon">↓</span><span class="phone-act-txt">from @lighthouse</span><span class="phone-act-amt">+$0.01</span></div>
-      <div class="phone-act-row"><span class="phone-act-icon">↓</span><span class="phone-act-txt">bounty paid</span><span class="phone-act-amt">+$0.01</span></div>
-    </div>
-  </div>
-</div>
-
 <div class="cta-row">
   <a class="btn" href="https://chromewebstore.google.com/detail/simple/ajniahcabmaecdlabhidkfhcfmhjholf">Install from Chrome Web Store</a>
 </div>
