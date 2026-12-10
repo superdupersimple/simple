@@ -3,7 +3,7 @@
  */
 import { parseArgs } from "node:util";
 import { LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
-import { getPqBalance } from "../pq/index.js";
+import { getPqBalance, RADIUS_MAINNET, RADIUS_TESTNET } from "../pq/index.js";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
 import { resolveCliNetwork, badge, netFields } from "../network.js";
@@ -41,11 +41,12 @@ export async function balance(args: string[]): Promise<void> {
   const store = (values.store as string | undefined) ?? resolveStore(args);
   const net = resolveCliNetwork(args);
 
-  // ── Post-quantum testnet: read SBC balance of the PQ SA directly ──
-  if (net.name === "testnet") {
-    const pq = loadPqWallet(store);
-    if (!pq) fail(json, "No post-quantum wallet found. Run 'simple onboard --network testnet' first.");
-    const raw = await getPqBalance(pq!.smartAccount);
+  // ── Post-quantum wallet: read SBC balance of the PQ SA directly (one number) ──
+  const pqWallet = loadPqWallet(store);
+  if (pqWallet) {
+    const pq = pqWallet;
+    const radiusNet = net.name === "testnet" ? RADIUS_TESTNET : RADIUS_MAINNET;
+    const raw = await getPqBalance(pq.smartAccount, { net: radiusNet });
     const displayTotal = `$${(Number(raw) / 1e6).toFixed(4).replace(/0+$/, "").replace(/\.$/, "")}`;
     succeed(json, {
       ...netFields(net),

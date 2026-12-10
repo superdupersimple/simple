@@ -35,6 +35,7 @@ export interface CliNetwork {
   readonly sbc: `0x${string}`;
   readonly entryPoint: `0x${string}`;
   readonly factory?: `0x${string}`;
+  readonly mldsaFactory?: `0x${string}`;
   readonly mldsaPrecompile?: `0x${string}`;
   readonly accountModel: "ecdsa-simple" | "mldsa87";
   readonly realMoney: boolean;
@@ -53,7 +54,11 @@ export const MAINNET: CliNetwork = {
   sbc: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
   entryPoint: "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F",
   factory: "0x7d8fB3E53d345601a02C3214e314f28668510b03",
-  accountModel: "ecdsa-simple",
+  mldsaFactory: "0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8",
+  mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
+  // PQ is the default for NEW mainnet wallets; existing ECDSA wallets keep working
+  // (detected per-store via pq-wallet.json vs wallet.json).
+  accountModel: "mldsa87",
   realMoney: true,
 };
 
@@ -70,6 +75,7 @@ export const TESTNET: CliNetwork = {
   sbc: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
   entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
   factory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
+  mldsaFactory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
   mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
   accountModel: "mldsa87",
   realMoney: false,
@@ -147,16 +153,16 @@ export function isPostQuantum(net: CliNetwork): boolean {
   return net.accountModel === "mldsa87";
 }
 
-/** Human label — testnet always calls out post-quantum. */
+/** Human label — PQ call-out reserved for testnet; mainnet PQ stays invisible. */
 export function networkLabel(net: CliNetwork): string {
-  return net.name === "testnet"
-    ? "testnet (post-quantum · ML-DSA-87)"
-    : "mainnet (real money)";
+  return net.realMoney
+    ? "mainnet (real money)"
+    : "testnet (post-quantum · ML-DSA-87)";
 }
 
 /** Compact badge, e.g. `[mainnet]` / `[testnet · post-quantum]`. */
 export function badge(net: CliNetwork): string {
-  return net.name === "testnet" ? "[testnet · post-quantum]" : "[mainnet]";
+  return net.realMoney ? "[mainnet]" : "[testnet · post-quantum]";
 }
 
 /** Network fields merged into JSON results so agents never miss the net. */

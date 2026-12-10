@@ -22,6 +22,11 @@ const FAKE_CREDS = {
   smartAccount: "0x2222222222222222222222222222222222222222",
 };
 
+// Deterministic PQ wallet so the default (mainnet = post-quantum) onboard path
+// never touches a live RPC in unit tests.
+const FAKE_PQ_SA = "0x3333333333333333333333333333333333333333";
+const FAKE_AUTH_EOA = "0x4444444444444444444444444444444444444444";
+
 const succeed = vi.fn();
 let walletExistsReturn: { eoa: string; smartAccount: string } | null = null;
 
@@ -31,6 +36,27 @@ vi.mock("../store.js", () => ({
   saveCredentials: () => ({ keychain: false }),
   isFileOnly: () => false,
   storageMode: () => "file",
+}));
+
+vi.mock("../pq-store.js", () => ({
+  pqWalletExists: () => null,
+  savePqWallet: () => {},
+}));
+
+// Mock only the heavy/network PQ helpers; keep network.js (isPostQuantum, etc.) real.
+vi.mock("../pq/index.js", () => ({
+  deriveRadiusWallet: async () => ({
+    model: "mldsa87",
+    smartAccount: FAKE_PQ_SA,
+    auth: { address: FAKE_AUTH_EOA, privateKey: "0xauth" },
+    pq: { publicKeyHex: "0xpub", secretKeyHex: "0xsec" },
+  }),
+  createPqWallet: async () => ({ smartAccount: FAKE_PQ_SA, publicKeyHex: "0xpub", secretKeyHex: "0xsec" }),
+  fundPqAccount: async () => ({}),
+  fundPqNative: async () => ({}),
+  TESTNET_DOGFOOD_KEY: "0x0000000000000000000000000000000000000000000000000000000000000001",
+  RADIUS_MAINNET: {},
+  RADIUS_TESTNET: {},
 }));
 
 vi.mock("@s-i-m-p-l-e/agent", () => ({
@@ -75,12 +101,12 @@ describe("onboard sub-step mode (#84)", () => {
     expect(logSpy).not.toHaveBeenCalled(); // no stdout pollution of the caller's JSON
   });
 
-  it("fresh wallet + --json (default) → finalizes via succeed(existing:false)", async () => {
-    await onboard(["--json"]); // default exit:true
+  it("fresh wallet + --json (default) → finalizes via succeed(postQuantum SA)", async () => {
+    await onboard(["--json"]); // default exit:true — mainnet is post-quantum
     expect(succeed).toHaveBeenCalledTimes(1);
     const [json, data] = succeed.mock.calls[0] as [boolean, Record<string, unknown>];
     expect(json).toBe(true);
-    expect(data).toMatchObject({ existing: false, eoa: FAKE_CREDS.eoa });
+    expect(data).toMatchObject({ postQuantum: true, smartAccount: FAKE_PQ_SA });
   });
 
   it("existing wallet + --json + exit:false → silent, no succeed()", async () => {

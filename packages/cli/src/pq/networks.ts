@@ -75,9 +75,10 @@ export interface RadiusNetwork {
   readonly sbcDecimals: number;
   /** ERC-4337 EntryPoint. Mainnet = custom; testnet = canonical v0.7. */
   readonly entryPoint: `0x${string}`;
-  /** Account factory. Mainnet = ECDSA SimpleAccount factory. Testnet = the
-   * ML-DSA account factory (populated once deployed; see Phase 3). */
+  /** Legacy ECDSA SimpleAccount factory (existing ECDSA wallets). */
   readonly factory?: `0x${string}`;
+  /** ML-DSA-87 account factory NEW wallets use when accountModel is mldsa87. */
+  readonly mldsaFactory?: `0x${string}`;
   /** Paymaster deposit account (mainnet sponsored path). */
   readonly paymaster?: `0x${string}`;
   /** Radius ML-DSA-87 verification precompile (testnet only today). */
@@ -103,8 +104,12 @@ export const RADIUS_MAINNET: RadiusNetwork = {
   sbcDecimals: 6,
   entryPoint: "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F",
   factory: "0x7d8fB3E53d345601a02C3214e314f28668510b03",
+  // Production ML-DSA-87 factory (custom EntryPoint), deployed 2026-12-10.
+  mldsaFactory: "0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8",
   paymaster: "0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0",
-  accountModel: "ecdsa-simple",
+  // PQ is the default for NEW mainnet wallets; existing ECDSA wallets keep working.
+  mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
+  accountModel: "mldsa87",
   legacyGas: true,
   realMoney: true,
   services: {
@@ -162,6 +167,7 @@ export const RADIUS_TESTNET: RadiusNetwork = {
   // Deployed 2026-12-09 via Anvil0 on Radius testnet (dogfood deployer).
   // Proven: CLI onboard → fund → ML-DSA handleOps send (see docs/radius-mldsa87-findings.md F2).
   factory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
+  mldsaFactory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
   paymaster: undefined,
   // Radius ML-DSA-87 (FIPS 204) verification precompile, empty context.
   mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
@@ -275,16 +281,21 @@ export function isPostQuantum(net: RadiusNetwork): boolean {
   return net.accountModel === "mldsa87";
 }
 
-/** Human label for a network — testnet always calls out post-quantum. */
+/** The factory NEW wallets use on this network (PQ factory for mldsa87). */
+export function mldsaFactoryFor(net: RadiusNetwork): `0x${string}` | undefined {
+  return net.accountModel === "mldsa87" ? net.mldsaFactory ?? net.factory : net.factory;
+}
+
+/** Human label — PQ call-out reserved for the testnet dogfood (mainnet stays quiet). */
 export function networkLabel(net: RadiusNetwork): string {
-  return net.name === "testnet"
-    ? "testnet (post-quantum · ML-DSA-87)"
-    : "mainnet (real money)";
+  return net.realMoney
+    ? "mainnet (real money)"
+    : "testnet (post-quantum · ML-DSA-87)";
 }
 
 /** Compact badge token, e.g. `[mainnet]` / `[testnet · post-quantum]`. */
 export function networkBadge(net: RadiusNetwork): string {
-  return net.name === "testnet" ? "[testnet · post-quantum]" : "[mainnet]";
+  return net.realMoney ? "[mainnet]" : "[testnet · post-quantum]";
 }
 
 /** Explorer deep-link to an address page. */

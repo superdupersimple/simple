@@ -16,8 +16,12 @@ import {
   sendPqSbc,
   getPqBalance,
   resolveTestnetSubmitterKey,
+  pqSendSponsored,
+  deriveAuthKey,
+  RADIUS_MAINNET,
+  RADIUS_TESTNET,
 } from "../pq/index.js";
-import { getAddress, type Hex, type Address } from "viem";
+import { getAddress, encodeFunctionData, erc20Abi, type Hex, type Address } from "viem";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
 import { resolveCliNetwork, badge, netFields } from "../network.js";
@@ -287,16 +291,19 @@ export async function send(args: string[]): Promise<void> {
   const store = (values.store as string | undefined) ?? resolveStore(args);
   const net = resolveCliNetwork(args);
 
-  // ── Post-quantum testnet send (self-handleOps, ML-DSA-87) ──
-  if (net.name === "testnet") {
-    const pq = loadPqWallet(store);
-    if (!pq) fail(json, "No post-quantum wallet found. Run 'simple onboard --network testnet' first.");
-    if (!sendAll && positionals.length < 2) fail(json, "Usage: simple send <to> <amount> --network testnet");
+  // ── Post-quantum send (ML-DSA-87) ──
+  // Mainnet → gasless sponsored UserOp via the relay/paymaster (pqSendSponsored).
+  // Testnet → self-submitted handleOps (dogfood).
+  const pqStore = loadPqWallet(store);
+  if (pqStore) {
+    const pq = pqStore;
+    const radiusNet = net.name === "testnet" ? RADIUS_TESTNET : RADIUS_MAINNET;
+    if (!sendAll && positionals.length < 2) fail(json, "Usage: simple send <to> <amount>");
     let rawTo = positionals[0];
     let amountStr = positionals[1] ?? "";
     if (sendAll) {
-      if (!rawTo) fail(json, "Usage: simple send <to> --all --network testnet");
-      const raw = await getPqBalance(pq!.smartAccount);
+      if (!rawTo) fail(json, "Usage: simple send <to> --all");
+      const raw = await getPqBalance(pq.smartAccount, { net: radiusNet });
       amountStr = (Number(raw) / 1e6).toFixed(6);
       if (Number(amountStr) <= 0) fail(json, "Balance is zero — nothing to send.");
     }
@@ -305,44 +312,79 @@ export async function send(args: string[]): Promise<void> {
     const dollars = parseFloat(amountStr);
     if (isNaN(dollars) || dollars <= 0) fail(json, `Invalid amount: "${amountStr}"`);
 
-    // Testnet directory isn't required — accept 0x addresses only for now.
-    if (!/^0x[0-9a-fA-F]{40}$/.test(rawTo)) {
-      fail(json, `Testnet send requires a 0x address (directory-test not required for dogfood). Got "${rawTo}".`);
+    // Resolve the recipient to an address. @name → directory holding_address
+    // (the PQ SA, used as-is — never ECDSA-derive from it). 0x → as-is.
+    let to: Address;
+    if (/^0x[0-9a-fA-F]{40}$/.test(rawTo)) {
+      to = getAddress(rawTo) as Address;
+    } else {
+      const name = rawTo.startsWith("@") ? rawTo.slice(1) : rawTo;
+      const res = await fetch(`${net.directory}/resolve`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      if (!res.ok) fail(json, `"@${name}" not found in directory. Use a 0x address or registered @username.`);
+      const data = (await res.json()) as { holding_address?: string; routes?: { destination: string; holding_address?: string }[] };
+      const dest = data.holding_address ?? data.routes?.[0]?.holding_address ?? data.routes?.[0]?.destination;
+      if (!dest) fail(json, `"@${name}" has no routes in directory.`);
+      to = getAddress(dest!) as Address;
     }
-    const to = getAddress(rawTo) as Address;
-    // Block sending to EntryPoint / factory / zero / SBC
     const deny = new Set([
       "0x0000000000000000000000000000000000000000",
-      "0x33ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb",
-      "0x0000000071727de22e5e9d8baf0edac6f37da032",
-      "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
+      net.sbc.toLowerCase(),
+      net.entryPoint.toLowerCase(),
+      ...(net.factory ? [net.factory.toLowerCase()] : []),
+      ...(net.mldsaFactory ? [net.mldsaFactory.toLowerCase()] : []),
     ]);
     if (deny.has(to.toLowerCase())) fail(json, `Cannot send to ${to} (denylisted).`);
 
     if (!json) console.log(`📤 Sending $${amountStr} to ${to.slice(0, 10)}...  ${badge(net)}`);
-    const wallet = await walletFromPqKeys(pq!.publicKeyHex, pq!.secretKeyHex);
-    // Auto-pick an Anvil submitter with native RUSD when Anvil0 is dry (#194)
-    const submitterKey = await resolveTestnetSubmitterKey();
+    const wallet = await walletFromPqKeys(pq.publicKeyHex, pq.secretKeyHex, { net: radiusNet });
     const amountRaw = BigInt(Math.round(dollars * 1e6));
     const t0 = Date.now();
+
+    if (net.realMoney) {
+      // Gasless sponsored path — invisible auth key signs the relay request.
+      if (!pq.mnemonic) fail(json, "This PQ wallet is missing its recovery phrase; re-onboard to enable mainnet sends.");
+      const authKey = deriveAuthKey(pq.mnemonic!).privateKey;
+      const calls = [{
+        to: getAddress(net.sbc) as Address,
+        data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amountRaw] }),
+      }];
+      try {
+        const result = await pqSendSponsored({
+          net: radiusNet,
+          signer: { smartAccount: wallet.smartAccount, publicKey: wallet.publicKey, secretKey: wallet.secretKey },
+          authKey,
+          calls,
+        });
+        const ms = Date.now() - t0;
+        succeed(json, {
+          ...netFields(net), to, amount: amountStr,
+          txHash: result.txHash, userOpHash: result.userOpHash, smartAccount: result.sender,
+          method: "pq-sponsored", firstDeploy: result.deployed || undefined, ms,
+        });
+        if (!json) {
+          console.log(`✅ Sent $${amountStr} via ML-DSA-87 (gasless, ${(ms / 1000).toFixed(1)}s)`);
+          if (result.txHash) console.log(`   tx ${result.txHash}`);
+          if (result.deployed) console.log(`   (first use — account deployed via initCode)`);
+        }
+      } catch (e) {
+        fail(json, (e as Error).message);
+      }
+      return;
+    }
+
+    // Testnet: self-submitted handleOps (auto-pick an Anvil submitter) (#194)
+    const submitterKey = await resolveTestnetSubmitterKey();
     try {
-      const result = await sendPqSbc({
-        wallet,
-        to,
-        amountRaw,
-        submitterKey,
-      });
+      const result = await sendPqSbc({ wallet, to, amountRaw, submitterKey, net: radiusNet });
       const ms = Date.now() - t0;
       succeed(json, {
-        ...netFields(net),
-        to,
-        amount: amountStr,
-        txHash: result.txHash,
-        userOpHash: result.userOpHash,
-        smartAccount: result.smartAccount,
-        method: "pq-handleOps",
-        firstDeploy: result.deployed || undefined,
-        ms,
+        ...netFields(net), to, amount: amountStr,
+        txHash: result.txHash, userOpHash: result.userOpHash, smartAccount: result.smartAccount,
+        method: "pq-handleOps", firstDeploy: result.deployed || undefined, ms,
       });
       if (!json) {
         console.log(`✅ Sent $${amountStr} via ML-DSA-87 handleOps (${(ms / 1000).toFixed(1)}s)`);

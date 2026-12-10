@@ -108,25 +108,36 @@ export async function report(args: string[]): Promise<void> {
     }
   }
 
-  // ── Testnet: free POST to api-test (no x402; PQ has no ECDSA EOA) (#195) ──
-  if (net.name === "testnet") {
-    const pq = loadPqWallet(store);
-    if (!pq) fail(json, "No post-quantum wallet found. Run 'simple onboard --network testnet' first.");
-    context.network = "testnet";
-    context.protocol = "radius-mldsa87";
+  // ── Post-quantum wallet: free report. Testnet x402 is off; mainnet proves
+  //    identity with an auth-key signature of the canonical message (no $0.001). ──
+  const pqReport = loadPqWallet(store);
+  if (pqReport) {
+    const pq = pqReport;
     context.postQuantum = true;
-    const reportBody = JSON.stringify({
-      agent: pq.smartAccount,
-      type,
-      message,
-      context,
-    });
+    if (net.name === "testnet") {
+      context.network = "testnet";
+      context.protocol = "radius-mldsa87";
+    }
+    const reportBody = JSON.stringify({ agent: pq.smartAccount, type, message, context });
+    // Mainnet: sign "Simple: Submit feedback" with the invisible auth key so the
+    // lighthouse free-report path accepts it (the SA can't sign ECDSA x402).
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (net.realMoney && pq.mnemonic) {
+      try {
+        const { privateKeyToAccount } = await import("viem/accounts");
+        const { deriveAuthKey } = await import("../pq/index.js");
+        const auth = deriveAuthKey(pq.mnemonic);
+        const acct = privateKeyToAccount(auth.privateKey);
+        headers["X-Simple-Report-Sig"] = await acct.signMessage({ message: "Simple: Submit feedback" });
+        headers["X-Simple-Address"] = auth.address;
+      } catch { /* fall through — server will 402 and we surface it */ }
+    }
     if (!json) console.log(`📝 Submitting report  ${badge(net)}`);
     let res: Response;
     try {
       res = await fetch(`${net.lighthouse}/report`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers,
         body: reportBody,
       });
     } catch (err) {
@@ -141,7 +152,9 @@ export async function report(args: string[]): Promise<void> {
       valid_types?: string[];
     };
     if (res.status === 402) {
-      fail(json, "api-test unexpectedly required x402 — X402_ENABLED should be false on testnet (#195).");
+      fail(json, net.name === "testnet"
+        ? "api-test unexpectedly required x402 — X402_ENABLED should be false on testnet (#195)."
+        : "Report requires payment but the auth-key signature was not accepted. Re-onboard to refresh your wallet.");
       return;
     }
     if (!body.ok) {

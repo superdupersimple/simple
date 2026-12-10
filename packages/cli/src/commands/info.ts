@@ -3,6 +3,7 @@
  */
 import { parseArgs } from "node:util";
 import { resolveStore, walletExists, storageMode } from "../store.js";
+import { pqWalletExists } from "../pq-store.js";
 import { succeed } from "../output.js";
 import { resolveCliNetwork, badge, networkLabel, netFields } from "../network.js";
 
@@ -31,9 +32,9 @@ export async function info(args: string[]): Promise<void> {
 
   const net = resolveCliNetwork(args);
   const mode = storageMode(store);
-  // On testnet the wallet exposes ONLY the post-quantum smart account — no
-  // ECDSA EOA is shown in product UX anywhere.
-  const postQuantum = net.accountModel === "mldsa87";
+  // Post-quantum is determined PER WALLET (a PQ store), not by the network —
+  // existing ECDSA wallets keep showing their EOA. PQ wallets show ONLY the SA.
+  const postQuantum = !!pqWalletExists(store);
   const wallet = existing
     ? postQuantum
       ? { smartAccount: existing.smartAccount }

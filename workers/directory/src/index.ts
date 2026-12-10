@@ -66,7 +66,10 @@ async function hasCode(address: string, rpcUrl: string): Promise<boolean> {
   }
 }
 
-async function resolveHoldingAddress(destination: string, env: Env): Promise<string> {
+async function resolveHoldingAddress(destination: string, env: Env, model?: string | null): Promise<string> {
+  // Post-quantum wallets register the ML-DSA smart account directly — it IS the
+  // holding address. Never ECDSA-derive from it (that would compute a bogus SA).
+  if (model === "mldsa87") return destination.toLowerCase();
   const rpc = env.RADIUS_RPC || DEFAULT_RADIUS_RPC;
   // If destination already has code, funds land there directly
   if (await hasCode(destination, rpc)) return destination.toLowerCase();
@@ -133,7 +136,8 @@ app.get("/resolve/:name", async (c) => {
     );
   }
 
-  const holdingAddress = await resolveHoldingAddress(walletAddress, c.env);
+  const resolveModel = await c.env.DIRECTORY.get(`model:${username.toLowerCase()}`);
+  const holdingAddress = await resolveHoldingAddress(walletAddress, c.env, resolveModel);
   const now = Math.floor(Date.now() / 1000);
   const ttl = 300;
   // Signed payload stays destination-only (backward-compatible verifiers).
@@ -196,7 +200,8 @@ app.post("/resolve", async (c) => {
     );
   }
 
-  const holdingAddress = await resolveHoldingAddress(walletAddress, c.env);
+  const resolveModel = await c.env.DIRECTORY.get(`model:${username.toLowerCase()}`);
+  const holdingAddress = await resolveHoldingAddress(walletAddress, c.env, resolveModel);
   const now = Math.floor(Date.now() / 1000);
   const ttl = 300;
 
@@ -241,6 +246,8 @@ app.post("/register", async (c) => {
     username: string;
     walletAddress: string;
     signature: string;
+    model?: string;          // "mldsa87" for post-quantum wallets
+    holdingAddress?: string; // PQ: the ML-DSA smart account (the registered destination)
   }>().catch(() => null);
 
   if (!body?.username || !body?.walletAddress || !body?.signature) {
@@ -251,6 +258,17 @@ app.post("/register", async (c) => {
   }
 
   const { username, walletAddress, signature } = body;
+  // Post-quantum: the signer is the INVISIBLE ECDSA auth key (walletAddress); the
+  // registered destination is the ML-DSA smart account (holdingAddress). The
+  // signed message binds both so the holding address can't be swapped.
+  const pqModel = body.model === "mldsa87" ? "mldsa87" : null;
+  const pqHolding = body.holdingAddress;
+  if (pqModel && (!pqHolding || !/^0x[0-9a-fA-F]{40}$/.test(pqHolding))) {
+    return c.json(
+      { type: "about:blank", title: "Bad Request", status: 400, detail: "PQ registration requires a valid holdingAddress" },
+      400,
+    );
+  }
 
   // Validate username format
   if (username.length < 3 || username.length > 20) {
@@ -274,8 +292,10 @@ app.post("/register", async (c) => {
     );
   }
 
-  // Verify EIP-191 signature
-  const message = `Register @${username} for ${walletAddress}`;
+  // Verify EIP-191 signature (signer = walletAddress; PQ binds the holding SA too)
+  const message = pqModel
+    ? `Register @${username} for ${walletAddress} holding ${pqHolding}`
+    : `Register @${username} for ${walletAddress}`;
   const recoveredAddress = await recoverEip191Address(message, signature);
 
   if (recoveredAddress.toLowerCase() !== walletAddress.toLowerCase()) {
@@ -324,9 +344,12 @@ app.post("/register", async (c) => {
   }
   await c.env.DIRECTORY.put(lockKey, lockValue, { expirationTtl: 30 });
 
+  // The registered destination: PQ → the ML-DSA SA; ECDSA → the signer EOA.
+  const destination = pqModel ? (pqHolding as string) : walletAddress;
+
   // Check if someone already committed the name (not just locked)
   const existing = await c.env.DIRECTORY.get(`name:${username}`);
-  if (existing && existing.toLowerCase() !== walletAddress.toLowerCase()) {
+  if (existing && existing.toLowerCase() !== destination.toLowerCase()) {
     // Name was committed by another address — clean up our lock
     await c.env.DIRECTORY.delete(lockKey);
     return c.json(
@@ -335,12 +358,16 @@ app.post("/register", async (c) => {
     );
   }
 
-  // Commit — store both mappings
-  await c.env.DIRECTORY.put(`name:${username}`, walletAddress);
+  // Commit — store mappings. For PQ, name→SA (what senders resolve to), plus a
+  // model flag so resolve returns the SA directly (no ECDSA derivation), and a
+  // reverse map for both the SA and the invisible auth EOA.
+  await c.env.DIRECTORY.put(`name:${username}`, destination);
+  await c.env.DIRECTORY.put(`addr:${destination.toLowerCase()}`, username);
   await c.env.DIRECTORY.put(`addr:${walletAddress.toLowerCase()}`, username);
+  if (pqModel) await c.env.DIRECTORY.put(`model:${username}`, pqModel);
   await c.env.DIRECTORY.delete(lockKey);
 
-  return c.json({ ok: true, username, walletAddress });
+  return c.json({ ok: true, username, walletAddress, holding_address: destination, model: pqModel ?? "ecdsa-simple" });
 });
 
 // ── Reverse lookup (address -> username) ──

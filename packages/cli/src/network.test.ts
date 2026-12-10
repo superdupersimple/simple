@@ -76,8 +76,11 @@ describe("cli network: profiles + labels", () => {
   it("mainnet production values (no drift)", () => {
     expect(MAINNET.chainId).toBe(723487);
     expect(MAINNET.lighthouse).toBe("https://api.superdupersimple.com");
-    expect(MAINNET.accountModel).toBe("ecdsa-simple");
-    expect(isPostQuantum(MAINNET)).toBe(false);
+    // Mainnet now defaults NEW wallets to post-quantum ML-DSA-87 (existing
+    // ECDSA wallets still work; they carry their own stored model).
+    expect(MAINNET.accountModel).toBe("mldsa87");
+    expect(isPostQuantum(MAINNET)).toBe(true);
+    expect(MAINNET.mldsaFactory).toBe("0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8");
   });
 
   it("testnet targets 72344 + ML-DSA + -test hosts", () => {

@@ -24,6 +24,27 @@ export {
   RADIUS_TESTNET,
   RADIUS_MAINNET,
   resolveNetwork,
+  mldsaFactoryFor,
+  isPostQuantum,
   type RadiusNetworkName,
   type RadiusNetwork,
 } from "./networks.js";
+
+export {
+  PQ_GAS_CEILINGS,
+  createSignedRelayRpc,
+  pqSendSponsored,
+  pqSendUserOp,
+  type PqCall,
+  type PqSigner,
+  type PqSponsoredResult,
+} from "./pq-send.js";
+
+export {
+  deriveRadiusWallet,
+  deriveAuthKey,
+  type AccountModel,
+  type RadiusWallet,
+  type PqIdentity,
+  type AuthIdentity,
+} from "./radius-wallet.js";

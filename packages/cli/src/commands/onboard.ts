@@ -5,16 +5,20 @@
  * The key is always generated locally — never server-generated.
  */
 import { parseArgs } from "node:util";
+import { generateMnemonic, english } from "viem/accounts";
 import { generateWallet, LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
 import {
   createPqWallet,
   fundPqAccount,
   fundPqNative,
+  deriveRadiusWallet,
   TESTNET_DOGFOOD_KEY,
+  RADIUS_MAINNET,
+  RADIUS_TESTNET,
 } from "../pq/index.js";
 import { resolveStore, saveCredentials, walletExists, isFileOnly, storageMode } from "../store.js";
 import { succeed } from "../output.js";
-import { resolveCliNetwork, badge, networkLabel, netFields } from "../network.js";
+import { resolveCliNetwork, badge, networkLabel, netFields, isPostQuantum } from "../network.js";
 import { pqWalletExists, savePqWallet } from "../pq-store.js";
 
 /** Map a lighthouse funding `reason` code to a human-readable explanation. (#104) */
@@ -80,90 +84,22 @@ export async function onboard(args: string[], opts: { exit?: boolean } = {}): Pr
   const sponsor = values.sponsor as string | undefined;
   const net = resolveCliNetwork(args);
 
-  // ── Post-quantum testnet onboard (ML-DSA-87) ──
-  if (net.name === "testnet") {
-    const existingPq = pqWalletExists(store);
-    if (existingPq) {
-      if (exitWhenDone) {
-        succeed(json, {
-          existing: true,
-          ...netFields(net),
-          smartAccount: existingPq.smartAccount,
-          store,
-        });
-      }
-      if (!json) {
-        console.log(`🤖 Simple Wallet — Onboard  ${badge(net)}\n`);
-        console.log("✅ Existing post-quantum wallet found");
-        console.log(`   Smart Account: ${existingPq.smartAccount}`);
-        console.log(`   ${networkLabel(net)}`);
-      }
-      return;
+  // ── Existing wallet (either model) short-circuits ──
+  const existingPq = pqWalletExists(store);
+  if (existingPq) {
+    if (exitWhenDone) {
+      succeed(json, { existing: true, ...netFields(net), smartAccount: existingPq.smartAccount, store });
     }
-
     if (!json) {
       console.log(`🤖 Simple Wallet — Onboard  ${badge(net)}\n`);
-      console.log("🔐 Generating ML-DSA-87 (FIPS-204) keypair locally...");
-      console.log("   This wallet is post-quantum — only the smart-account address is shown.");
-    }
-
-    const pq = await createPqWallet();
-    savePqWallet(store, {
-      smartAccount: pq.smartAccount,
-      publicKeyHex: pq.publicKeyHex,
-      secretKeyHex: pq.secretKeyHex,
-      network: "testnet",
-      accountModel: "mldsa87",
-      createdAt: new Date().toISOString(),
-    });
-
-    if (!json) console.log(`   Smart Account: ${pq.smartAccount}`);
-
-    // Dogfood faucet: Anvil0 funds SBC + native RUSD for EntryPoint prefund.
-    // Override with TESTNET_FUNDER_KEY if Anvil0 is dry. Submitter gas for later
-    // sends auto-falls back across Anvil0–9 (#194).
-    const funderKey = (process.env.TESTNET_FUNDER_KEY as `0x${string}` | undefined) ?? TESTNET_DOGFOOD_KEY;
-    let funded: string | undefined = "$0.02";
-    let fundError: string | undefined;
-    try {
-      if (!json) console.log(`\n📡 Funding from testnet dogfood faucet...`);
-      await fundPqAccount({ to: pq.smartAccount, amountRaw: 20_000n, funderKey });
-      await fundPqNative({
-        to: pq.smartAccount,
-        amountWei: 10_000_000_000_000_000n, // 0.01 RUSD prefund
-        funderKey,
-      });
-      if (!json) console.log(`✅ Funded ${funded} SBC (+ 0.01 RUSD prefund)`);
-    } catch (e) {
-      fundError = (e as Error).message;
-      funded = undefined;
-      if (!json) console.log(`⚠️  Wallet created but NOT funded — ${fundError}`);
-    }
-
-    if (exitWhenDone) {
-      succeed(json, {
-        ok: !fundError,
-        ...netFields(net),
-        smartAccount: pq.smartAccount,
-        funded,
-        fundError,
-        store,
-        postQuantum: true,
-      });
-    }
-    if (!json) {
-      console.log(`\n${badge(net)} ${networkLabel(net)}`);
-      console.log(`   Store: ${store}`);
-      console.log(`\nRun 'simple --network testnet balance' to check your funds.`);
+      console.log("✅ Existing post-quantum wallet found");
+      console.log(`   Smart Account: ${existingPq.smartAccount}`);
+      console.log(`   ${networkLabel(net)}`);
     }
     return;
   }
-
-  // Check for existing wallet
   const existing = walletExists(store);
   if (existing) {
-    // In --json mode succeed() prints one line and exits; skip it entirely when
-    // running as a sub-step (exit:false) so the caller keeps control of stdout.
     if (exitWhenDone) succeed(json, { existing: true, eoa: existing.eoa, smartAccount: existing.smartAccount, store });
     if (!json) {
       console.log("🤖 Simple Wallet — Onboard\n");
@@ -171,6 +107,104 @@ export async function onboard(args: string[], opts: { exit?: boolean } = {}): Pr
       console.log(`   EOA: ${existing.eoa}`);
       console.log(`   SA:  ${existing.smartAccount}`);
       console.log(`   Store: ${store}`);
+      console.log(`\nRun 'simple balance' to check your funds.`);
+    }
+    return;
+  }
+
+  // ── Post-quantum onboard (ML-DSA-87) — the default for NEW Radius wallets ──
+  if (isPostQuantum(net)) {
+    const radiusNet = net.name === "testnet" ? RADIUS_TESTNET : RADIUS_MAINNET;
+    if (!json) {
+      console.log(`🤖 Simple Wallet — Onboard  ${badge(net)}\n`);
+      console.log("🔐 Generating ML-DSA-87 (FIPS-204) post-quantum wallet locally...");
+      console.log("   Only the smart-account address is shown — signing is invisible.");
+    }
+
+    // Mainnet: mnemonic-based (one phrase derives the ML-DSA key + invisible auth
+    // key). Testnet dogfood keeps the legacy random-key path.
+    let smartAccount: `0x${string}`;
+    let authEoa: `0x${string}` | undefined;
+    let mnemonic: string | undefined;
+    let publicKeyHex: `0x${string}`;
+    let secretKeyHex: `0x${string}`;
+
+    if (net.realMoney) {
+      mnemonic = generateMnemonic(english);
+      const wallet = await deriveRadiusWallet(mnemonic, radiusNet, "mldsa87");
+      smartAccount = wallet.smartAccount;
+      authEoa = wallet.auth.address;
+      publicKeyHex = wallet.pq!.publicKeyHex;
+      secretKeyHex = wallet.pq!.secretKeyHex;
+    } else {
+      const pq = await createPqWallet({ net: radiusNet });
+      smartAccount = pq.smartAccount;
+      publicKeyHex = pq.publicKeyHex;
+      secretKeyHex = pq.secretKeyHex;
+    }
+
+    savePqWallet(store, {
+      smartAccount,
+      publicKeyHex,
+      secretKeyHex,
+      mnemonic,
+      authEoa,
+      network: net.name,
+      accountModel: "mldsa87",
+      chainId: net.chainId,
+      createdAt: new Date().toISOString(),
+    });
+    if (!json) console.log(`   Smart Account: ${smartAccount}`);
+
+    let funded: string | undefined;
+    let fundError: string | undefined;
+    if (net.realMoney) {
+      // Mainnet: faucet drip via lighthouse /fund (100% to the one SA).
+      try {
+        if (!json) console.log(`\n📡 Requesting funding from the faucet...`);
+        const res = await fetch(`${net.lighthouse}/fund`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ address: authEoa, model: "mldsa87", smartAccount }),
+        });
+        const body = (await res.json()) as { ok: boolean; funded?: string; reason?: string };
+        if (body.ok && body.funded) {
+          funded = body.funded;
+          if (!json) console.log(`✅ Funded ${body.funded}`);
+        } else if (body.reason === "already_funded") {
+          funded = "already_funded";
+          if (!json) console.log("ℹ️  Already funded");
+        } else {
+          fundError = body.reason ?? "not funded";
+          if (!json) console.log(`⚠️  Wallet created but NOT funded — ${friendlyFundReason(fundError)}`);
+        }
+      } catch (e) {
+        fundError = (e as Error).message?.slice(0, 80);
+        if (!json) console.log(`⚠️  Funding unavailable: ${fundError}`);
+      }
+    } else {
+      // Testnet dogfood faucet: Anvil0 funds SBC + native RUSD for prefund.
+      const funderKey = (process.env.TESTNET_FUNDER_KEY as `0x${string}` | undefined) ?? TESTNET_DOGFOOD_KEY;
+      funded = "$0.02";
+      try {
+        if (!json) console.log(`\n📡 Funding from testnet dogfood faucet...`);
+        await fundPqAccount({ to: smartAccount, amountRaw: 20_000n, funderKey, net: radiusNet });
+        await fundPqNative({ to: smartAccount, amountWei: 10_000_000_000_000_000n, funderKey, net: radiusNet });
+        if (!json) console.log(`✅ Funded ${funded} SBC (+ 0.01 RUSD prefund)`);
+      } catch (e) {
+        fundError = (e as Error).message;
+        funded = undefined;
+        if (!json) console.log(`⚠️  Wallet created but NOT funded — ${fundError}`);
+      }
+    }
+
+    if (exitWhenDone) {
+      succeed(json, { ok: !fundError, ...netFields(net), smartAccount, funded, fundError, store, postQuantum: true });
+    }
+    if (!json) {
+      console.log(`\n${badge(net)} ${networkLabel(net)}`);
+      console.log(`   Store: ${store}`);
+      if (mnemonic) console.log(`\n🔑 Recovery phrase saved to pq-wallet.json (0600). Back it up.`);
       console.log(`\nRun 'simple balance' to check your funds.`);
     }
     return;

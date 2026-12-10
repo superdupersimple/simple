@@ -13,8 +13,14 @@ export interface PqStoredWallet {
   smartAccount: Address;
   publicKeyHex: Hex;
   secretKeyHex: Hex;
-  network: "testnet";
+  /** BIP-39 mnemonic — derives both the ML-DSA key and the invisible auth key.
+   * Present for mnemonic-based wallets (mainnet PQ). Legacy testnet wallets may omit it. */
+  mnemonic?: string;
+  /** The invisible ECDSA auth EOA (request signing / directory / Base). */
+  authEoa?: Address;
+  network: "mainnet" | "testnet";
   accountModel: "mldsa87";
+  chainId?: number;
   createdAt: string;
 }
 
@@ -36,16 +42,20 @@ export function savePqWallet(storePath: string, wallet: PqStoredWallet): void {
   const path = join(storePath, PQ_FILE);
   writeFileSync(path, JSON.stringify(wallet, null, 2), { mode: 0o600 });
   chmodSync(path, 0o600);
+  const chainId = wallet.chainId ?? (wallet.network === "mainnet" ? 723487 : 72344);
   writeFileSync(
     join(storePath, ADDRESS_FILE),
     [
+      // Expose the SA as the account of record. `eoa` carries the invisible auth
+      // EOA so generic tooling (walletExists/info) has an address to show.
+      ...(wallet.authEoa ? [`eoa=${wallet.authEoa}`] : []),
       `smartAccount=${wallet.smartAccount}`,
-      `network=testnet`,
+      `network=${wallet.network}`,
       `accountModel=mldsa87`,
-      `chain=72344`,
+      `chain=${chainId}`,
     ].join("\n") + "\n",
   );
-  setNetworkPref(storePath, "testnet");
+  setNetworkPref(storePath, wallet.network);
 }
 
 export function loadPqWallet(storePath: string): PqStoredWallet | null {
