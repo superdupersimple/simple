@@ -116,7 +116,9 @@ export {
 
 export {
   sendSbc,
+  sendUserOp,
   type SendResult,
+  type DappCall,
 } from "./send";
 
 export {

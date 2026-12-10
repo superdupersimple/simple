@@ -280,6 +280,93 @@ export function Approve({ onDone }: { onDone: () => void }) {
     );
   }
 
+  // ── Send transaction request ──
+  if (approval.method === "eth_sendTransaction") {
+    const tx = (approval.params.tx ?? {}) as { to?: string; data?: string; value?: string };
+    const to = tx.to ?? "";
+    const toShort = to ? `${to.slice(0, 6)}…${to.slice(-4)}` : "—";
+
+    // Native RUSD value (18 decimals). Most contract calls send 0.
+    let valueRusd = "0";
+    try {
+      const wei = tx.value ? BigInt(tx.value) : 0n;
+      if (wei > 0n) {
+        const whole = wei / 10n ** 18n;
+        const frac = (wei % 10n ** 18n).toString().padStart(18, "0").replace(/0+$/, "").slice(0, 6);
+        valueRusd = frac ? `${whole}.${frac}` : `${whole}`;
+      }
+    } catch { /* leave 0 */ }
+    const hasValue = valueRusd !== "0";
+
+    const data = tx.data && tx.data !== "0x" ? tx.data : "";
+    const selector = data ? data.slice(0, 10) : "";
+    const isContractCall = !!data;
+
+    return (
+      <div className="flex flex-col h-screen">
+        <div className="flex-1 flex flex-col items-center px-8 pt-8">
+          <div className="w-14 h-14 bg-accent/10 rounded-2xl flex items-center justify-center mb-5">
+            <span className="text-2xl font-bold text-accent">$</span>
+          </div>
+          <h1 className="text-xl font-semibold mb-2">Approve transaction</h1>
+          <p className="text-sm text-text-secondary mb-4">
+            <span className="font-medium text-text-primary">{originDisplay}</span> wants to send a transaction:
+          </p>
+
+          <div className="w-full bg-surface border border-border rounded-xl p-4 mb-3 space-y-2">
+            <div className="flex justify-between gap-3">
+              <span className="text-xs text-text-secondary">To</span>
+              <span className="text-sm font-mono text-text-primary break-all text-right">{toShort}</span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-xs text-text-secondary">Value</span>
+              <span className="text-sm font-medium text-text-primary text-right">
+                {hasValue ? `${valueRusd} RUSD` : "0"}
+              </span>
+            </div>
+            <div className="flex justify-between gap-3">
+              <span className="text-xs text-text-secondary">Action</span>
+              <span className="text-sm text-text-primary text-right">
+                {isContractCall ? `Contract call ${selector}` : "Transfer"}
+              </span>
+            </div>
+          </div>
+
+          {data && (
+            <details className="w-full mb-3">
+              <summary className="text-xs text-text-secondary cursor-pointer hover:text-text-primary">
+                Show calldata
+              </summary>
+              <div className="w-full bg-surface border border-border rounded-xl p-3 mt-2 max-h-32 overflow-y-auto">
+                <p className="text-xs font-mono text-text-primary break-all">
+                  {data.slice(0, 800)}{data.length > 800 && "…"}
+                </p>
+              </div>
+            </details>
+          )}
+
+          <p className="text-xs text-text-secondary leading-relaxed mb-2">
+            Executes from your Simple account. Gas is sponsored — no fees.
+          </p>
+        </div>
+        <div className="px-8 pb-8 space-y-3">
+          <button
+            onClick={handleApprove}
+            className="w-full py-3.5 rounded-xl font-medium text-base transition-opacity active:scale-[0.98] bg-[rgb(var(--color-text))] text-white hover:opacity-90"
+          >
+            Approve &amp; send
+          </button>
+          <button
+            onClick={handleReject}
+            className="w-full py-3.5 border border-border rounded-xl font-medium text-base text-text-secondary hover:bg-surface transition-colors active:scale-[0.98]"
+          >
+            Cancel
+          </button>
+        </div>
+      </div>
+    );
+  }
+
   // ── Fallback for unknown methods ──
   return (
     <div className="flex flex-col h-screen">

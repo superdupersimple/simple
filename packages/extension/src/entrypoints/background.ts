@@ -24,6 +24,7 @@ import {
   consolidateEoaToSimpleAccount,
   checkSettleStatus,
   sendSbc,
+  sendUserOp,
   isLegacyPasswordLength,
   canAttempt,
   recordFailure,
@@ -1850,6 +1851,63 @@ async function handleDappRequest(
           message: typedData.message,
         });
         return sig;
+      } finally {
+        zeroKeys(keys);
+      }
+    }
+
+    case "eth_sendTransaction": {
+      if (!isUnlocked || !eoaAddress) {
+        throw Object.assign(new Error("Wallet is locked"), { code: 4100 });
+      }
+      const connected = await getConnectedOrigins();
+      if (!connected.has(origin)) {
+        throw Object.assign(new Error("Not connected"), { code: 4100 });
+      }
+      // Simple executes dApp transactions as sponsored UserOps from the Radius
+      // SimpleAccount. The post-quantum testnet uses a different (ML-DSA-87)
+      // account + submitter path, so reject there rather than sign on the wrong net.
+      if (isTestnet()) {
+        throw Object.assign(
+          new Error("eth_sendTransaction is not supported on the post-quantum testnet yet"),
+          { code: 4200 },
+        );
+      }
+
+      const txList = params as Array<{ to?: string; data?: string; value?: string; from?: string }>;
+      const tx = txList?.[0];
+      if (!tx || typeof tx !== "object") {
+        throw Object.assign(new Error("Missing transaction parameters"), { code: -32602 });
+      }
+      if (!tx.to || !/^0x[0-9a-fA-F]{40}$/.test(tx.to)) {
+        throw Object.assign(
+          new Error("Missing or invalid `to` (contract creation is not supported)"),
+          { code: -32602 },
+        );
+      }
+
+      // Show the tx for user approval (summary + raw data in Approve.tsx)
+      await requestApproval("eth_sendTransaction", { tx, origin }, origin);
+
+      const keys = await getUnlockedKeys();
+      try {
+        const result = await sendUserOp(
+          keys.evmPrivateKeyHex,
+          [{
+            to: tx.to as Hex,
+            data: (tx.data ?? "0x") as Hex,
+            value: tx.value ? BigInt(tx.value) : 0n,
+          }],
+          RELAY_URL_RADIUS,
+        );
+        resetAutoLockTimer();
+        pollBalance();
+        void pollActivity();
+        // dApps expect a transaction hash. Fall back to the UserOp hash only if
+        // the receipt timed out (the op was submitted but not yet mined).
+        if (result.txHash) return result.txHash;
+        if (result.pending) return result.userOpHash;
+        throw Object.assign(new Error("Transaction failed on-chain"), { code: -32603 });
       } finally {
         zeroKeys(keys);
       }

@@ -70,9 +70,78 @@ const GAS_CEILINGS = {
   paymasterPostOpGasLimit: 30_000n,
 } as const;
 
+// Higher ceilings for arbitrary dApp calls (eth_sendTransaction) — a contract
+// interaction can need far more call gas than a plain SBC transfer. We still
+// clamp dynamic estimates to these so a bad estimate can't drain the paymaster.
+const GENERIC_GAS_CEILINGS = {
+  preVerificationGas: 80_000n,
+  verificationGasLimit: 600_000n,
+  callGasLimit: 3_000_000n,
+  paymasterVerificationGasLimit: 100_000n,
+  paymasterPostOpGasLimit: 60_000n,
+} as const;
+
 /** Clamp an estimated value to the ceiling. */
 function clampGas(estimated: bigint, ceiling: bigint): bigint {
   return estimated > 0n && estimated < ceiling ? estimated : ceiling;
+}
+
+/**
+ * Build the Radius SimpleAccount + sponsored bundler client used by every
+ * send path (SBC transfer, arbitrary dApp call). Legacy gas, SBC paymaster.
+ */
+async function radiusBundler(evmPrivateKey: Hex, relayUrl: string) {
+  const account = await getRadiusAccount(evmPrivateKey);
+  const client = createPublicClient({
+    chain: CHAINS.radius.chain,
+    transport: http(),
+  });
+  const gasPrice = await client.getGasPrice();
+
+  const signedFetch = createSignedRelayFetch(relayUrl, evmPrivateKey);
+  const relayTransport = http(relayUrl, { fetchFn: signedFetch });
+  const paymaster = createPaymasterClient({ transport: relayTransport });
+  const bundler = createBundlerClient({
+    account,
+    client,
+    chain: CHAINS.radius.chain,
+    transport: relayTransport,
+    paymaster,
+    userOperation: {
+      estimateFeesPerGas: async () => ({
+        maxFeePerGas: gasPrice,
+        maxPriorityFeePerGas: gasPrice,
+      }),
+    },
+  });
+
+  return { account, client, bundler };
+}
+
+/** Poll the bundler for a UserOp receipt (up to ~60s). */
+async function pollUserOpReceipt(
+  bundler: Awaited<ReturnType<typeof radiusBundler>>["bundler"],
+  userOpHash: Hex,
+): Promise<SendResult> {
+  type Rcpt = { success: boolean; receipt: { transactionHash: Hex } };
+  let receipt: Rcpt | null = null;
+  for (let i = 0; i < 60 && receipt === null; i++) {
+    const r = (await bundler
+      .request({
+        method: "eth_getUserOperationReceipt",
+        params: [userOpHash],
+      } as never)
+      .catch(() => null)) as Rcpt | null;
+    if (r) receipt = r;
+    else await new Promise((res) => setTimeout(res, 1000));
+  }
+
+  return {
+    userOpHash,
+    txHash: receipt?.receipt.transactionHash ?? null,
+    success: receipt?.success ?? false,
+    pending: receipt === null,
+  };
 }
 
 export interface SendResult {
@@ -103,31 +172,7 @@ export async function sendSbc(
   const amount = parseUnits(amountUsd, 6); // SBC on Radius is 6 decimals
   if (amount <= 0n) throw new Error("Amount must be positive");
 
-  const account = await getRadiusAccount(evmPrivateKey);
-
-  const client = createPublicClient({
-    chain: CHAINS.radius.chain,
-    transport: http(),
-  });
-
-  const gasPrice = await client.getGasPrice();
-
-  const signedFetch = createSignedRelayFetch(relayUrl, evmPrivateKey);
-  const relayTransport = http(relayUrl, { fetchFn: signedFetch });
-  const paymaster = createPaymasterClient({ transport: relayTransport });
-  const bundler = createBundlerClient({
-    account,
-    client,
-    chain: CHAINS.radius.chain,
-    transport: relayTransport,
-    paymaster,
-    userOperation: {
-      estimateFeesPerGas: async () => ({
-        maxFeePerGas: gasPrice,
-        maxPriorityFeePerGas: gasPrice,
-      }),
-    },
-  });
+  const { account, bundler } = await radiusBundler(evmPrivateKey, relayUrl);
 
   const callData = encodeFunctionData({
     abi: erc20Abi,
@@ -174,24 +219,71 @@ export async function sendSbc(
     paymasterPostOpGasLimit: gasLimits.paymasterPostOpGasLimit,
   });
 
-  // Poll for receipt
-  type Rcpt = { success: boolean; receipt: { transactionHash: Hex } };
-  let receipt: Rcpt | null = null;
-  for (let i = 0; i < 60 && receipt === null; i++) {
-    const r = (await bundler
-      .request({
-        method: "eth_getUserOperationReceipt",
-        params: [userOpHash],
-      } as never)
-      .catch(() => null)) as Rcpt | null;
-    if (r) receipt = r;
-    else await new Promise((res) => setTimeout(res, 1000));
+  return pollUserOpReceipt(bundler, userOpHash as Hex);
+}
+
+/** A single call for a sponsored UserOp (e.g. a dApp `eth_sendTransaction`). */
+export interface DappCall {
+  /** Target contract or recipient. Required — contract creation is unsupported. */
+  to: Hex;
+  /** ABI-encoded calldata. Defaults to `0x` (plain value transfer). */
+  data?: Hex;
+  /** Native RUSD value in wei. Defaults to 0. */
+  value?: bigint;
+}
+
+/**
+ * Execute one or more arbitrary calls from the Radius SimpleAccount as a single
+ * sponsored UserOp. This is the gasless equivalent of `eth_sendTransaction`:
+ * the call executes from the smart account (the funds account of record),
+ * signed by the owner EOA, with gas paid by the paymaster.
+ *
+ * @param evmPrivateKey - The owner's private key (from the unlocked vault)
+ * @param calls - The call(s) to batch into one UserOp
+ * @param relayUrl - The relay Worker URL that proxies to the AA endpoint
+ */
+export async function sendUserOp(
+  evmPrivateKey: Hex,
+  calls: DappCall[],
+  relayUrl: string,
+): Promise<SendResult> {
+  if (!calls.length) throw new Error("No calls to execute");
+  for (const c of calls) {
+    if (!c.to || !/^0x[0-9a-fA-F]{40}$/.test(c.to)) {
+      throw new Error("Each call needs a valid `to` address (contract creation is not supported)");
+    }
   }
 
-  return {
-    userOpHash: userOpHash as Hex,
-    txHash: receipt?.receipt.transactionHash ?? null,
-    success: receipt?.success ?? false,
-    pending: receipt === null,
-  };
+  const { bundler } = await radiusBundler(evmPrivateKey, relayUrl);
+  const normalized = calls.map((c) => ({
+    to: c.to,
+    data: (c.data ?? "0x") as Hex,
+    value: c.value ?? 0n,
+  }));
+
+  // Prefer a dynamic estimate (clamped), fall back to generous ceilings.
+  let gasLimits: Record<string, bigint> = { ...GENERIC_GAS_CEILINGS };
+  try {
+    const est = await bundler.estimateUserOperationGas({ calls: normalized });
+    gasLimits = {
+      preVerificationGas: clampGas(est.preVerificationGas, GENERIC_GAS_CEILINGS.preVerificationGas),
+      verificationGasLimit: clampGas(est.verificationGasLimit, GENERIC_GAS_CEILINGS.verificationGasLimit),
+      callGasLimit: clampGas(est.callGasLimit, GENERIC_GAS_CEILINGS.callGasLimit),
+      paymasterVerificationGasLimit: GENERIC_GAS_CEILINGS.paymasterVerificationGasLimit,
+      paymasterPostOpGasLimit: GENERIC_GAS_CEILINGS.paymasterPostOpGasLimit,
+    };
+  } catch {
+    // Estimation failed — use generous ceilings
+  }
+
+  const userOpHash = await bundler.sendUserOperation({
+    calls: normalized,
+    preVerificationGas: gasLimits.preVerificationGas,
+    verificationGasLimit: gasLimits.verificationGasLimit,
+    callGasLimit: gasLimits.callGasLimit,
+    paymasterVerificationGasLimit: gasLimits.paymasterVerificationGasLimit,
+    paymasterPostOpGasLimit: gasLimits.paymasterPostOpGasLimit,
+  });
+
+  return pollUserOpReceipt(bundler, userOpHash as Hex);
 }
