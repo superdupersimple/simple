@@ -1745,6 +1745,79 @@ async function dappAccountAddress(): Promise<string | null> {
   return addresses?.eoa ?? null;
 }
 
+/** Radius SBC — the only token the relay will sponsor on mainnet. */
+const RADIUS_SBC = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb".toLowerCase();
+
+/** ERC-20 selectors the relay allowlists for SBC (mirrors workers/relay). */
+const SPONSORABLE_SELECTORS: Record<string, string> = {
+  "a9059cbb": "transfer",
+  "23b872dd": "transferFrom",
+  "095ea7b3": "approve",
+  "e3ee160e": "transferWithAuthorization",
+  "d505accf": "permit",
+};
+
+/**
+ * eth_sendTransaction is only useful when the call is something the relay will
+ * actually sponsor. Decode common SBC ERC-20 ops for the approval UI; reject
+ * everything else with a clear error (instead of a bundler 403).
+ */
+function decodeSponsorableTx(tx: { to?: string; data?: string; value?: string }):
+  | { ok: true; summary: { kind: string; to?: string; amountUsd?: string; spender?: string } }
+  | { ok: false; error: string } {
+  const to = (tx.to ?? "").toLowerCase();
+  const data = (tx.data ?? "0x").toLowerCase().replace(/^0x/, "");
+  const value = tx.value ? BigInt(tx.value) : 0n;
+
+  if (value !== 0n) {
+    return {
+      ok: false,
+      error: "Simple only sponsors SBC token calls (no native RUSD value). Use an SBC transfer.",
+    };
+  }
+  if (to !== RADIUS_SBC) {
+    return {
+      ok: false,
+      error: "Simple only sponsors calls to the SBC token on Radius. Arbitrary contracts are not gas-sponsored.",
+    };
+  }
+  if (data.length < 8) {
+    return { ok: false, error: "Missing calldata — expected an SBC ERC-20 call (transfer/approve/…)." };
+  }
+  const selector = data.slice(0, 8);
+  const kind = SPONSORABLE_SELECTORS[selector];
+  if (!kind) {
+    return {
+      ok: false,
+      error: `Unsupported SBC method 0x${selector}. Sponsored: transfer, transferFrom, approve, permit, transferWithAuthorization.`,
+    };
+  }
+
+  const readAddr = (offset: number) => `0x${data.slice(offset + 24, offset + 64)}`;
+  const readUint = (offset: number) => {
+    try { return BigInt(`0x${data.slice(offset, offset + 64)}`); } catch { return 0n; }
+  };
+  const formatUsd = (raw: bigint) => {
+    const whole = raw / 1_000_000n;
+    const frac = (raw % 1_000_000n).toString().padStart(6, "0").replace(/0+$/, "");
+    return frac ? `${whole}.${frac}` : `${whole}`;
+  };
+
+  if (kind === "transfer") {
+    return {
+      ok: true,
+      summary: { kind, to: readAddr(8), amountUsd: formatUsd(readUint(8 + 64)) },
+    };
+  }
+  if (kind === "approve") {
+    return {
+      ok: true,
+      summary: { kind, spender: readAddr(8), amountUsd: formatUsd(readUint(8 + 64)) },
+    };
+  }
+  return { ok: true, summary: { kind } };
+}
+
 /** Handle a dApp JSON-RPC request from the content script */
 async function handleDappRequest(
   method: string,
@@ -1886,8 +1959,20 @@ async function handleDappRequest(
         );
       }
 
+      // Relay allowlists only SBC ERC-20 ops (transfer/approve/permit/…) and
+      // Base escrow. Reject anything else up front with a clear error instead of
+      // a cryptic bundler 403 "Only SBC transfers are allowed".
+      const decoded = decodeSponsorableTx(tx);
+      if (!decoded.ok) {
+        throw Object.assign(new Error(decoded.error), { code: 4200 });
+      }
+
       // Show the tx for user approval (summary + raw data in Approve.tsx)
-      await requestApproval("eth_sendTransaction", { tx, origin }, origin);
+      await requestApproval(
+        "eth_sendTransaction",
+        { tx, origin, summary: decoded.summary },
+        origin,
+      );
 
       const keys = await getUnlockedKeys();
       try {

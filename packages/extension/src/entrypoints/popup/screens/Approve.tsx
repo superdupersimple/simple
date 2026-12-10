@@ -283,24 +283,20 @@ export function Approve({ onDone }: { onDone: () => void }) {
   // ── Send transaction request ──
   if (approval.method === "eth_sendTransaction") {
     const tx = (approval.params.tx ?? {}) as { to?: string; data?: string; value?: string };
-    const to = tx.to ?? "";
-    const toShort = to ? `${to.slice(0, 6)}…${to.slice(-4)}` : "—";
-
-    // Native RUSD value (18 decimals). Most contract calls send 0.
-    let valueRusd = "0";
-    try {
-      const wei = tx.value ? BigInt(tx.value) : 0n;
-      if (wei > 0n) {
-        const whole = wei / 10n ** 18n;
-        const frac = (wei % 10n ** 18n).toString().padStart(18, "0").replace(/0+$/, "").slice(0, 6);
-        valueRusd = frac ? `${whole}.${frac}` : `${whole}`;
-      }
-    } catch { /* leave 0 */ }
-    const hasValue = valueRusd !== "0";
-
+    const summary = (approval.params.summary ?? null) as {
+      kind?: string; to?: string; amountUsd?: string; spender?: string;
+    } | null;
     const data = tx.data && tx.data !== "0x" ? tx.data : "";
-    const selector = data ? data.slice(0, 10) : "";
-    const isContractCall = !!data;
+    const trunc = (a?: string) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "—");
+
+    const headline = (() => {
+      if (!summary?.kind) return "Approve transaction";
+      if (summary.kind === "transfer") return "Send dollars";
+      if (summary.kind === "approve") return "Approve spending";
+      return `Approve ${summary.kind}`;
+    })();
+
+    const movesFunds = summary?.kind === "transfer" || summary?.kind === "transferFrom" || summary?.kind === "transferWithAuthorization";
 
     return (
       <div className="flex flex-col h-screen">
@@ -308,28 +304,61 @@ export function Approve({ onDone }: { onDone: () => void }) {
           <div className="w-14 h-14 bg-accent/10 rounded-2xl flex items-center justify-center mb-5">
             <span className="text-2xl font-bold text-accent">$</span>
           </div>
-          <h1 className="text-xl font-semibold mb-2">Approve transaction</h1>
+          <h1 className="text-xl font-semibold mb-2">{headline}</h1>
           <p className="text-sm text-text-secondary mb-4">
             <span className="font-medium text-text-primary">{originDisplay}</span> wants to send a transaction:
           </p>
 
+          {movesFunds && (
+            <div className="w-full bg-red-500/10 border border-red-500/30 rounded-xl p-3 mb-4">
+              <p className="text-sm font-semibold text-red-400 mb-1">⚠️ Moves funds</p>
+              <p className="text-xs text-red-300/80">
+                This sends dollars from your Simple account.
+              </p>
+            </div>
+          )}
+
           <div className="w-full bg-surface border border-border rounded-xl p-4 mb-3 space-y-2">
-            <div className="flex justify-between gap-3">
-              <span className="text-xs text-text-secondary">To</span>
-              <span className="text-sm font-mono text-text-primary break-all text-right">{toShort}</span>
-            </div>
-            <div className="flex justify-between gap-3">
-              <span className="text-xs text-text-secondary">Value</span>
-              <span className="text-sm font-medium text-text-primary text-right">
-                {hasValue ? `${valueRusd} RUSD` : "0"}
-              </span>
-            </div>
-            <div className="flex justify-between gap-3">
-              <span className="text-xs text-text-secondary">Action</span>
-              <span className="text-sm text-text-primary text-right">
-                {isContractCall ? `Contract call ${selector}` : "Transfer"}
-              </span>
-            </div>
+            {summary?.kind === "transfer" && (
+              <>
+                <div className="flex justify-between gap-3">
+                  <span className="text-xs text-text-secondary">Amount</span>
+                  <span className="text-lg font-semibold text-text-primary text-right">
+                    ${summary.amountUsd ?? "?"}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-xs text-text-secondary">To</span>
+                  <span className="text-sm font-mono text-text-primary text-right">{trunc(summary.to)}</span>
+                </div>
+              </>
+            )}
+            {summary?.kind === "approve" && (
+              <>
+                <div className="flex justify-between gap-3">
+                  <span className="text-xs text-text-secondary">Spender</span>
+                  <span className="text-sm font-mono text-text-primary text-right">{trunc(summary.spender)}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-xs text-text-secondary">Allowance</span>
+                  <span className="text-sm font-medium text-text-primary text-right">
+                    ${summary.amountUsd ?? "?"}
+                  </span>
+                </div>
+              </>
+            )}
+            {summary && summary.kind !== "transfer" && summary.kind !== "approve" && (
+              <div className="flex justify-between gap-3">
+                <span className="text-xs text-text-secondary">Action</span>
+                <span className="text-sm text-text-primary text-right">{summary.kind}</span>
+              </div>
+            )}
+            {!summary && (
+              <div className="flex justify-between gap-3">
+                <span className="text-xs text-text-secondary">To</span>
+                <span className="text-sm font-mono text-text-primary text-right">{trunc(tx.to)}</span>
+              </div>
+            )}
           </div>
 
           {data && (
@@ -352,7 +381,11 @@ export function Approve({ onDone }: { onDone: () => void }) {
         <div className="px-8 pb-8 space-y-3">
           <button
             onClick={handleApprove}
-            className="w-full py-3.5 rounded-xl font-medium text-base transition-opacity active:scale-[0.98] bg-[rgb(var(--color-text))] text-white hover:opacity-90"
+            className={`w-full py-3.5 rounded-xl font-medium text-base transition-opacity active:scale-[0.98] ${
+              movesFunds
+                ? "bg-red-500 text-white hover:bg-red-600"
+                : "bg-[rgb(var(--color-text))] text-white hover:opacity-90"
+            }`}
           >
             Approve &amp; send
           </button>
