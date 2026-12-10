@@ -1,0 +1,11 @@
+name = "simple-x402-demo"
+main = "src/index.ts"
+compatibility_date = "2024-11-01"
+account_id = "90767927c36d981d6a41d3e17140dd55"
+workers_dev = false
+
+# A standalone host (not the lighthouse) so the lighthouse's /api/pay can call it
+# without a self-loopback (#208). Proves post-quantum x402 end to end.
+routes = [
+  { pattern = "x402demo.superdupersimple.com", custom_domain = true }
+]

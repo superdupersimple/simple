@@ -5590,10 +5590,35 @@ app.post("/api/pay", async (c) => {
     const signerKey: Hex = skData.spendingKey as Hex;
     const payerLabel = "spending-key";
 
+    const startTime = Date.now();
+    let paymentAmount = 0n;
+
+    // #209: reliable settled-payment detection. The old code read a
+    // `x-payment-receipt` header that radius-sdk never sets (the real header is
+    // `payment-response`), so `paid` was always false and grants/spending keys
+    // were never debited — spending limits went unenforced. The `onPaid`
+    // callback hands us the decoded receipt and the offer after a settled
+    // payment. For the `exact` scheme the facilitator often omits the receipt
+    // `amount`, so fall back to the offer's atomic amount. Cap at maxRaw so a
+    // call can never debit more than it was authorized for.
     const paidFetch = createRadiusFetch({
       signer: signerKey,
       network: "mainnet",
       maxPerRequest: `$${maxDollars.toFixed(6)}`,
+      onPaid: (receipt, offer) => {
+        let amt = 0n;
+        try {
+          if (receipt && typeof receipt.amount === "string" && receipt.amount) {
+            amt = BigInt(receipt.amount);
+          } else if (offer && typeof offer.amount === "string" && offer.amount) {
+            amt = BigInt(offer.amount);
+          }
+        } catch {
+          amt = 0n;
+        }
+        if (amt > maxRaw) amt = maxRaw;
+        paymentAmount = amt;
+      },
     });
 
     // Build the request
@@ -5605,29 +5630,24 @@ app.post("/api/pay", async (c) => {
       reqInit.body = body.body;
     }
 
-    const startTime = Date.now();
-    let paymentAmount = 0n;
-
-    const resp = await paidFetch(body.url, {
-      ...reqInit,
-      // Track payments via the onPaid callback
-    });
+    const resp = await paidFetch(body.url, { ...reqInit });
 
     const elapsed = Date.now() - startTime;
 
-    // Check if a payment was made by looking at the response headers
-    const paymentHeader = resp.headers.get("x-payment-receipt") || resp.headers.get("payment-receipt");
-    if (paymentHeader) {
-      // Parse payment amount from receipt if available
+    // Fallback: if onPaid didn't fire but the server attached a receipt, read it
+    // from the correct `payment-response` header. For `exact` with no reported
+    // amount, debit maxRaw (conservative — never under-debits the limit).
+    if (paymentAmount === 0n) {
       try {
-        const { decodePaymentReceipt } = await import("radius-sdk/client");
-        const receipt = decodePaymentReceipt(paymentHeader);
-        if (receipt && typeof receipt === "object" && "amount" in receipt) {
-          paymentAmount = BigInt(String((receipt as { amount: string | number }).amount));
+        const { getPaymentReceipt } = await import("radius-sdk/client");
+        const receipt = getPaymentReceipt(resp, "mainnet" as never);
+        if (receipt?.success) {
+          let amt = receipt.amount ? BigInt(receipt.amount) : maxRaw;
+          if (amt > maxRaw) amt = maxRaw;
+          paymentAmount = amt;
         }
       } catch {
-        // If we can't parse the receipt, estimate from maxAmount
-        paymentAmount = maxRaw;
+        // no decodable receipt
       }
     }
 
