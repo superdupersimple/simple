@@ -4211,9 +4211,9 @@ describe("Doc consistency (#50)", () => {
     expect(text).toContain("Quick Reference");
     expect(text).toContain("/fund");
     expect(text).toContain("/send/prepare");
-    // Should be much shorter than the full skill page. Budget bumped slightly
-    // to fit the one-line post-quantum-by-default headline (#198).
-    expect(text.length).toBeLessThan(2800);
+    // Should be much shorter than the full skill page. Budget covers the
+    // post-quantum-by-default headline (#198) + courier x402 note (#204).
+    expect(text.length).toBeLessThan(3200);
   });
 
   it("bounty range in OpenAPI matches actual max ($0.02)", async () => {

@@ -2,8 +2,8 @@
  * simple network [mainnet|testnet] [--json]
  *
  * Show the active network, or switch the stored preference. Mainnet is the
- * default (real money, ECDSA). Testnet is the post-quantum dogfood (ML-DSA-87
- * smart accounts on Radius testnet) — switching requires an explicit confirm
+ * default (real money, ML-DSA-87 post-quantum for new wallets). Testnet is the
+ * same ML-DSA-87 model with play money — switching requires an explicit confirm
  * unless `--yes` is passed.
  */
 import { parseArgs } from "node:util";
@@ -26,8 +26,8 @@ export async function network(args: string[]): Promise<void> {
 
   Show or switch the active Simple network.
 
-    mainnet   Radius 723487 — ECDSA smart accounts, real money (default)
-    testnet   Radius 72344  — post-quantum ML-DSA-87 smart accounts (dogfood)
+    mainnet   Radius 723487 — post-quantum ML-DSA-87 (new wallets), real money (default)
+    testnet   Radius 72344  — post-quantum ML-DSA-87, play money (dogfood)
 
   With no target, prints the active network. With a target, stores the
   preference for this wallet store.

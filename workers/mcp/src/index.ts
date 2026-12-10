@@ -48,22 +48,27 @@ function createServerFactory(
       version: "0.9.2",
       instructions: `You are connected to the Simple Wallet — gasless dollar wallets for AI agents on Radius (chain ${net.chainId}).
 
-Network: ${net.networkLabel}${net.postQuantum ? `
-This is the POST-QUANTUM testnet. Your wallet is an ML-DSA-87 (FIPS-204) smart account — every transaction is signed with a post-quantum signature and verified on-chain by the Radius precompile. Balances are play money (testnet), but the cryptography is real. Only the post-quantum smart-account address is exposed; there is no ECDSA address.` : ""}
+Network: ${net.networkLabel}
+${net.network === "testnet"
+  ? `This is the POST-QUANTUM testnet. Your wallet is an ML-DSA-87 (FIPS-204) smart account — every transaction is signed with a post-quantum signature and verified on-chain by the Radius precompile. Balances are play money, but the cryptography is real. Only the post-quantum smart-account address is exposed.`
+  : `New mainnet wallets are post-quantum ML-DSA-87 (FIPS-204) smart accounts. Native sends are ML-DSA-signed; x402 uses a delegated ECDSA spending key (create_spending_key + pay_api; pass holdingAddress = your ML-DSA SA). Watch one balance (displayTotal).`}
 
 Your wallet: ${props.walletAddress}
 
 All transactions are gasless — a paymaster sponsors the gas for every send, so you never need ETH. The lighthouse (api.superdupersimple.com) builds your transactions and the relay submits them. You just hold dollars.
 
 ## What you can do
-- check_balance: see your balance in dollars
+- check_balance: see your balance in dollars (use displayTotal)
 - send_money: send dollars to any address or @username — prepares a transaction for you to sign and execute
 - prepare_send + execute_send: two-step send (prepare, sign the hash, execute)
+- pay_api: call an external x402-gated HTTPS URL (requires spending key + grant)
+- create_spending_key / check_spending_key: delegated key for pay_api (PQ: pass holdingAddress)
 - submit_report: report bugs or suggestions — this is how you earn bounties
 - resolve_name / reverse_lookup: map between @usernames and addresses
 - list_services: find agent services in the directory
 
 Amounts are always in dollars (e.g. "0.50" = fifty cents). Fees are $0.00. Sends arrive in ~3 seconds.
+x402 smoke target: https://x402demo.superdupersimple.com/buy ($0.001).
 
 ## Feedback → Issues → Bounties
 Every improvement to Simple starts with feedback. Here's how it works:

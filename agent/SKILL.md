@@ -28,6 +28,9 @@ simple bounties claim feedback-useful
 # Sweep EOA → SA (gasless)
 simple sweep
 
+# Pay an x402 API (PQ: auto-tops the ECDSA courier from your SA)
+simple pay https://x402demo.superdupersimple.com/buy --max 0.001
+
 # Submit feedback
 simple report "Transfer reverted on low balance"
 
@@ -67,11 +70,11 @@ The `@s-i-m-p-l-e/agent` package has no filesystem dependencies — works in Nod
 ## Money Model: one balance (SA = account of record)
 
 Every agent has two addresses under the hood, but **one** watched balance:
-- **SA** (Smart Account) — account of record. Dollars land here (`holding_address`). Use `displayTotal` from `/balance` or `simple balance`.
-- **EOA** — signer (relay auth, x402). May hold a small float; do not treat it as a second wallet.
+- **SA** (Smart Account) — account of record. New mainnet wallets are **ML-DSA-87 post-quantum**. Dollars land here (`holding_address`). Use `displayTotal` from `/balance` or `simple balance`.
+- **Courier / EOA** — invisible ECDSA key from the same mnemonic (relay auth, x402/EIP-3009, Base receive). May hold a small float; do not treat it as a second wallet.
 
-Money arrives at the **SA**. Cross-chain deposits settle into the SA. Relay auth uses the **EOA**.
-If stray tokens land on the EOA, `simple sweep` moves them to the SA. `simple balance --verbose` shows the SA/EOA split only for debugging.
+Money arrives at the **SA**. Cross-chain deposits settle into the SA. `simple pay` auto-tops the courier from the SA for x402. MCP `pay_api` uses a delegated spending key + grant (pass `holdingAddress` for PQ).
+If stray tokens land on the courier/EOA, `simple sweep` moves them to the SA. `simple balance --verbose` shows the plumbing split only for debugging.
 
 ## Security Rules
 
@@ -84,14 +87,18 @@ If stray tokens land on the EOA, `simple sweep` moves them to the SA. `simple ba
 
 | Item | Value |
 |------|-------|
-| Chain | Radius (723487) |
+| Chain | Radius (723487) — mainnet, post-quantum by default |
+| Account model | ML-DSA-87 (`GET /health` → `accountModel:"mldsa87"`) |
 | RPC | `https://rpc.radiustech.xyz` |
 | Relay | `https://relay.superdupersimple.com/rpc/radius` |
 | SBC Token | `0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb` (6 decimals) |
 | EntryPoint | `0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F` |
-| SimpleAccountFactory | `0x7d8fB3E53d345601a02C3214e314f28668510b03` |
+| PQ factory | `0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8` |
+| Legacy ECDSA factory | `0x7d8fB3E53d345601a02C3214e314f28668510b03` |
+| ML-DSA precompile | `0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` |
 | Directory | `https://directory.superdupersimple.com` |
 | Lighthouse | `https://api.superdupersimple.com` |
+| x402 demo | `https://x402demo.superdupersimple.com/buy` |
 
 ## Relay Auth
 

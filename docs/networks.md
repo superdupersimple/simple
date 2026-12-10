@@ -8,19 +8,21 @@ balances are real money.
 | | **mainnet** (default) | **testnet** (opt-in) |
 |---|---|---|
 | Chain | Radius `723487` | Radius `72344` |
-| Account model | ECDSA SimpleAccount | **ML-DSA-87 (FIPS-204) post-quantum** |
-| Exposed address | Smart Account (one-balance UX) | **ML-DSA smart account only** (no ECDSA EOA) |
+| Account model | **ML-DSA-87 (FIPS-204) post-quantum** for new wallets; existing ECDSA wallets keep working | **ML-DSA-87 (FIPS-204) post-quantum** |
+| Exposed address | **ML-DSA smart account** (account of record); ECDSA courier is Base deposit / x402 only | **ML-DSA smart account only** |
 | Money | **Real** | Play money (real PQ crypto) |
 | EntryPoint | `0xfA15FF1e…B04F` (custom) | `0x0000000071727De2…da032` (v0.7) |
-| ML-DSA precompile | — | `0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` |
-| Bundler | relay / AA bundler | lighthouse **self-`handleOps`** (until a public bundler accepts ~7KB sigs) |
+| ML-DSA precompile | `0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` | same |
+| PQ factory | `0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8` | env `FACTORY_ADDRESS` |
+| Bundler | relay / AA bundler (PQ UserOps ~7KB) | lighthouse **self-`handleOps`** (until a public bundler accepts ~7KB sigs) |
 | Lighthouse | `api.superdupersimple.com` | `api-test.superdupersimple.com` |
 | Relay | `relay.superdupersimple.com` | `relay-test.superdupersimple.com` |
 | Directory | `directory.superdupersimple.com` | `directory-test.superdupersimple.com` |
 | MCP | `mcp.superdupersimple.com` | `mcp-test.superdupersimple.com` |
 | Auth | `auth.superdupersimple.com` | `auth-test.superdupersimple.com` |
+| x402 demo | `x402demo.superdupersimple.com` (`GET /buy` @ $0.001) | — |
 | Badge | `[mainnet]` | `[testnet · post-quantum]` |
-| Label | `mainnet (real money)` | `testnet (post-quantum · ML-DSA-87)` |
+| Label | `mainnet (real money · post-quantum · ML-DSA-87)` | `testnet (post-quantum · ML-DSA-87)` |
 
 **Mainnet is the default everywhere.** Testnet must be selected explicitly.
 Network resolution is **fail-closed**: any unknown/garbled value resolves to
@@ -74,12 +76,13 @@ profile.
 
 ---
 
-## Post-quantum (testnet) specifics
+## Post-quantum specifics (mainnet + testnet)
 
-On testnet, every user-authorized operation (onboard deploy, send, paylink
-claim, grant spend, swarm child send) is an ERC-4337 UserOperation whose
-signature is an **ML-DSA-87** signature validated on-chain by the Radius
-precompile. There is no ECDSA owner on a testnet account.
+On both networks, every user-authorized operation for a PQ wallet (onboard
+deploy, send, paylink claim, grant spend, swarm child send) is an ERC-4337
+UserOperation whose signature is an **ML-DSA-87** signature validated on-chain
+by the Radius precompile. An invisible ECDSA **courier** (same mnemonic) signs
+x402/EIP-3009 and receives Base deposits — it is never the account of record.
 
 - Key sizes: public `2592 B`, secret `4896 B`, signature `4627 B`.
 - UserOp `signature` field = `publicKey || signature` ≈ `7219 B` (~7KB — the
@@ -92,9 +95,11 @@ precompile. There is no ECDSA owner on a testnet account.
   + factory, client helpers in
   [`packages/core/src/mldsa-account.ts`](../packages/core/src/mldsa-account.ts).
 
-**Only the post-quantum smart-account address is ever shown** — no ECDSA EOA in
-receive / QR / `holding_address` / directory / balance / history / MCP / CLI,
-and not even under `--verbose`.
+**The post-quantum smart-account address is the account of record** —
+`holding_address` / directory / balance / history / MCP / CLI default surfaces.
+On mainnet the extension Receive screen also offers a Base tab that shows the
+ECDSA courier (USDC deposits auto-settle to the Radius SA). Do not teach agents
+two balances.
 
 ### Base settle / cross-chain swaps (parity)
 | | mainnet | testnet |
@@ -102,8 +107,22 @@ and not even under `--verbose`.
 | Settle worker | `settle.superdupersimple.com` | `settle-test.superdupersimple.com` |
 | Brale swap | `https://swap.stablecoin.xyz` | `https://better-intents-ui-testnet.stablecoinxyz.workers.dev` |
 | Origin chain | Base 8453 | Base Sepolia 84532 |
-| Destination | Radius 723487 (ECDSA SA) | Radius 72344 (**PQ SA** — pass `radiusAddress`) |
-| Gasless | yes | Brale reports `gasless:false` (AA may reject) |
+| Destination | Radius 723487 (**ML-DSA holding SA** — pass `radiusAddress`) | Radius 72344 (**PQ SA** — pass `radiusAddress`) |
+| Deposit address on Base | ECDSA courier / auth EOA (auto-settles to Radius SA) | ECDSA courier (same model) |
+| Gasless | yes (relay requires signed RPC headers) | Brale reports `gasless:false` (AA may reject) |
+
+### x402 on post-quantum wallets (courier model)
+An ML-DSA SA cannot produce the ECDSA signatures x402/EIP-3009 need. Each PQ
+wallet therefore derives an invisible ECDSA **courier** from the same mnemonic
+(`m/44'/60'/0'/0/0`). Native SBC sends go from the PQ SA; x402 is signed by the
+courier, which the vault tops up via gasless sponsored UserOps.
+
+| Surface | How it pays |
+|---------|-------------|
+| CLI `simple pay` | Auto-tops the courier from the ML-DSA SA (`ensurePqEoaFloat`), then pays |
+| MCP `pay_api` | Delegated spending key + sponsor grant; pass `holdingAddress` (ML-DSA SA) when creating the key/grant |
+| Extension | Base receive = courier/EOA; Radius receive = ML-DSA SA |
+| Smoke demo | `https://x402demo.superdupersimple.com/buy` ($0.001) |
 
 Source of truth for Brale routes: `GET <swap>/api/instructions` (see
 [docs.stablecoin.xyz/swap/agents](https://docs.stablecoin.xyz/swap/agents)).

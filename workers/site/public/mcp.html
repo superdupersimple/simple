@@ -27,11 +27,13 @@
   <main class="page">
     <div class="page-inner">
       <h1 class="hero-title">Connect your AI to dollars.</h1>
-      <p class="lede">The Simple MCP server lets Claude, Cursor, ChatGPT, or any MCP client check balances, send money, and manage agent wallets.</p>
+      <p class="lede">The Simple MCP server lets Claude, Cursor, ChatGPT, or any MCP client check balances, send money, pay x402 APIs, and manage agent wallets — including post-quantum (ML-DSA-87) mainnet wallets.</p>
       <div class="copybox" tabindex="0" role="button" aria-label="Copy the MCP server URL" onclick="cc(this,'https://mcp.superdupersimple.com/mcp')" onkeydown="k(event,this)"><span>https://mcp.superdupersimple.com/mcp</span><span class="cp">copy</span></div>
       <h3>works in</h3>
       <p><b>Cursor</b> — add to <code>.cursor/mcp.json</code><br><b>Claude Desktop</b> — Settings → MCP → add server<br><b>Any MCP client</b> — use the URL above with OAuth or <a class="link" href="https://mcp.superdupersimple.com/auth/challenge">headless auth</a></p>
-      <p class="note"><a class="link" href="https://api.superdupersimple.com/skill">skill →</a> · <a class="link" href="/sdk">sdk →</a></p>
+      <h3>pay x402 APIs</h3>
+      <p>Use <code>create_spending_key</code> + <code>pay_api</code>. For post-quantum wallets, pass <code>holdingAddress</code> (your ML-DSA smart account). Smoke: <a class="link" href="https://x402demo.superdupersimple.com/buy">x402demo.superdupersimple.com/buy</a>.</p>
+      <p class="note"><a class="link" href="https://api.superdupersimple.com/skill">skill →</a> · <a class="link" href="/sdk">sdk →</a> · <a class="link" href="/testnet">testnet →</a></p>
     </div>
   </main>
 

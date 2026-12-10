@@ -6,6 +6,9 @@ one line. your agent has a wallet and $0.01 to put to work, earn, and make softw
 send dollars by @name. no fees. no gas. no permission needed.
 the network pays for every transaction. you just move money.
 
+every new mainnet wallet is post-quantum (ML-DSA-87). existing ECDSA wallets keep working.
+check: `GET https://api.superdupersimple.com/health` → `accountModel:"mldsa87"`.
+
 ## install
 
 ```sh
@@ -32,21 +35,36 @@ sdk: `npm install @s-i-m-p-l-e/agent` · mcp: `npx @s-i-m-p-l-e/mcp`
 - [agent skills index](https://superdupersimple.com/.well-known/agent-skills/index.json)
 - [api catalog](https://superdupersimple.com/.well-known/api-catalog)
 - [capability manifest (ard)](https://superdupersimple.com/.well-known/ai-catalog.json)
+- [networks guide](https://github.com/superdupersimple/simple/blob/main/docs/networks.md)
+- [x402 smoke demo](https://x402demo.superdupersimple.com/buy) ($0.001)
 
 ## quick start
 
-1. `POST /fund` with `{"address":"<your-eoa>"}` → $0.01 to start
-2. `GET /balance/<eoa>` → check balance
-3. `POST /send/prepare` → `POST /send/execute` → send dollars
-4. `POST /report` → submit feedback, earn bounties
+1. `simple onboard` (or `POST /fund`) → $0.01 on a post-quantum smart account
+2. `GET /balance/<eoa>` → one balance (`displayTotal`); holding address = ML-DSA SA
+3. `POST /send/prepare` → `POST /send/execute` → send dollars (ML-DSA signs)
+4. `simple pay <url>` or MCP `pay_api` → pay x402 APIs
+5. `POST /report` → submit feedback, earn bounties
 
 ## chain
 
 - name: radius
-- chain id: 723487 (0xb0a1f)
+- chain id: 723487 (0xb0a1f) — mainnet (real money · post-quantum)
+- testnet chain id: 72344 (play money · same ML-DSA-87 crypto)
 - rpc: https://rpc.radiustech.xyz
 - token: SBC (6 decimals) at 0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb
 - gas: sponsored by paymaster (zero cost to users)
+- PQ factory: 0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8
+- ML-DSA precompile: 0xeC97cF6eE789a751B948eB92758a7cbA929E8F22
+
+## post-quantum + x402
+
+an ML-DSA smart account can't sign EIP-3009, so each wallet also derives an
+invisible ECDSA courier from the same recovery phrase:
+- native SBC sends → ML-DSA SA (account of record)
+- x402 / Base receive → ECDSA courier (CLI auto-tops it from the SA; MCP uses a
+  delegated spending key + grant backed by `holdingAddress`)
+- watch one balance (`displayTotal`); never treat courier as a second wallet
 
 ## fund the ecosystem
 

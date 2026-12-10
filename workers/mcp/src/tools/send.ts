@@ -285,7 +285,7 @@ export function registerSendTools(
     {
       title: "Call paid API",
       description:
-        "Call a paid API endpoint. Auto-pays any x402 payment challenge, debiting your spending grant. Max $1.00 per call.",
+        "Call a paid API endpoint. Auto-pays any x402 challenge via your delegated spending key, then debits the spending grant. Works for post-quantum wallets when the spending key/grant were created with holdingAddress (ML-DSA SA). Requires grant + spending key. Cannot target the lighthouse host. Max $1.00 per call. Smoke: https://x402demo.superdupersimple.com/buy",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       inputSchema: {
         url: z.string().describe("The HTTPS URL to call."),
@@ -336,7 +336,7 @@ export function registerSendTools(
     {
       title: "Create spending key",
       description:
-        "Create a delegated spending key for x402 API payments. Stored securely in the lighthouse, signs payments on your behalf up to the limit. Requires your wallet signature.",
+        "Create a delegated spending key for x402 API payments (required by pay_api). Stored securely in the lighthouse; signs EIP-3009 on your behalf up to the limit. Post-quantum: pass holdingAddress (your ML-DSA SA) so the limit is backed by real funds. Requires your wallet signature.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         maxAmount: z.string().describe('Max total spend in dollars (e.g. "5.00", max $100).'),

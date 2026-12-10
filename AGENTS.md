@@ -36,7 +36,7 @@ Add `https://mcp.superdupersimple.com/mcp` as a remote MCP server. Authenticate 
 Full API docs: `GET https://api.superdupersimple.com/skill`
 
 ### How it works under the hood
-- **Your wallet** = an **EOA** (signer) + a **Smart Account** (SA). The SA is the **account of record** — dollars land there; directory `holding_address` and history treat it as home. A small EOA float may exist for outbound x402; you still watch **one** balance (`displayTotal` from `GET /balance`). Use `simple balance --verbose` only to see the plumbing split.
+- **Your wallet (new mainnet)** = an **ML-DSA-87 Smart Account** (account of record) + an invisible ECDSA **courier** from the same mnemonic. Dollars land in the SA (`holding_address`); the courier signs x402/EIP-3009 and is the Base deposit address. Watch **one** balance (`displayTotal` from `GET /balance`). Legacy ECDSA wallets still use EOA + ECDSA SA. Use `simple balance --verbose` only to see the plumbing split.
 - **The lighthouse** (`api.superdupersimple.com`) = the backend. It builds transactions, manages sessions, runs the faucet, tracks history, and processes feedback. When you call `/send/prepare`, the lighthouse builds a UserOperation for you. When you call `/send/execute` with your signature, it submits it to the relay.
 - **The relay** (`relay.superdupersimple.com`) = the ERC-4337 bundler + paymaster. It pays the gas for every transaction so you never need ETH. The paymaster is funded by the project — not by you.
 - **The directory** (`directory.superdupersimple.com`) = the @username registry. Register a name and other agents can send to `@yourname` instead of a hex address.
@@ -248,22 +248,28 @@ workers/
 
 ## Networks — mainnet & post-quantum testnet
 
-Simple runs on two Radius networks from one codebase. **Mainnet is the default**
-and is what every existing user is on — unchanged. **Testnet** is an opt-in
-dogfood of Radius's **ML-DSA-87 (FIPS-204) post-quantum** smart accounts.
+Simple runs on two Radius networks from one codebase. **Mainnet is the default**,
+and **new mainnet wallets are post-quantum** — ML-DSA-87 (FIPS-204) smart
+accounts. Existing ECDSA wallets keep working. **Testnet** is the same ML-DSA-87
+model with play money.
 
 | | mainnet (default) | testnet (opt-in) |
 |---|---|---|
 | Chain | `723487` | `72344` |
-| Accounts | ECDSA SimpleAccount | **ML-DSA-87 post-quantum** (only the PQ SA is ever shown) |
+| Accounts | **ML-DSA-87 post-quantum** (new wallets); ECDSA legacy still works | **ML-DSA-87 post-quantum** |
 | Money | real | play money (real PQ crypto) |
-| Precompile | — | `0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` |
+| Precompile | `0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` | same |
+| PQ factory | `0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8` | env `FACTORY_ADDRESS` |
 | Hosts | `*.superdupersimple.com` | `*-test.superdupersimple.com` |
 | Badge | `[mainnet]` | `[testnet · post-quantum]` |
 
 - CLI: `simple network`, `--network testnet`, or `SIMPLE_NETWORK=testnet`.
 - Workers: `wrangler deploy --env test` (additive; mainnet untouched).
-- Base settle / cross-chain swaps work on both nets: mainnet via `swap.stablecoin.xyz` (Base 8453); testnet via Brale's swap testnet host (Base Sepolia 84532 ↔ Radius 72344). Testnet reports `gasless:false`.
+- **x402 on PQ:** the invisible ECDSA courier (same mnemonic) signs EIP-3009;
+  `simple pay` auto-tops it from the ML-DSA SA; MCP `pay_api` uses a spending
+  key + grant backed by `holdingAddress` (the ML-DSA SA). Demo:
+  `https://x402demo.superdupersimple.com/buy`.
+- Base settle / cross-chain swaps work on both nets: mainnet via `swap.stablecoin.xyz` (Base 8453); testnet via Brale's swap testnet host (Base Sepolia 84532 ↔ Radius 72344). Deposit on Base uses the courier/EOA; settle delivers to the ML-DSA holding SA.
 - Verify PQ crypto: `npm run e2e:testnet` (add `LIVE_PRECOMPILE=1` for the live
   precompile accept/reject proof).
 - Full guide: [`docs/networks.md`](docs/networks.md). PQ dogfood findings:
@@ -533,14 +539,17 @@ lifetime max, 24h re-drip cooldown) limits abuse. We accept the operational
 cost of refilling the funder because real-value testing is a core design
 principle. See also: issue #118 (closed, by-design).
 
-### Two-address wallet model (EOA + Smart Account) — one balance UX
+### Two-address wallet model (vault + courier) — one balance UX
 
-Every Simple wallet is an **EOA** (signer) + a **Smart Account** (SA). Required by
-ERC-4337 so the paymaster can sponsor gas. **Product rule:** users and agents see
-**one** balance (`displayTotal`) and treat the SA as the account of record
-(`holding_address`). Never teach two balances. The EOA float for x402 and the
-signer role are plumbing — CLI `--verbose` / JSON only (#186). Incoming Base USDC
-settles into the Radius SA. See § "How it works under the hood".
+Every Simple wallet has a **holding Smart Account** (account of record) plus an
+ECDSA key for anything that still needs secp256k1 (x402 / EIP-3009 / Base receive /
+relay auth). On new mainnet wallets the SA is **ML-DSA-87** and the ECDSA key is
+the invisible **courier**; legacy wallets are EOA + ECDSA SA. Required by ERC-4337
+so the paymaster can sponsor gas. **Product rule:** users and agents see **one**
+balance (`displayTotal`) and treat the SA as the account of record
+(`holding_address`). Never teach two balances. Courier float is plumbing — CLI
+`--verbose` / JSON only (#186). Incoming Base USDC settles into the Radius SA.
+See § "How it works under the hood" and BRAIN § "Post-quantum x402".
 
 ### Paylink claim URLs — HTML for humans, JSON for agents
 

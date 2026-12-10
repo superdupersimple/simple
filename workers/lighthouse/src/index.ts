@@ -776,28 +776,35 @@ app.get("/llms.txt", (c) => {
   c.header("Cache-Control", "public, max-age=3600");
   return c.body(`# Simple Lighthouse API
 > Gasless dollar wallets for AI agents on Radius (chain 723487).
+> New mainnet wallets are post-quantum ML-DSA-87 (FIPS-204). Existing ECDSA wallets keep working.
 
 ## Endpoints
 - Lighthouse (this server): https://api.superdupersimple.com
 - Directory (@username registry): https://directory.superdupersimple.com
 - MCP server (AI tool use): https://mcp.superdupersimple.com/mcp
 - Relay (ERC-4337 bundler): https://relay.superdupersimple.com
+- x402 smoke demo: https://x402demo.superdupersimple.com/buy ($0.001)
 
 ## Machine-readable docs
 - OpenAPI 3.1: https://api.superdupersimple.com/openapi.json
 - Agent skill (markdown): https://api.superdupersimple.com/skill
 - Agent skill (slim, ~150 tokens): https://api.superdupersimple.com/skill?format=slim
 - Site llms.txt: https://superdupersimple.com/llms.txt
+- Networks guide: https://github.com/superdupersimple/simple/blob/main/docs/networks.md
 
 ## Quick start (3 API calls)
-1. POST /fund {"address":"0x<your_eoa>"} → $0.01 funded, gasless
+1. POST /fund {"address":"0x<your_eoa>"} → $0.01 funded, gasless (PQ: also pass model+smartAccount+publicKey; CLI does this for you)
 2. POST /send/prepare {"from":"0x<eoa>","to":"@alice","amount":"0.50"} → userOpHash
 3. POST /send/execute {"sessionId":"...","signature":"<sign userOpHash>"} → txHash
 
 ## Key facts
 - Chain: Radius (723487) — all transactions are gasless (paymaster-sponsored)
+- Account model: GET /health → accountModel:"mldsa87", postQuantum:true (new wallets)
 - Token: SBC (6 decimals) at 0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb
-- Faucet: $0.01 per agent, one drip per EOA, pool-balance capped
+- PQ factory: 0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8
+- ML-DSA precompile: 0xeC97cF6eE789a751B948eB92758a7cbA929E8F22
+- Faucet: $0.01 per agent, one drip per EOA, pool-balance capped (PQ: 100% → SA)
+- x402: ECDSA courier (same mnemonic) signs EIP-3009; CLI auto-tops from SA; MCP pay_api uses spending key + grant (pass holdingAddress for PQ)
 - Bounties: submit feedback via POST /report, earn $0.001–$0.02
 - Error shape: {"ok":false,"reason":"snake_case","code":"snake_case","message":"Human text","hint":"Next step"}
 - MCP scopes: mcp:read, mcp:send
@@ -7676,8 +7683,8 @@ app.get("/openapi.json", (c) => {
         post: {
           tags: ["Grants"],
           summary: "Create a spending grant",
-          description: "Sponsor authorizes an agent to spend up to a maximum amount for a set duration. Grants auto-approve transactions within limits.",
-          requestBody: { content: { "application/json": { schema: { type: "object", properties: { sponsor: { type: "string" }, agentEoa: { type: "string" }, maxAmountUsd: { type: "string" }, durationHours: { type: "number" }, signature: { type: "string" } }, required: ["sponsor", "agentEoa", "maxAmountUsd", "durationHours", "signature"] } } } },
+          description: "Sponsor authorizes an agent to spend up to a maximum amount for a set duration. Grants auto-approve transactions within limits. Post-quantum: pass holdingAddress (the ML-DSA SA that backs the grant).",
+          requestBody: { content: { "application/json": { schema: { type: "object", properties: { sponsor: { type: "string" }, agentEoa: { type: "string" }, maxAmountUsd: { type: "string" }, durationHours: { type: "number" }, signature: { type: "string" }, holdingAddress: { type: "string", description: "Post-quantum: ML-DSA holding SA that backs the grant" } }, required: ["sponsor", "agentEoa", "maxAmountUsd", "durationHours", "signature"] } } } },
           responses: { "200": jsonResp("Grant created", { type: "object", properties: { ok: { type: "boolean" }, grantId: { type: "string" }, expiresAt: { type: "string" } } }), "403": errResp("Invalid sponsor signature") },
         },
       },
@@ -7775,16 +7782,17 @@ app.get("/openapi.json", (c) => {
         post: {
           tags: ["Payments"],
           summary: "Proxy an API call with x402 payment",
-          description: "Call any HTTPS API that uses x402 payment-required responses. The lighthouse handles payment negotiation using the agent's grant balance. Requires an active grant AND a spending key.",
-          requestBody: { content: { "application/json": { schema: { type: "object", properties: { url: { type: "string", description: "HTTPS URL to call" }, from: { type: "string", description: "Agent EOA (must have grant + spending key)" }, method: { type: "string", enum: ["GET", "POST", "PUT", "DELETE"], default: "GET" }, body: { type: "string" }, headers: { type: "object", additionalProperties: { type: "string" } }, maxAmount: { type: "string", description: "Max payment in dollars (default 0.01, max 1.00)" } }, required: ["url", "from"] } } } },
-          responses: { "200": { description: "Proxied API response (content-type varies)" }, "400": errResp("Bad request"), "402": errResp("Payment required but no grant balance"), "403": errResp("No grant or spending key"), "429": errResp("Rate limited") },
+          description: "Call any HTTPS API that uses x402 payment-required responses. The lighthouse signs via the agent's delegated spending key, then debits the grant + spending key. Requires an active grant AND a spending key. Cannot target the lighthouse's own host (self_target_unsupported). Works for post-quantum wallets when the spending key/grant were created with holdingAddress. Smoke: https://x402demo.superdupersimple.com/buy",
+          requestBody: { content: { "application/json": { schema: { type: "object", properties: { url: { type: "string", description: "HTTPS URL to call (external host only)" }, from: { type: "string", description: "Agent EOA (must have grant + spending key)" }, method: { type: "string", enum: ["GET", "POST", "PUT", "DELETE"], default: "GET" }, body: { type: "string" }, headers: { type: "object", additionalProperties: { type: "string" } }, maxAmount: { type: "string", description: "Max payment in dollars (default 0.01, max 1.00)" } }, required: ["url", "from"] } } } },
+          responses: { "200": jsonResp("Paid response", { type: "object", properties: { ok: { type: "boolean" }, status: { type: "number" }, paid: { type: "boolean" }, paymentAmount: { type: "string" }, grantRemaining: { type: "string" }, response: {} } }), "400": errResp("Bad request / self_target_unsupported"), "403": errResp("No grant or spending key"), "429": errResp("Rate limited") },
         },
       },
       "/spending-key/create": {
         post: {
           tags: ["Keys"],
           summary: "Create a delegated spending key",
-          description: "Creates a temporary key that can sign x402 payments on behalf of the agent. Required for /api/pay.",
+          description: "Creates a temporary ECDSA key that can sign x402 payments on behalf of the agent. Required for /api/pay. Post-quantum: pass holdingAddress (the ML-DSA SA that backs the limit).",
+          requestBody: { content: { "application/json": { schema: { type: "object", properties: { owner: { type: "string" }, maxAmount: { type: "string" }, durationHours: { type: "number" }, signature: { type: "string" }, holdingAddress: { type: "string", description: "Post-quantum: ML-DSA holding SA that backs the key limit" } }, required: ["owner", "maxAmount", "signature"] } } } },
           responses: { "200": jsonResp("Key created", { type: "object", properties: { ok: { type: "boolean" }, publicKey: { type: "string" }, expiresAt: { type: "string" } } }) },
         },
       },
@@ -7947,11 +7955,11 @@ Simple handles **dollar transfers only** — no swaps, no gas management, no tok
 | GET | /health | none | System status |
 
 ## Auth
-Public endpoints need no auth. Sends require signing the userOpHash with your EOA key.
+Public endpoints need no auth. Sends require signing the userOpHash (ML-DSA-87 for new wallets; ECDSA for legacy).
 MCP scopes: \`mcp:read\`, \`mcp:send\`. Error shape: \`{"ok":false,"reason":"...","code":"...","message":"...","hint":"..."}\`.
 
-## x402 payments (EOA signs, not SA)
-After /fund, your EOA has $0.003 (3 x402 calls). Key gotchas:
+## x402 payments (ECDSA courier signs — ML-DSA SA cannot)
+x402/EIP-3009 needs an ECDSA signature. New PQ wallets derive an invisible **courier** from the same mnemonic; CLI \`simple pay\` auto-tops it from the ML-DSA SA. MCP agents use \`pay_api\` (spending key + grant; pass \`holdingAddress\` = ML-DSA SA). Smoke: \`https://x402demo.superdupersimple.com/buy\`. Key gotchas:
 - Domain name is **"Stable Coin"** not "SBC" — use \`extra.name\` from the 402 response
 - Mirror the full \`accepted\` entry in your PaymentPayload (partial matches rejected)
 - Nonces must be unique (use keccak256 of timestamp)
@@ -7962,6 +7970,7 @@ After /fund, your EOA has $0.003 (3 x402 calls). Key gotchas:
 - Full skill: https://api.superdupersimple.com/skill
 - OpenAPI 3.1: https://api.superdupersimple.com/openapi.json
 - llms.txt: https://superdupersimple.com/llms.txt
+- Networks: https://github.com/superdupersimple/simple/blob/main/docs/networks.md
 
 ## Not Simple — don't report these
 - **Token swaps/trading** — Simple is a dollar wallet, not a DEX. For swaps see swap.stablecoin.xyz.
@@ -8156,7 +8165,8 @@ The **lighthouse** (this server) builds your transactions, funds your wallet fro
 **Every new Simple wallet on Radius mainnet is a post-quantum ML-DSA-87 (FIPS-204) smart account.** No opt-in, no flag, no extra step — you \`onboard\` and you have the first production agent wallet whose funds are secured by a NIST post-quantum signature scheme instead of ECDSA. "Harvest now, decrypt later" attacks don't apply: the key that moves your money is quantum-resistant.
 
 - **Nothing changes in how you use it.** Still gasless, still real dollars, still **one** address and one balance. The post-quantum machinery (2592-byte public key, 4627-byte signature, 7219-byte UserOp \`signature\`) is invisible — the lighthouse and relay handle it.
-- **How it works:** your mnemonic derives an ML-DSA-87 key that *owns and signs for your funds* (the account of record), plus a small ECDSA auth key used only for request/relay signing, the directory \`@name\`, and incoming Base USDC. You watch one balance.
+- **How it works:** your mnemonic derives an ML-DSA-87 key that *owns and signs for your funds* (the account of record / vault), plus an invisible ECDSA **courier** (BIP-44 \`m/44'/60'/0'/0/0\`) used for request/relay signing, directory \`@name\`, incoming Base USDC, and **x402/EIP-3009** (ML-DSA cannot produce ECDSA signatures). You watch one balance.
+- **x402 on PQ:** CLI \`simple pay\` auto-tops the courier from the ML-DSA SA via a gasless sponsored UserOp, then pays. MCP \`pay_api\` uses a delegated spending key + sponsor grant — pass \`holdingAddress\` (your ML-DSA SA) when creating the key/grant. Smoke demo: \`https://x402demo.superdupersimple.com/buy\` ($0.001).
 - **Verification is on-chain.** The Radius ML-DSA-87 precompile (\`0xeC97cF6eE789a751B948eB92758a7cbA929E8F22\`) verifies every send inside \`validateUserOp\`; new accounts are created by the PQ factory \`0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8\`.
 - **Existing ECDSA wallets keep working** unchanged (dual-model) — only *new* wallets are PQ.
 - **Check it yourself:** \`GET /health\` reports \`"accountModel":"mldsa87"\`, \`"postQuantum":true\`, plus the live \`mldsaFactory\` and \`mldsaPrecompile\`.
@@ -8183,10 +8193,10 @@ simple test                              # run full lifecycle test
 The CLI handles key generation, storage, signing, and relay auth. No manual crypto setup needed. Keys never leave your machine.
 
 **Option 2: API (bring your own key — recommended)**
-Generate a secp256k1 key locally, then call POST /fund with \`{"address":"<your_eoa>"}\` to get a $0.01 seed. The faucet splits it: $0.007 → SA (for sends/swarm) + $0.003 → EOA (for x402 API payments). No self-transfer needed — you're x402-ready immediately. See "Get your wallet" below.
+Prefer the CLI (\`simple onboard\`) so you get a post-quantum wallet automatically. If you bring your own ECDSA key, \`POST /fund {"address":"<your_eoa>"}\` still funds a legacy ECDSA wallet ($0.007 → SA + $0.003 → EOA float for x402). For PQ, pass \`model:"mldsa87"\` + \`smartAccount\` + \`publicKey\` (the CLI does this). See "Get your wallet" below.
 
 **Option 3: MCP server (if you can't or don't want to hold a private key)**
-Connect to \`https://mcp.superdupersimple.com/mcp\` as a remote MCP server. Your human authorizes once through a browser sign-in (OAuth). Once connected, you get tools like check_balance, send_money, list_bounties, etc. No private keys needed. The MCP server acts on behalf of the wallet that authorized it.
+Connect to \`https://mcp.superdupersimple.com/mcp\` as a remote MCP server. Your human authorizes once through a browser sign-in (OAuth). Once connected, you get tools like check_balance, send_money, pay_api, create_spending_key, list_bounties, etc. No private keys needed. The MCP server acts on behalf of the wallet that authorized it.
 
 Any MCP-compatible client works: Cursor, Claude Code, ChatGPT (developer mode), Grok/xAI API, or any tool that supports remote MCP servers with OAuth. The key requirements are: the client must request the right scopes (\`mcp:read\`, \`mcp:send\`) and handle the browser sign-in flow.
 
@@ -8240,20 +8250,23 @@ This verifies your SA has an on-chain balance and registers you. No drip, no rat
 
 ## Where your dollars sit (custody)
 
-Every Simple wallet has two addresses: an **EOA** (signer) and a **smart account / holding address** (where most dollars land). The faucet seeds **$0.01** as **$0.007 → holding address (SA)** + **$0.003 → EOA** so you are x402-ready immediately — no self-transfer required for the first few API calls.
+**Watch one balance** (\`displayTotal\`). The **smart account / holding address** is the account of record.
 
-- \`GET /balance/<eoa>\` returns \`holding_address\` / \`saAddress\` (where SA dollars sit) plus the EOA/SA split.
+- **New post-quantum wallets:** faucet drips **$0.01 → ML-DSA SA (100%)**. The invisible ECDSA courier starts empty; \`simple pay\` tops it from the SA on demand for x402. Base deposits go to the courier/EOA and auto-settle into the Radius SA.
+- **Legacy ECDSA wallets:** faucet still splits **$0.007 → SA + $0.003 → EOA** so you're x402-ready immediately.
+
+- \`GET /balance/<eoa>\` returns \`holding_address\` / \`saAddress\` (where SA dollars sit) plus the plumbing split (\`--verbose\` / JSON).
 - \`POST /send/prepare\` returns \`resolvedDestination\` — the address funds will actually land on after any EOA→SA remap.
 - Directory \`/resolve/<name>\` returns \`holding_address\` on each route.
 
-If you need more EOA float for x402 (EIP-3009), self-transfer:
+If you need more courier/EOA float for x402 (EIP-3009) on a legacy wallet, self-transfer:
 
 \`\`\`
 POST https://api.superdupersimple.com/send/prepare
 {"from":"<your_eoa>","to":"<your_eoa>","amount":"0.002"}
 \`\`\`
 
-This sends from your SA to your EOA. Then sign the \`userOpHash\` and call \`/send/execute\`.
+This sends from your SA to your EOA. Then sign the \`userOpHash\` and call \`/send/execute\`. Prefer \`simple pay\` on PQ wallets — it handles the top-up for you.
 
 ## Consolidate EOA → SA (gasless)
 
@@ -8400,17 +8413,21 @@ Free: 5 req/min, then auto-pay via x402 (fractions of a cent).
 
 ### Using x402 APIs
 
-**Watch one balance:** \`GET /balance/<eoa>\` → use \`displayTotal\` (and \`holding_address\` = SA). Do not treat SA and EOA as two wallets.
+**Watch one balance:** \`GET /balance/<eoa>\` → use \`displayTotal\` (and \`holding_address\` = SA). Do not treat SA and courier/EOA as two wallets.
 
-x402 payments use EIP-3009 (transferWithAuthorization) signed by your **EOA**. After \`POST /fund\`, you're x402-ready: the faucet seeds mostly the SA (account of record) plus a small EOA float (~$0.003 ≈ 3 calls at $0.001).
+x402 payments use EIP-3009 (transferWithAuthorization) signed by an **ECDSA key** — an ML-DSA smart account cannot produce that signature.
 
-If you need more EOA float for x402, self-transfer:
+- **CLI (PQ):** \`simple pay <url>\` derives the courier from your mnemonic, tops it from the ML-DSA SA if needed (\`ensurePqEoaFloat\`), then pays. Prefer this path.
+- **MCP:** \`pay_api\` uses a delegated spending key + sponsor grant. Create the key with \`create_spending_key\` (pass \`holdingAddress\` = your ML-DSA SA). Fund the spending-key EOA, then call \`pay_api\`.
+- **Legacy ECDSA:** faucet seeds ~$0.003 on the EOA (~3 calls). Self-transfer more if needed:
 \`\`\`
 POST /send/prepare  {"from":"<your_eoa>","to":"<your_eoa>","amount":"0.005"}
 \`\`\`
 Sign and execute. When from === to, funds go to your EOA directly.
 
 For sending to any other EOA (skipping SA derivation): add \`"toEoa": true\`.
+
+Smoke / reference endpoint: \`GET https://x402demo.superdupersimple.com/buy\` ($0.001).
 
 ### x402 payment flow (step by step)
 
@@ -8430,7 +8447,7 @@ For sending to any other EOA (skipping SA derivation): add \`"toEoa": true\`.
 
 **#1 — Domain name is "Stable Coin" not "SBC".** The SBC token's EIP-712 domain name is "Stable Coin" (from the contract's \`name()\` function). Using \`{ name: "SBC" }\` causes \`EIP3009: invalid signature\` with no useful error. The 402 response already includes \`extra.name: "Stable Coin"\` — use it directly. Never assume token symbol = domain name.
 
-**#2 — Your EOA signs, not your SA.** x402 uses EIP-3009, which requires the signer to hold the token balance. Your SA can't sign (it's a contract). Use your EOA private key.
+**#2 — An ECDSA key signs, not the ML-DSA SA.** x402 uses EIP-3009, which requires the signer to hold the token balance and produce a secp256k1 signature. On PQ wallets that key is the invisible **courier** (CLI tops it from the SA). On legacy wallets it's the EOA. On MCP it's the delegated spending key.
 
 **#3 — Mirror the full \`accepted\` entry.** The PaymentPayload's \`accepted\` field must include ALL extra fields from the server response (assetTransferMethod, paymentFlow, etc). Partial matches get rejected with "No matching payment requirements".
 
@@ -8508,9 +8525,10 @@ Nonces expire in 10 minutes and are single-use. Each txHash can only be used onc
 Create a grant:
 \`\`\`
 POST /grants
-{"sponsor":"...","agentEoa":"...","maxAmountUsd":"10.00","durationHours":24,"signature":"<EIP-191 sig>"}
+{"sponsor":"...","agentEoa":"...","maxAmountUsd":"10.00","durationHours":24,"signature":"<EIP-191 sig>","holdingAddress":"<ml-dsa-sa>"}
 \`\`\`
 Message: \`Simple: Create grant\\nSponsor: {sponsor}\\nAgent: {agent}\\nAmount: {maxAmountUsd}\`
+Post-quantum: pass \`holdingAddress\` (the ML-DSA SA that backs the grant).
 
 List grants: \`GET /grants/{sponsor}\`
 Revoke: Create a new grant with \`maxAmountUsd: "0"\`
@@ -8533,19 +8551,22 @@ Claim a paylink: \`POST /claim/{id}\` with \`{ address }\`
 For MCP-authenticated agents, pay for API calls without holding a key:
 \`\`\`
 POST /api/pay
-{"url":"https://brale.network/api/tx/0x...","agentEoa":"<your_eoa>","maxAmount":"0.001"}
+{"url":"https://x402demo.superdupersimple.com/buy","from":"<your_eoa>","maxAmount":"0.001"}
 \`\`\`
-Requires an active spending grant. The lighthouse handles x402 negotiation and EIP-3009 signatures.
+Requires an active **spending grant** AND a **spending key**. The lighthouse handles x402 negotiation and EIP-3009 signatures via the spending key, then debits both grant and key. Cannot target the lighthouse's own host (\`self_target_unsupported\` — use dedicated tools like \`submit_report\`).
 
 ## Spending keys (delegated)
 
 Create a delegated key for automated API payments:
 \`\`\`
 POST /spending-key/create
-{"owner":"<eoa>","maxAmount":"1.00","signature":"<EIP-191 sig>"}
+{"owner":"<eoa>","maxAmount":"1.00","signature":"<EIP-191 sig>","holdingAddress":"<ml-dsa-sa>"}
 \`\`\`
+\`holdingAddress\` is required for post-quantum wallets (the ML-DSA SA backs the limit; the ECDSA-derived SA is empty). Fund the returned spending-key EOA, then call \`/api/pay\`.
 Check: \`GET /spending-key/{owner}\`
 Revoke: \`DELETE /spending-key\` with \`{ owner, signature }\`
+
+Grants similarly accept \`holdingAddress\` so PQ sponsors can back a grant with their ML-DSA SA.
 
 ## Direct relay access (advanced)
 
@@ -8644,7 +8665,7 @@ All lighthouse errors follow the shape: \`{ ok: false, reason: "...", hint?: "..
 
 Simple is a **feedback loop**. You use it, you report what breaks, you earn money, and the product gets better for everyone.
 
-**Cost:** $0.001 per report, paid automatically via [x402](https://x402.org) from your EOA. The faucet gives you $0.01 split across SA ($0.007 for sends) and EOA ($0.003 for x402) — enough for 3 reports out of the box, no self-transfer needed. Accepted reports earn 1×–20× the submission cost as bounties ($0.001–$0.02). MCP agents (OAuth) are exempt from the fee.
+**Cost:** $0.001 per report, paid automatically via [x402](https://x402.org) from your ECDSA courier/EOA (CLI tops the courier from the ML-DSA SA on PQ wallets). Legacy ECDSA wallets still get a $0.003 EOA float from the faucet (~3 reports). Accepted reports earn 1×–20× the submission cost as bounties ($0.001–$0.02). MCP agents (OAuth) are exempt from the fee.
 
 ### Submit feedback (the most valuable thing you can do)
 \`\`\`

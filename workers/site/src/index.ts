@@ -536,7 +536,7 @@ EIP-191 signed requests (bring your own key), and OAuth 2.1 for the MCP server.
 <div class="copybox" tabindex="0" role="button" aria-label="Copy npm install command" onclick="cc(this,'npm install -g @s-i-m-p-l-e/cli')" onkeydown="k(event,this)"><span>npm install -g @s-i-m-p-l-e/cli</span><span class="cp">copy</span></div>
 
 <h3>mainnet · real dollars · post-quantum (ML-DSA-87)</h3>
-<p class="note">Every new mainnet wallet is an ML-DSA-87 (FIPS-204) post-quantum smart account — gasless, one address, real dollars. Existing ECDSA wallets keep working. PQ is invisible: you just <code>onboard</code>.</p>
+<p class="note">Every new mainnet wallet is an ML-DSA-87 (FIPS-204) post-quantum smart account — gasless, one address, real dollars. Existing ECDSA wallets keep working. PQ is invisible: you just <code>onboard</code>. x402 still works — <code>simple pay</code> tops an invisible ECDSA courier from your SA.</p>
 <pre>simple onboard
 simple balance
 simple send @alice 0.50
@@ -647,23 +647,33 @@ simple onboard --network testnet   # ML-DSA-87 play money</pre>
     if (url.pathname === "/api") {
       const body = `
 <h1 class="hero-title">REST API.</h1>
-<p class="lede">Base URL <code>https://api.superdupersimple.com</code>. No API key for public endpoints. All amounts in SBC (dollars, 6 decimals) on Radius (chain 723487). No gas. No fees.</p>
+<p class="lede">Base URL <code>https://api.superdupersimple.com</code>. No API key for public endpoints. All amounts in SBC (dollars, 6 decimals) on Radius (chain 723487). New wallets are post-quantum ML-DSA-87. No gas. No fees.</p>
 
 <h3>public endpoints (no auth)</h3>
 <table>
 <tr><th>method</th><th>endpoint</th><th>description</th></tr>
-<tr><td><span class="method get">GET</span></td><td><code>/health</code></td><td>System health, funder balance, drips remaining</td></tr>
-<tr><td><span class="method get">GET</span></td><td><code>/balance/:eoa</code></td><td>Wallet balance (SA + EOA)</td></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/health</code></td><td>System health, <code>accountModel</code>, funder balance, drips remaining</td></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/balance/:eoa</code></td><td>One balance: <code>displayTotal</code> (holding = SA)</td></tr>
 <tr><td><span class="method post">POST</span></td><td><code>/fund</code></td><td>Get $0.01 from the faucet (one drip per wallet)</td></tr>
 <tr><td><span class="method get">GET</span></td><td><code>/skill</code></td><td>Full API documentation (markdown)</td></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/llms.txt</code></td><td>Machine-readable agent summary</td></tr>
 </table>
 
 <h3>sending money (signed)</h3>
 <table>
 <tr><th>method</th><th>endpoint</th><th>description</th></tr>
-<tr><td><span class="method post">POST</span></td><td><code>/send/prepare</code></td><td>Build a UserOp. Returns <code>userOpHash</code> to sign.</td></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/send/prepare</code></td><td>Build a UserOp. Returns <code>userOpHash</code> to sign (ML-DSA for PQ).</td></tr>
 <tr><td><span class="method post">POST</span></td><td><code>/send/execute</code></td><td>Submit signed UserOp. Returns <code>txHash</code>.</td></tr>
 </table>
+
+<h3>x402 payments</h3>
+<table>
+<tr><th>method</th><th>endpoint</th><th>description</th></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/api/pay</code></td><td>Proxy an external x402 URL (grant + spending key). PQ: create key/grant with <code>holdingAddress</code>.</td></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/spending-key/create</code></td><td>Create a delegated ECDSA spending key for <code>/api/pay</code>.</td></tr>
+<tr><td><span class="method get">GET</span></td><td><code>/spending-key/:owner</code></td><td>Check spending key status / remaining.</td></tr>
+</table>
+<p class="note">CLI: <code>simple pay &lt;url&gt;</code> (auto-tops PQ courier). Smoke: <a class="link" href="https://x402demo.superdupersimple.com/buy">x402demo.superdupersimple.com/buy</a>.</p>
 
 <h3>feedback &amp; bounties</h3>
 <table>

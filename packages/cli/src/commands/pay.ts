@@ -19,6 +19,10 @@ export async function pay(args: string[]): Promise<void> {
   Pay for x402 API access. Fetches the URL, handles payment negotiation
   automatically via radius-sdk, and returns the response.
 
+  Works for post-quantum wallets too: the CLI tops up the invisible ECDSA
+  courier from your ML-DSA smart account (gasless), then pays with the courier.
+  Legacy ECDSA wallets pay from the EOA float directly.
+
   OPTIONS
     --max <amount>   Maximum price in dollars (default: 0.01)
     --method <verb>  HTTP method (default: GET)
@@ -27,8 +31,8 @@ export async function pay(args: string[]): Promise<void> {
     --store <path>   Override wallet store
 
   EXAMPLES
+    simple pay https://x402demo.superdupersimple.com/buy --max 0.001
     simple pay https://api.example.com/data --max 0.001
-    simple pay https://brale.network/tx/0xabc --max 0.005
     simple pay https://api.example.com/report --method POST --body '{"message":"test"}'
 `);
     return;

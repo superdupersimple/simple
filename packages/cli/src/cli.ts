@@ -65,14 +65,14 @@ function printHelp() {
     onboard              Generate a local wallet, get funded
     balance              Check SA + EOA balance
     info                 Show wallet + network info
-    network [net]        Show or switch network (mainnet | testnet · post-quantum)
+    network [net]        Show or switch network (mainnet · PQ | testnet · PQ)
     doctor               Health check: relay, paymaster, balances
 
   TRANSACT
     send <to> <amount>   Send SBC (direct relay, lighthouse fallback)
     sweep                Move EOA balance → SA (gasless)
     fund <addr...> <amt> Batch fund child agents
-    pay <url> [--max $]  x402: pay for API access
+    pay <url> [--max $]  x402: pay for API access (PQ courier auto-float)
     budget request <$>   Request a spending budget from a sponsor
     budget status <id>   Check budget request status
 
@@ -96,7 +96,7 @@ function printHelp() {
   GLOBAL FLAGS
     --store <path>       Wallet store (default: ~/.simple/)
     --store-file         Force file storage (skip OS keychain)
-    --network <net>      mainnet (default) | testnet (post-quantum · ML-DSA-87)
+    --network <net>      mainnet (default, PQ) | testnet (PQ · play money)
     --json               Machine-readable JSON output
     --sponsor <addr>     Sponsor address for onboard/fund
 
@@ -107,7 +107,7 @@ function printHelp() {
   EXAMPLES
     simple onboard
     simple send @alice 0.50 --desc "data fee"
-    simple pay https://api.example.com/data --max 0.001
+    simple pay https://x402demo.superdupersimple.com/buy --max 0.001
     simple swarm spawn 5 --each 0.003
     simple doctor --json
     simple test
