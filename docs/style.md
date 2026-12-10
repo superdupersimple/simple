@@ -55,11 +55,15 @@ claim). Do not theme sections, buttons, or links green.
 Three tall cards, index `01`–`03`, two-line title, one line of copy, and a quiet
 `<canvas>` field in the lower half. Black / charcoal / near-white finishes only.
 
+All three speak **one visual language — flowing signal lines** (card 01 is the
+reference: simple, gorgeous, fast). The variants are tunings of that same idea,
+never a different gimmick per card. `stream` carries one brighter, faster thread.
+
 | # | Card | Finish | Canvas `data-variant` | Narrative |
 |---|------|--------|-----------------------|-----------|
-| 01 | No fees | `--paper` | `signal` | Strip the crypto noise — dollars move, gas disappears. |
-| 02 | Just dollars | `--slate` | `field` | One balance. One wallet. Nothing to explain. |
-| 03 | Built for agents | `--ink` | `ribbon` | Humans and agents share the same simple surface. |
+| 01 | No fees | `--paper` | `calm` | Strip the crypto noise — dollars move, gas disappears. |
+| 02 | Just dollars | `--slate` | `weave` | One balance. One wallet. Nothing to explain. |
+| 03 | Built for agents | `--ink` | `stream` | Humans and agents share the same simple surface. |
 
 Motion is Canvas 2D, pauses off-screen, and renders a single static frame under
 `prefers-reduced-motion: reduce`. No 3D/heavy deps.
@@ -69,7 +73,7 @@ Markup:
 ```html
 <section class="lfc">
   <article class="lfc-card lfc-card--paper">
-    <canvas data-variant="signal"></canvas>
+    <canvas data-variant="calm"></canvas>
     <div class="lfc-veil"></div>
     <header class="lfc-header">
       <div class="lfc-index">01</div>
@@ -77,7 +81,7 @@ Markup:
       <p class="lfc-copy">Dollars move. Gas disappears. Nothing to top up.</p>
     </header>
   </article>
-  <!-- 02 --slate field · 03 --ink ribbon -->
+  <!-- 02 --slate weave · 03 --ink stream -->
 </section>
 <script src="/living-cards.js" defer></script>
 ```

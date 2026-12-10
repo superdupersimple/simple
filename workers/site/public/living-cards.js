@@ -1,14 +1,46 @@
-/* Living feature cards — lightweight Canvas 2D fields.
- * Three quiet moods: flowing signal lines, a tuned vector field, a drifting particle ribbon.
- * No deps. Honors prefers-reduced-motion (renders one static frame, no RAF loop).
+/* Living feature cards — one visual language: flowing signal lines.
+ * Card 01 is the reference — simple, gorgeous, fast. 02 and 03 are tuned
+ * siblings of the same idea (never a different gimmick per card). No deps.
+ * Honors prefers-reduced-motion (renders one static frame, no RAF loop).
  */
 (function () {
   "use strict";
   var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
+  // Same flowing-line idea, three tunings. paper → calm, slate → weave, ink → stream.
+  // `hi` marks one brighter, faster thread: the "blazing fast" signal (agents card).
+  var VARIANTS = {
+    calm:   { lines: 7,  top: 0.50, spread: 0.36, waves: 2.2, speed: 0.55, amp: 0.085, min: 0.07, max: 0.22, hi: -1 },
+    weave:  { lines: 10, top: 0.30, spread: 0.54, waves: 1.7, speed: 0.42, amp: 0.070, min: 0.05, max: 0.20, hi: -1 },
+    stream: { lines: 8,  top: 0.42, spread: 0.40, waves: 2.6, speed: 0.72, amp: 0.075, min: 0.05, max: 0.18, hi: 6 }
+  };
+
+  function flow(ctx, w, h, t, ink, cfg) {
+    ctx.clearRect(0, 0, w, h);
+    var base = h * cfg.top;
+    for (var i = 0; i < cfg.lines; i++) {
+      var p = cfg.lines > 1 ? i / (cfg.lines - 1) : 0;
+      var isHi = (i === cfg.hi);
+      var a = cfg.min + p * (cfg.max - cfg.min);
+      if (isHi) a = Math.min(0.5, cfg.max + 0.24);
+      ctx.beginPath();
+      ctx.lineWidth = isHi ? 1.6 : 1;
+      ctx.strokeStyle = "rgba(" + ink + "," + a + ")";
+      var sp = cfg.speed * (isHi ? 2.1 : 1);
+      for (var x = 0; x <= w; x += 6) {
+        var ph = (x / w) * Math.PI * cfg.waves + t * sp + i * 0.5;
+        var amp = (h * cfg.amp) * (0.4 + p);
+        var y = base + (p * h * cfg.spread) + Math.sin(ph) * amp * Math.sin(t * 0.3 + i);
+        if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+      }
+      ctx.stroke();
+    }
+  }
+
   function setup(canvas) {
     var card = canvas.closest(".lfc-card");
-    var variant = canvas.getAttribute("data-variant") || "signal";
+    var key = canvas.getAttribute("data-variant") || "calm";
+    var cfg = VARIANTS[key] || VARIANTS.calm;
     var ink = (card && card.classList.contains("lfc-card--paper")) ? "0,0,0" : "237,237,237";
     var ctx = canvas.getContext("2d");
     var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -25,9 +57,7 @@
     if (window.ResizeObserver) { new ResizeObserver(resize).observe(canvas); }
     else { window.addEventListener("resize", resize); }
 
-    var draw = RENDERERS[variant] || RENDERERS.signal;
-
-    if (reduce) { draw(ctx, w, h, 0, ink); return; }
+    if (reduce) { flow(ctx, w, h, 0, ink, cfg); return; }
 
     var running = true, t0 = performance.now();
     // Pause when the card scrolls out of view.
@@ -39,66 +69,11 @@
     }
     function loop(now) {
       if (!running) return;
-      draw(ctx, w, h, (now - t0) / 1000, ink);
+      flow(ctx, w, h, (now - t0) / 1000, ink, cfg);
       requestAnimationFrame(loop);
     }
     requestAnimationFrame(loop);
   }
-
-  var RENDERERS = {
-    // 01 — flowing signal lines sweeping across the lower half
-    signal: function (ctx, w, h, t, ink) {
-      ctx.clearRect(0, 0, w, h);
-      var lines = 7, baseY = h * 0.52;
-      for (var i = 0; i < lines; i++) {
-        var p = i / (lines - 1);
-        ctx.beginPath();
-        ctx.lineWidth = 1;
-        ctx.strokeStyle = "rgba(" + ink + "," + (0.07 + p * 0.16) + ")";
-        for (var x = 0; x <= w; x += 6) {
-          var ph = (x / w) * Math.PI * 2.2 + t * 0.6 + i * 0.5;
-          var amp = (h * 0.08) * (0.4 + p);
-          var y = baseY + (p * h * 0.34) + Math.sin(ph) * amp * Math.sin(t * 0.3 + i);
-          if (x === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-        }
-        ctx.stroke();
-      }
-    },
-
-    // 02 — a hand-tuned vector field: short segments rotating in a slow swirl
-    field: function (ctx, w, h, t, ink) {
-      ctx.clearRect(0, 0, w, h);
-      var step = 26, len = 9, cx = w * 0.5, cy = h * 0.66;
-      for (var y = h * 0.32; y < h; y += step) {
-        for (var x = step * 0.5; x < w; x += step) {
-          var dx = x - cx, dy = y - cy;
-          var dist = Math.sqrt(dx * dx + dy * dy);
-          var ang = Math.atan2(dy, dx) + Math.PI / 2 + Math.sin(dist * 0.012 - t * 0.5) * 0.9;
-          var fade = Math.max(0, Math.min(1, (y - h * 0.3) / (h * 0.5)));
-          ctx.beginPath();
-          ctx.lineWidth = 1.2;
-          ctx.strokeStyle = "rgba(" + ink + "," + (0.1 + fade * 0.22) + ")";
-          ctx.moveTo(x - Math.cos(ang) * len, y - Math.sin(ang) * len);
-          ctx.lineTo(x + Math.cos(ang) * len, y + Math.sin(ang) * len);
-          ctx.stroke();
-        }
-      }
-    },
-
-    // 03 — a drifting particle ribbon (Lissajous cloud) low on a black card
-    ribbon: function (ctx, w, h, t, ink) {
-      ctx.clearRect(0, 0, w, h);
-      var n = 150, cx = w * 0.5, cy = h * 0.64, rx = w * 0.34, ry = h * 0.2;
-      for (var i = 0; i < n; i++) {
-        var u = i / n * Math.PI * 2;
-        var x = cx + Math.sin(u * 3 + t * 0.4) * rx;
-        var y = cy + Math.sin(u * 2 + t * 0.3) * ry + Math.cos(u * 5 + t * 0.2) * (h * 0.04);
-        var a = 0.12 + 0.3 * (0.5 + 0.5 * Math.sin(u * 3 + t));
-        ctx.fillStyle = "rgba(" + ink + "," + a + ")";
-        ctx.fillRect(x, y, 1.6, 1.6);
-      }
-    }
-  };
 
   function init() {
     var cs = document.querySelectorAll(".lfc-card canvas");

@@ -1052,9 +1052,9 @@ echo "Docs: https://superdupersimple.com"
 <div class="sec" style="padding-left:0;padding-right:0">
 <h2>Living feature cards</h2>
 <section class="lfc">
-<article class="lfc-card lfc-card--paper"><canvas data-variant="signal"></canvas><div class="lfc-veil"></div><header class="lfc-header"><div class="lfc-index">01</div><h2 class="lfc-title" style="color:inherit;letter-spacing:-0.03em;text-transform:none">No<br>fees</h2><p class="lfc-copy">Dollars move. Gas disappears. Nothing to top up.</p></header></article>
-<article class="lfc-card lfc-card--slate"><canvas data-variant="field"></canvas><div class="lfc-veil"></div><header class="lfc-header"><div class="lfc-index">02</div><h2 class="lfc-title" style="color:inherit;letter-spacing:-0.03em;text-transform:none">Just<br>dollars</h2><p class="lfc-copy">One balance. One wallet. Nothing to explain.</p></header></article>
-<article class="lfc-card lfc-card--ink"><canvas data-variant="ribbon"></canvas><div class="lfc-veil"></div><header class="lfc-header"><div class="lfc-index">03</div><h2 class="lfc-title" style="color:inherit;letter-spacing:-0.03em;text-transform:none">Built for<br>agents</h2><p class="lfc-copy">Humans and agents share the same simple surface.</p></header></article>
+<article class="lfc-card lfc-card--paper"><canvas data-variant="calm"></canvas><div class="lfc-veil"></div><header class="lfc-header"><div class="lfc-index">01</div><h2 class="lfc-title" style="color:inherit;letter-spacing:-0.03em;text-transform:none">No<br>fees</h2><p class="lfc-copy">Dollars move. Gas disappears. Nothing to top up.</p></header></article>
+<article class="lfc-card lfc-card--slate"><canvas data-variant="weave"></canvas><div class="lfc-veil"></div><header class="lfc-header"><div class="lfc-index">02</div><h2 class="lfc-title" style="color:inherit;letter-spacing:-0.03em;text-transform:none">Just<br>dollars</h2><p class="lfc-copy">One balance. One wallet. Nothing to explain.</p></header></article>
+<article class="lfc-card lfc-card--ink"><canvas data-variant="stream"></canvas><div class="lfc-veil"></div><header class="lfc-header"><div class="lfc-index">03</div><h2 class="lfc-title" style="color:inherit;letter-spacing:-0.03em;text-transform:none">Built for<br>agents</h2><p class="lfc-copy">Humans and agents share the same simple surface.</p></header></article>
 </section>
 </div>
 
