@@ -14,8 +14,8 @@
     calm:    { lines: 7,  top: 0.50, spread: 0.36, waves: 2.2, speed: 0.55, amp: 0.085, min: 0.07, max: 0.22, hi: -1 },
     weave:   { lines: 10, top: 0.30, spread: 0.54, waves: 1.7, speed: 0.42, amp: 0.070, min: 0.05, max: 0.20, hi: -1 },
     stream:  { lines: 8,  top: 0.42, spread: 0.40, waves: 2.6, speed: 0.72, amp: 0.075, min: 0.05, max: 0.18, hi: 6 },
-    // Whisper-quiet field spanning the whole viewport behind every page.
-    ambient: { lines: 16, top: 0.05, spread: 0.90, waves: 2.0, speed: 0.30, amp: 0.045, min: 0.016, max: 0.055, hi: -1 }
+    // Quiet field spanning the whole viewport behind every page — felt, not loud.
+    ambient: { lines: 16, top: 0.05, spread: 0.90, waves: 2.0, speed: 0.30, amp: 0.045, min: 0.03, max: 0.09, hi: -1 }
   };
 
   function flow(ctx, w, h, t, ink, cfg) {
