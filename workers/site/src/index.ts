@@ -506,7 +506,7 @@ EIP-191 signed requests (bring your own key), and OAuth 2.1 for the MCP server.
 <div class="sec" style="padding-left:0;padding-right:0;border-top:1px solid var(--border);margin-top:32px">
 <h2>dev build</h2>
 <p>Latest features (including the Radius post-quantum testnet), less stable. Manual install:</p>
-<div class="cta-row"><a class="btn btn-ghost" href="https://github.com/superdupersimple/simple/releases/download/v0.9.14/simpleextension-0.9.14-chrome.zip">Download v0.9.14 (.zip)</a></div>
+<div class="cta-row"><a class="btn btn-ghost" href="https://github.com/superdupersimple/simple/releases/download/v0.9.15/simpleextension-0.9.15-chrome.zip">Download v0.9.15 (.zip)</a></div>
 <ol class="ol">
 <li>download the zip above</li>
 <li>go to <code>chrome://extensions</code></li>
@@ -571,7 +571,7 @@ simple --network testnet send 0xRecipient 0.01
 simple onboard --network testnet
 simple --network testnet balance
 simple --network testnet send &lt;to&gt; 0.01</pre>
-<p>Extension: install the <a class="link" href="/extension">dev build v0.9.14+</a> → Settings → <b>Testnet</b>. Same recovery phrase as mainnet; only the PQ smart account is shown on testnet.</p>
+<p>Extension: install the <a class="link" href="/extension">dev build v0.9.15+</a> → Settings → <b>Testnet</b>. Same recovery phrase as mainnet; only the PQ smart account is shown on testnet.</p>
 <p>MCP: point at <code>https://mcp-test.superdupersimple.com/mcp</code> (auth via <code>auth-test</code>).</p>
 
 <h3>hosts</h3>

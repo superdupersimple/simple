@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.9.15 — 2026-12-10
+
+dApp `eth_sendTransaction` works: sponsored UserOp from the Radius SimpleAccount (#197).
+
+Packages: Extension **v0.9.15**. 585 tests.
+
+### Extension
+- **`eth_sendTransaction`.** dApps can submit txs; Simple translates them into a paymaster-sponsored UserOp from the smart account (the funds account of record). Approval UI shows amount/recipient for SBC transfers.
+- **Relay allowlist honored.** Only SBC ERC-20 ops (`transfer` / `approve` / `permit` / …) are accepted; anything else gets a clear `4200` instead of a cryptic bundler 403.
+- **Live smoke.** Playwright dApp connect → approve → send → on-chain tx hash. Scripts: `scripts/smoke-eth-send-tx.mjs`, `scripts/smoke-send-userop-live.mjs`.
+
+### Distribution
+- Sideload zip: [v0.9.15](https://github.com/superdupersimple/simple/releases/tag/v0.9.15) · site `/extension` points at 0.9.15.
+- Chrome Web Store: upload `simpleextension-0.9.15-chrome.zip` to push auto-updates to store users.
+
+---
+
 ## 0.9.14 — 2026-12-09
 
 Post-quantum Radius testnet parity for humans (Chrome extension) and agents (CLI/SDK). One recovery phrase, two networks — real money on mainnet, ML-DSA-87 play money on testnet.

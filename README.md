@@ -180,12 +180,12 @@ cd workers/mcp && npx wrangler deploy
 ```bash
 cd packages/extension
 pnpm build              # → .output/chrome-mv3/
-pnpm zip                # → .output/simpleextension-0.9.14-chrome.zip
+pnpm zip                # → .output/simpleextension-0.9.15-chrome.zip
 ```
 
 Load unpacked in Chrome: `chrome://extensions` → Developer mode → Load unpacked → `.output/chrome-mv3/`
 
-Or grab the latest sideload build: [Extension v0.9.14](https://github.com/superdupersimple/simple/releases/tag/v0.9.14) · [superdupersimple.com/extension](https://superdupersimple.com/extension)
+Or grab the latest sideload build: [Extension v0.9.15](https://github.com/superdupersimple/simple/releases/tag/v0.9.15) · [superdupersimple.com/extension](https://superdupersimple.com/extension)
 
 ### CI
 
@@ -203,6 +203,8 @@ Every push runs tests + smoke checks automatically. Branch protection requires b
 - CSP: pinned origins, script-src 'self'
 
 ## Status
+
+**v0.9.15** — 585 tests. **dApp `eth_sendTransaction`** as a sponsored UserOp (#197). Sideload [Extension v0.9.15](https://github.com/superdupersimple/simple/releases/tag/v0.9.15).
 
 **v0.9.14** — 585 tests. **Post-quantum testnet for humans + agents.** Extension dual wallet (one phrase → mainnet ECDSA + testnet ML-DSA-87), network toggle without logout, 6-decimal testnet balances, on-chain Activity for PQ SA, dApp provider speaks testnet chainId/RPC. CLI `simple network` / `--network testnet`. Settle/swap testnet parity. Sideload [Extension v0.9.14](https://github.com/superdupersimple/simple/releases/tag/v0.9.14).
 
