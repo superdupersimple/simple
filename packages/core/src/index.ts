@@ -46,6 +46,21 @@ export {
   getMldsaAccountAddress,
   mldsaAccountCommitment,
 } from "./mldsa-account";
+export {
+  MLDSA_SETS,
+  ERC1271_MAGIC,
+  mldsaV2FactoryAbi,
+  mldsaV2AccountAbi,
+  generateMlDsaKeypair,
+  encodeV2CreateAccountCalldata,
+  encodeInitMLDSACalldata,
+  signV2UserOpHash,
+  erc1271Message,
+  signV2Erc1271,
+  verifyV2Erc1271,
+  createPqTypedDataSigner,
+  type MlDsaSet,
+} from "./mldsa-v2";
 
 export {
   PQ_GAS_CEILINGS,
