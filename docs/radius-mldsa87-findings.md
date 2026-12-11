@@ -300,6 +300,126 @@ and `/send` PQ-aware on mainnet (derive the ML-DSA SA, build/submit the sponsore
 UserOp with PQ gas ceilings), and surface the PQ account model in CLI/extension.
 The crypto, the paymaster, the relay, and the bundler are all proven.
 
+## ✅ F8 — ML-DSA-44 and ML-DSA-65 are live too (addresses found in Radius docs)
+
+**Status:** green · **Date:** 2026-12-10 · **Chains:** `72344` + `723487`
+
+Radius documents all three precompiles (docs.radiustech.xyz → Reference → ML-DSA precompile), same address on both nets:
+
+| Set | Address | pk / sig | Documented gas |
+|-----|---------|----------|----------------|
+| ML-DSA-44 | `0xD848510e37b683F272c9F78d059f04247b5aC376` | 1,312 / 2,420 B | 6,500 + 6/word |
+| ML-DSA-65 | `0x955A26C0040dCE3bab432D7BA987aEE9db98a4DA` | 1,952 / 3,309 B | 9,000 + 6/word |
+| ML-DSA-87 | `0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` | 2,592 / 4,627 B | 13,500 + 6/word |
+
+Battery per set, on **both** nets: 60 random valid + 60 random one-bit corruptions, a non-empty-context signature,
+a cross-variant signature (87 sig sent to the 44/65 address), and every NIST ACVP pure + HashML-DSA vector →
+**152/152 correct for each set on each net.** Resolves the "ask Radius for the 44/65 addresses" item below.
+
+## ✅ F9 — Conformance: NIST ACVP vectors + 829-case differential stress (both nets)
+
+**Status:** green · **Date:** 2026-12-10
+
+- **NIST ACVP** (usnistgov/ACVP-Server @ `c719d09`, ML-DSA-87 sigVer + keyGen): the precompile matched NIST on
+  30/30 external vectors on both nets — every context-bearing and HashML-DSA vector is correctly rejected (the
+  precompile is pure ML-DSA, empty context). `@noble/post-quantum@0.4.1` passes **55/55** (sigVer external +
+  internal, keyGen) — pass the context positionally (`verify(pk, msg, sig, ctx)`); an options object is ignored.
+- **Differential stress** (precompile on testnet + mainnet vs. a reference verifier): 400 random valid, 400 random
+  bit-flips anywhere in pk/sig/msg, messages 0 B → 64 KB, context strings, deterministic vs hedged signing,
+  all-zero/all-0xff keys and sigs, z forced out of range, and **6 malformed hint encodings** (non-zero padding,
+  count > ω, decreasing counts, swapped/duplicate indices) → **829/829 agree, 0 disagreements.** No signature
+  malleability observed.
+- **Interop:** same 32-byte seed → identical ML-DSA-87 public key in noble (JS) and dilithium-py (Python); each
+  verifies the other's signatures. A future library swap will not strand funds.
+- Gotcha for anyone using `dilithium-py` server-side: its `verify` is **not thread-safe** (false "invalid" under
+  concurrent threads; serial re-verify is correct).
+
+## ✅ F10 — Gas model: bytes, not crypto, set the price
+
+**Status:** green · **Date:** 2026-12-10 · **Chain:** testnet `72344`
+
+- Inside a contract the ML-DSA-87 precompile costs **~17.4k gas** (16k + ~1 gas/message byte incl. call
+  overhead) — **identical for valid, forged, malformed-hint, wrong-key and all-zero-key inputs** (no gas side
+  channel). Same numbers on mainnet.
+- Radius enforces the **EIP-7623 calldata floor** (~40 gas per non-zero byte): `eth_call` below it fails with
+  `gas floor (N) exceeds the gas limit`. A 7.2 KB `pk‖sig` alone pins a verification at ~308k — that floor *is*
+  the "~312k per transfer" everyone measured; the precompile is ~6% of it.
+- **Storing the public key once as contract code** (SSTORE2 / `EXTCODECOPY`, 5.4k to load) instead of shipping it
+  in every op: **311,200 → 207,300 gas (−33%)** per verification
+  ([key in calldata](https://testnet.radiustech.xyz/tx/0x603e276ebd37c1ffce2f6a71c323e5f5105dd924b70112a51e014742b89dc30f) ·
+  [key stored](https://testnet.radiustech.xyz/tx/0x42651151ee7438df2c354bc945e46269e9a5f4bbd68ac06a467f5b9c969ebc7a)). Radius's docs recommend
+  the same. The F2 note "storing the key would cost more" is not borne out.
+- **Batching doesn't amortize:** 8 and 24 ML-DSA UserOps in one `handleOps` cost ~300k *per op*
+  ([8 ops](https://testnet.radiustech.xyz/tx/0xa6f8adc8098da0e08103ce8048d0aefa63cd6330a9d68e5ea020b5c0fc58f243) ·
+  [24 ops, 186 KB tx](https://testnet.radiustech.xyz/tx/0x1b7cd56519ccff57bba3d25963ef77fe7604d7cadaff5d5fbfce170c8f4b3354)). Radius accepted
+  the 186 KB transaction (above the common 128 KB node limit).
+- **Throughput:** 20 back-to-back ML-DSA txs from one EOA confirmed ~100 ms apart, one per block, 1.8 s first →
+  last. The limit hit first was the public RPC's **HTTP 429** rate limit, not the chain.
+- A SBC `transfer` executed from a contract needs **>80k** gas on Radius (~85–100k) — size `callGasLimit` accordingly.
+
+## ✅ F11 — Edge behaviour & safety properties of the precompile
+
+**Status:** green · **Date:** 2026-12-10 · **Chains:** both (run as simulated contract creations — no deploys)
+
+| Probe | Result |
+|---|---|
+| STATICCALL with too little gas | call fails, **no return data** — never a false "valid" (contracts must require 32-byte output, as `MLDSAAccount` does) |
+| CALL / DELEGATECALL instead of STATICCALL | same verdicts |
+| pk‖sig‖msg boundary shifted by 1 byte | rejected |
+| Same UserOp on testnet vs mainnet | different `userOpHash` on both EntryPoints (`0x0000…da032`, `0xfA15…B04F`) → a testnet signature is rejected on mainnet even with the same mnemonic/key/SA address |
+| `eth_call` state overrides | **ignored** by Radius RPC (bundler simulators that inject code/balances via overrides won't work) |
+| `debug_traceCall`, `eth_supportedEntryPoints` | not supported (both nets) — standard ERC-7562 tracing bundlers can't run against the public RPC |
+
+## ⚠️ F12 — `MLDSAAccount` (v1) properties worth knowing
+
+**Status:** amber · **Date:** 2026-12-10
+
+1. **AA21 masks signature errors.** `validateUserOp` pays `missingAccountFunds` only on a *valid* signature, so a
+   bad signature on a self-funded op reports `AA21 didn't pay prefund`, not `AA24` (reproduced on a funded account
+   against the relay EntryPoint). Rejections are still correct; only the code is misleading. Sponsored ops
+   (paymaster pays) are unaffected.
+2. **Not upgradeable.** Existing PQ SAs can never gain ERC-1271, key rotation or a cheaper key layout — any
+   improvement means a new SA and moving funds.
+3. **No ERC-1271** → the x402 courier (0.9.16). Funds parked in the courier EOA are protected by **ECDSA only**,
+   i.e. outside the post-quantum guarantee. F13 shows the PQ SA can sign EIP-3009 itself.
+4. **No key rotation / recovery.**
+
+## ✅ F13 — MLDSAAccountV2 proven on testnet: cheaper, ERC-1271 x402, in-place migration
+
+**Status:** green · **Date:** 2026-12-10 · **Chain:** testnet `72344` · all via the relay EntryPoint `0xfA15…B04F`
+
+An account built from F10–F12 (any of 44/65/87; key stored once as code; prefund paid even on a bad signature so
+EntryPoint reports AA24; ERC-1271 with the signature bound to `hash ‖ account ‖ chainId`; UUPS-compatible):
+
+| Test | Result | tx |
+|---|---|---|
+| ML-DSA-44 wallet, first transfer | 262,318 gas (−24% vs ~344k) | [tx](https://testnet.radiustech.xyz/tx/0xac7745c0eed907b3822731c483f39f15ccaf57f0de2bed21d7a4d6af01f91897) |
+| ML-DSA-65 wallet, first transfer | 280,090 gas (−19%) | [tx](https://testnet.radiustech.xyz/tx/0xfa154abcb611a297f67ab02d0bb5b5609ff6125b6aeedae6da0c5987e5c6c090) |
+| ML-DSA-87 wallet (key stored), first transfer | 306,761 gas (−11%) | [tx](https://testnet.radiustech.xyz/tx/0xec04c9900a9d34effaa2b300f3b3450ccb98cfa342d6f4c314e2fd8b7d4f6d0d) |
+| Bit-flipped signature, each set | `AA24 signature error` | eth_call |
+| **PQ SA pays via EIP-3009 + ERC-1271** (relayer submits `transferWithAuthorization(…, bytes sig)`; SA pays no gas, no UserOp) | payee +$0.001 | [tx](https://testnet.radiustech.xyz/tx/0x55f51615018b1072ca276a5d40b282891a6469e74d07dac2c5612ed23a8db26b) |
+| SBC rejects: changed amount / sig bound to another account / expired / replay | `invalid signature` / `invalid signature` / `authorization is expired` / `authorization is used` | eth_call |
+| **Migration:** SA from the production ECDSA factory `0x7d8f…0b03` (byte-identical on both nets) used with ECDSA … | works | [tx](https://testnet.radiustech.xyz/tx/0x61ee1511b31b907ad07d5984f442b013e9d37895ba50bf65179f0921ddab3e43) |
+| … one ECDSA-signed UserOp: `execute(self, upgradeToAndCall(V2, initMLDSA(pk44)))` | same address, same funds, key stored | [tx](https://testnet.radiustech.xyz/tx/0xf938a1f38252bbb9793194a67e902035e28eef70e5c5896bec1d4a2e78472b63) |
+| … afterwards the old ECDSA key: signs a UserOp / calls `execute` / upgrades back | `AA24` / `not entrypoint` / `only self via proxy` | eth_call |
+| … the new ML-DSA key moves funds from the same SA | works (207,939 gas) | [tx](https://testnet.radiustech.xyz/tx/0x80a313ee99357ee53296bcdb447307a7b5f63157f0ae943bd158d2b53ef1d91d) |
+
+So every existing **ECDSA** mainnet SimpleAccount (UUPS) can become post-quantum **in place** with one signature —
+no new address, no fund movement. Also proven: a hybrid ECDSA+ML-DSA account (both required) with ML-DSA key
+rotation ([send](https://testnet.radiustech.xyz/tx/0x1f4fc91d128e907819e801d6acf433ff42a11094422ea2b5f117797ea1c548a8) ·
+[rotate](https://testnet.radiustech.xyz/tx/0xcce7bb16729291cfade31f7d4c6cae8147e7b678c8ab59965e363f80d91f9ac6)).
+
+## 📊 F14 — Mainnet PQ health, first ~4 h after the factory went live
+
+**Status:** info · **Date:** 2026-12-10 · read-only scan of `AccountCreated` (factory `0x6bD3…5CB8`) and
+`UserOperationEvent` (EntryPoint `0xfA15…B04F`)
+
+- **305** ML-DSA SAs created, **1,291** UserOps, median ~492k gas per sponsored op (PVG 300k included).
+- **43 failed (3.3%)**, across 12 SAs: 31 × `ERC20: transfer amount exceeds balance` (sponsored even though they
+  could not succeed — a pre-flight balance check in relay/CLI would save the paymaster the gas) and 12 ×
+  out-of-gas `executeBatch` (fixed since by #200).
+- Paymaster spend 0.79 RUSD total, 0.034 on the failed ops.
+
 ## Pending
 
 - Wire mainnet lighthouse drips + `/send` to the PQ account model (PQ gas
@@ -310,8 +430,12 @@ The crypto, the paymaster, the relay, and the bundler are all proven.
   for a mainnet `MLDSAAccountFactory` + public bundler that accepts ~7KB sigs?
 - **Update the conversion doc's mainnet status row** (`How to convert pre-ML-DSA-87
   wallets to PQ-ready`, Dec 9) — precompile is live on mainnet as of Dec 10.
-- Ask Radius for the **ML-DSA-44 / ML-DSA-65 precompile addresses** (live per the
-  testing overview, but not at EIP-8355 `0x11`–`0x14` or near the 87 address).
+- ~~Ask Radius for the ML-DSA-44 / ML-DSA-65 precompile addresses~~ — documented; see F8.
+- Testnet: the PQ `handleOps` submitter is Anvil account #0 (its key is public) and was down to ~0.003 RUSD;
+  `relay-test` returns a userOpHash for valid **and** bad-signature ops on existing SAs but never lands them, and
+  rejects first-deploy ops with `AA13`.
+- Ask Radius: ERC-1271 (`bytes` signature) settlement in the hosted x402 facilitator — the docs describe a 65-byte
+  `v,r,s` split; `@x402/evm` 2.32 already settles non-65-byte signatures via `transferWithAuthorization(…, bytes)`.
 
 Shipped 2026-12-09: #193 PQ swarm CLI · #194 Anvil submitter fallback ·
 #195 free `/report` on api-test (`X402_ENABLED=false`).
