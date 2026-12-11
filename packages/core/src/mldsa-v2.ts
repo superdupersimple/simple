@@ -128,6 +128,9 @@ export function verifyV2Erc1271(
  * A viem/radius-sdk compatible typed-data signer whose address is the PQ smart account.
  * radius-sdk's `createRadiusFetch` accepts any `{ address, signTypedData }` signer, and `@x402/evm`
  * settles non-65-byte signatures with `transferWithAuthorization(…, bytes)` → ERC-1271 on the SA.
+ * NOTE (2026-12-11, findings F15): Radius's *hosted* facilitator does not yet check ERC-1271 — its /verify
+ * returns "Invalid signature" for these, although SBC settles the identical signature on-chain. Until it does,
+ * self-settle (submit `transferWithAuthorization` yourself) or use an `@x402/evm`-based facilitator.
  */
 export function createPqTypedDataSigner(opts: { set: MlDsaSet; secretKey: Uint8Array; account: Address; chainId: number | bigint }) {
   const account = getAddress(opts.account);
