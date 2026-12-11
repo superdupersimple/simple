@@ -28,6 +28,7 @@ import {
   type UserOperation,
 } from "viem/account-abstraction";
 import { RADIUS_TESTNET, type RadiusNetwork } from "./networks.js";
+import { assertSendableSbc, classifyHandleOpsError, pqUserOpOutcome } from "./pq-outcome.js";
 import {
   generateMlDsa87Keypair,
   signUserOpHash,
@@ -260,6 +261,9 @@ export async function sendPqSbc(opts: {
     transport: http(rpc),
   });
 
+  // Refuse sends that can only fail (or move nothing) before spending the submitter's gas.
+  assertSendableSbc(await getPqBalance(opts.wallet.smartAccount, { rpc, net }), opts.amountRaw);
+
   const deployed = await isPqDeployed(opts.wallet.smartAccount, { rpc, net });
   const entryPoint = getAddress(net.entryPoint);
   const nonce = (await publicClient.readContract({
@@ -350,7 +354,14 @@ export async function sendPqSbc(opts: {
     });
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
-    if (/Exec Failed|insufficient funds|intrinsic gas|out of gas|replacement transaction underpriced/i.test(msg)) {
+    const kind = classifyHandleOpsError(msg);
+    if (kind === "nonce_conflict") {
+      throw new Error(
+        `Another send from submitter ${submitter.address} is still in flight (nonce conflict). ` +
+          `Nothing was sent — retry once it lands. Detail: ${msg.slice(0, 160)}`,
+      );
+    }
+    if (kind === "submitter_gas") {
       throw new Error(
         `PQ handleOps submitter ${submitter.address} cannot pay gas (need ~0.005+ RUSD native). ` +
           `Set TESTNET_SUBMITTER_KEY or fund an Anvil account. Detail: ${msg.slice(0, 160)}`,
@@ -362,6 +373,14 @@ export async function sendPqSbc(opts: {
   const receipt = await publicClient.waitForTransactionReceipt({ hash });
   if (receipt.status !== "success") {
     throw new Error(`handleOps reverted: ${hash}`);
+  }
+  // handleOps succeeds even when the UserOperation's call fails — check the UserOp itself.
+  const outcome = pqUserOpOutcome(receipt.logs, userOpHash, entryPoint);
+  if (!outcome.found) {
+    throw new Error(`handleOps landed but emitted no UserOperationEvent for ${userOpHash} (tx ${hash})`);
+  }
+  if (!outcome.success) {
+    throw new Error(`PQ UserOperation failed on-chain: ${outcome.revertReason} — nothing was sent (tx ${hash})`);
   }
 
   return {
