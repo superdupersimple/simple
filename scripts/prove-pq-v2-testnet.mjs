@@ -46,8 +46,10 @@ if (!MLDSA_SETS[SET]) throw new Error(`PQ_SET must be 44, 65 or 87`);
 const chain = defineChain({ id: CHAIN_ID, name: "Radius Testnet", nativeCurrency: { name: "RUSD", symbol: "RUSD", decimals: 18 }, rpcUrls: { default: { http: [RPC] } } });
 const pub = createPublicClient({ chain, transport: http(RPC) });
 if ((await pub.getChainId()) !== CHAIN_ID) throw new Error("RPC is not Radius testnet — refusing");
-const key = process.env.RADIUS_TEST_PK;
-if (!/^0x[0-9a-fA-F]{64}$/.test(key ?? "")) throw new Error("Set RADIUS_TEST_PK (testnet-only funder key) in this shell");
+const rawKey = (process.env.RADIUS_TEST_PK ?? "").trim();
+if (!rawKey) throw new Error("RADIUS_TEST_PK is not set in this shell (export it first; testnet-only funder key)");
+const key = rawKey.startsWith("0x") ? rawKey : `0x${rawKey}`; // accept with or without 0x, like eth-account
+if (!/^0x[0-9a-fA-F]{64}$/.test(key)) throw new Error("RADIUS_TEST_PK is set but is not a 32-byte hex key");
 const funder = privateKeyToAccount(key);
 const wallet = createWalletClient({ account: funder, chain, transport: http(RPC) });
 const gasPrice = await pub.getGasPrice();
