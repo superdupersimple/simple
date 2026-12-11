@@ -409,6 +409,18 @@ no new address, no fund movement. Also proven: a hybrid ECDSA+ML-DSA account (bo
 rotation ([send](https://testnet.radiustech.xyz/tx/0x1f4fc91d128e907819e801d6acf433ff42a11094422ea2b5f117797ea1c548a8) ·
 [rotate](https://testnet.radiustech.xyz/tx/0xcce7bb16729291cfade31f7d4c6cae8147e7b678c8ab59965e363f80d91f9ac6)).
 
+**Re-proved end to end from this repo's TypeScript** (`scripts/prove-pq-v2-testnet.mjs`, ML-DSA-44, 10/11 — the one
+miss is F15): implementation `0xDB23c12fa34F53F543da9b8B550C4EF673922F2b`, factory
+`0xDad4587D15EF42e849c08282d7bDC6C16353b0F9`.
+
+| Test | Result | tx |
+|---|---|---|
+| New SA deployed by its **first UserOp's initCode** (factory `createAccount`) + send | UserOp success, 705,961 gas | [tx](https://testnet.radiustech.xyz/tx/0x4790c9c822674dfff1d6fc5e8fce6d6c321c589e761b3959f4e8f36d13dbaed2) |
+| Steady-state send (UserOp `signature` = 2,420 B ML-DSA only) | **207,909 gas** (UserOp 169,115) — ~40% under v1's ~344k | [tx](https://testnet.radiustech.xyz/tx/0xed5237d386212db49afe94d34e68977bad6247e6a5feb3b479884cc9e559b5ee) |
+| Bit-flipped signature | `AA24 signature error` | eth_call |
+| `createPqTypedDataSigner` → `transferWithAuthorization(…, bytes)` relayed directly to SBC | merchant +$0.001 | [tx](https://testnet.radiustech.xyz/tx/0x855e49d737d30b69dcba776bb56f13df45c2832d9905a22533cc9abd76a1c676) |
+| Production-factory ECDSA SA → in-place upgrade → old key `AA24` / new ML-DSA key sends | all as above | [upgrade](https://testnet.radiustech.xyz/tx/0xf5ff2f6fa96925de397ea776539898c6aa50a9252057fd0ae8fe97106d0bc265) · [send](https://testnet.radiustech.xyz/tx/0x3736b3df673a95cd4e6a13b74bbd453075d729f3ad08fcfe0fda7c45321d1ea4) |
+
 ## 📊 F14 — Mainnet PQ health, first ~4 h after the factory went live
 
 **Status:** info · **Date:** 2026-12-10 · read-only scan of `AccountCreated` (factory `0x6bD3…5CB8`) and
@@ -419,6 +431,22 @@ rotation ([send](https://testnet.radiustech.xyz/tx/0x1f4fc91d128e907819e801d6acf
   could not succeed — a pre-flight balance check in relay/CLI would save the paymaster the gas) and 12 ×
   out-of-gas `executeBatch` (fixed since by #200).
 - Paymaster spend 0.79 RUSD total, 0.034 on the failed ops.
+
+## ⚠️ F15 — Radius's hosted x402 facilitator rejects smart-account (ERC-1271) signatures that SBC accepts
+
+**Status:** blocker for courier-free PQ x402 via the hosted facilitator · **Date:** 2026-12-11 · **Chain:** testnet `72344`
+
+The V2 SA from F13 signed one EIP-3009 `TransferWithAuthorization` (2,420-byte ML-DSA-44 signature, ERC-1271) and
+posted it to `https://facilitator.testnet.radiustech.xyz`:
+
+- `/verify` with the amount changed → `isValid:false, "Invalid signature"` (correct).
+- `/verify` with the **unchanged** payload → `isValid:false, "Invalid signature"`, `payer` = the SA.
+- The **same signature and authorization**, submitted straight to SBC as `transferWithAuthorization(…, bytes)`,
+  settled: [tx](https://testnet.radiustech.xyz/tx/0x855e49d737d30b69dcba776bb56f13df45c2832d9905a22533cc9abd76a1c676).
+
+So the signature is valid on-chain; the hosted facilitator only validates EOA (65-byte `v,r,s`) signatures, matching its
+docs. Until it calls `isValidSignature` (as open-source `@x402/evm` 2.32 already does for non-65-byte signatures), a PQ
+wallet paying x402 through Radius's facilitator still needs an ECDSA courier — or the merchant/relayer self-settles as above.
 
 ## Pending
 
@@ -434,8 +462,8 @@ rotation ([send](https://testnet.radiustech.xyz/tx/0x1f4fc91d128e907819e801d6acf
 - Testnet: the PQ `handleOps` submitter is Anvil account #0 (its key is public) and was down to ~0.003 RUSD;
   `relay-test` returns a userOpHash for valid **and** bad-signature ops on existing SAs but never lands them, and
   rejects first-deploy ops with `AA13`.
-- Ask Radius: ERC-1271 (`bytes` signature) settlement in the hosted x402 facilitator — the docs describe a 65-byte
-  `v,r,s` split; `@x402/evm` 2.32 already settles non-65-byte signatures via `transferWithAuthorization(…, bytes)`.
+- **Ask Radius: ERC-1271 (`bytes` signature) support in the hosted x402 facilitator** — confirmed missing on testnet
+  (F15): it rejects a PQ SA signature that SBC itself settles. `@x402/evm` 2.32 already handles this path.
 
 Shipped 2026-12-09: #193 PQ swarm CLI · #194 Anvil submitter fallback ·
 #195 free `/report` on api-test (`X402_ENABLED=false`).
