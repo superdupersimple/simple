@@ -1888,7 +1888,8 @@ app.get("/history/:eoa", async (c) => {
 
   try {
     // Resolve account-of-record pair first (path may be EOA or SA)
-    const LIGHTHOUSE_FUNDER_SA = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
+    // Base funder SA (account of record for faucet drips). Must match /health.funderSA.
+    const LIGHTHOUSE_FUNDER_SA = "0xcd86e7e0204d9dd8e90913bc2c50815c30765f2b";
     let ownerEoa = eoa;
     let holdingSa = eoa;
     const indexedOwner = await c.env.FUNDED.get(`sa:${eoa}`);

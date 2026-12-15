@@ -9,8 +9,9 @@
  * Uses the lighthouse prepare/execute flow — gasless, on-chain.
  *
  * EXPECTED BOUNTY EOA: 0x5e54388e6DF12733D31789f7C53D4de65823F80A
+ * Base holding SA:     0x6Ad3939C6925aF92D7951A4640571422651eF9d1
+ * Directory @bounty resolves to this EOA (treasury of record = BOUNTY_WALLET_KEY).
  * If the key derives to a different address, this script refuses to send.
- * Update the constant below when rotating the bounty wallet.
  */
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";

@@ -512,6 +512,39 @@ app.get("/services/agent/:address", async (c) => {
   return c.json({ ok: true, count: services.length, services });
 });
 
+/**
+ * Admin: set/overwrite a username mapping (including reserved names like @bounty).
+ * Auth: X-Admin-Key === DIRECTORY_SIGNING_KEY.
+ * Body: { username, walletAddress } — walletAddress is the destination EOA (or SA).
+ */
+app.post("/admin/set-name", async (c) => {
+  const adminKey = c.req.header("X-Admin-Key");
+  if (!adminKey || adminKey !== c.env.DIRECTORY_SIGNING_KEY) {
+    return c.json(
+      { type: "about:blank", title: "Forbidden", status: 403, detail: "Invalid admin key" },
+      403,
+    );
+  }
+  const body = await c.req.json<{ username?: string; walletAddress?: string }>().catch(() => null);
+  const username = body?.username?.toLowerCase().replace(/^@/, "");
+  const walletAddress = body?.walletAddress;
+  if (!username || !walletAddress || !/^0x[0-9a-fA-F]{40}$/.test(walletAddress)) {
+    return c.json(
+      { type: "about:blank", title: "Bad Request", status: 400, detail: "Need username + walletAddress" },
+      400,
+    );
+  }
+  const prev = await c.env.DIRECTORY.get(`name:${username}`);
+  if (prev && prev.toLowerCase() !== walletAddress.toLowerCase()) {
+    await c.env.DIRECTORY.delete(`addr:${prev.toLowerCase()}`);
+  }
+  await c.env.DIRECTORY.put(`name:${username}`, walletAddress);
+  await c.env.DIRECTORY.put(`addr:${walletAddress.toLowerCase()}`, username);
+  const holding = await resolveHoldingAddress(walletAddress, c.env, null);
+  await c.env.DIRECTORY.put(`addr:${holding}`, username);
+  return c.json({ ok: true, username, walletAddress, holding_address: holding, previous: prev });
+});
+
 // Admin: prune test/example/spam services
 app.post("/services/prune", async (c) => {
   const adminKey = c.req.header("X-Admin-Key");

@@ -53,8 +53,12 @@ const INFRA_ADDRESSES = new Set([
 ]);
 
 const SOLVER_ADDRESS = "0x75770a6c6746d8b5b1c82c149b61b5bbc3dedde5";
-const BOUNTY_SA = "0x179ed8a4cf4f23a52b585a38df473433d2557a10"; // @bounty wallet SA
-const LIGHTHOUSE_SA = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1"; // @lighthouse funder SA
+/** @bounty treasury SA on Base (derived from BOUNTY_WALLET_KEY / EXPECTED_BOUNTY_EOA). */
+const BOUNTY_SA = "0x6ad3939c6925af92d7951a4640571422651ef9d1";
+/** @lighthouse faucet funder SA on Base (matches /health.funderSA). */
+const LIGHTHOUSE_SA = "0xcd86e7e0204d9dd8e90913bc2c50815c30765f2b";
+/** Base mainnet SBC decimals. */
+const BASE_SBC_DECIMALS = 18;
 
 /** Placeholder counterparties from buggy lighthouse KV rows — never show these */
 const INVALID_COUNTERPARTIES = new Set(["sa", "unknown", ""]);
@@ -94,48 +98,42 @@ const SBC_TRANSFER_EVENT = parseAbiItem(
   "event Transfer(address indexed from, address indexed to, uint256 value)",
 );
 
-const radiusClient = createPublicClient({
-  chain: CHAINS.radius.chain,
-  transport: http(),
-});
-
 const baseClient = createPublicClient({
   chain: base,
   transport: http("https://mainnet.base.org"),
 });
 
-// ── On-chain log scanning (Radius) ──
+// ── On-chain log scanning (Base) ──
 
 /**
  * Scan recent SBC Transfer events on Base for a given address.
- * Radius block numbers are millisecond timestamps; eth_getLogs is capped at
- * ~1_000_000 ms (~16 min). Historical activity must come from Brale/lighthouse.
+ * eth_getLogs window is kept short (~2k blocks ≈ a few minutes on Base).
+ * Historical activity comes from lighthouse /history (+ Brale when available).
  */
-async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
+async function scanBaseLogs(address: Hex): Promise<ActivityItem[]> {
   try {
-    const currentBlock = await radiusClient.getBlockNumber();
-    // 900_000 ms ≈ 15 min — safe under the ~1M ms RPC range cap
-    const fromBlock = currentBlock - 900_000n;
-
+    const currentBlock = await baseClient.getBlockNumber();
+    const fromBlock = currentBlock > 2000n ? currentBlock - 2000n : 0n;
     const addrLower = address.toLowerCase() as Hex;
+    const sbc = CHAINS.base.sbc.address;
 
-    const inLogs = await radiusClient.getLogs({
-      address: CHAINS.radius.sbc.address,
-      event: SBC_TRANSFER_EVENT,
-      args: { to: addrLower },
-      fromBlock,
-      toBlock: currentBlock,
-    });
+    const [inLogs, outLogs] = await Promise.all([
+      baseClient.getLogs({
+        address: sbc,
+        event: SBC_TRANSFER_EVENT,
+        args: { to: addrLower },
+        fromBlock,
+        toBlock: currentBlock,
+      }),
+      baseClient.getLogs({
+        address: sbc,
+        event: SBC_TRANSFER_EVENT,
+        args: { from: addrLower },
+        fromBlock,
+        toBlock: currentBlock,
+      }),
+    ]);
 
-    const outLogs = await radiusClient.getLogs({
-      address: CHAINS.radius.sbc.address,
-      event: SBC_TRANSFER_EVENT,
-      args: { from: addrLower },
-      fromBlock,
-      toBlock: currentBlock,
-    });
-
-    // Batch-fetch block.timestamp (unix seconds) — not blockNumber-as-ms (#176)
     const blockTimestamps = new Map<bigint, bigint>();
     const uniqueBlocks = new Set<bigint>();
     for (const log of [...inLogs, ...outLogs]) {
@@ -144,7 +142,7 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
     await Promise.all(
       [...uniqueBlocks].map(async (bn) => {
         try {
-          const block = await radiusClient.getBlock({ blockNumber: bn });
+          const block = await baseClient.getBlock({ blockNumber: bn });
           blockTimestamps.set(bn, block.timestamp);
         } catch {
           /* leave missing */
@@ -155,10 +153,6 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
       if (bn != null && blockTimestamps.has(bn)) {
         return new Date(Number(blockTimestamps.get(bn)!) * 1000).toISOString();
       }
-      // Radius block numbers are already ms timestamps — usable fallback
-      if (bn != null && bn > 1_000_000_000_000n) {
-        return new Date(Number(bn)).toISOString();
-      }
       return new Date().toISOString();
     };
 
@@ -166,16 +160,16 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
 
     for (const log of inLogs) {
       if (!log.args.from || !log.args.value) continue;
-      const amt = formatRawAmount(log.args.value, 6);
+      const amt = formatRawAmount(log.args.value, BASE_SBC_DECIMALS);
       items.push({
         id: `${log.transactionHash}:${log.args.from}:${addrLower}:${log.args.value.toString()}`,
         type: "receive",
         amount: amt,
-        chain: "radius",
+        chain: "base",
         counterparty: log.args.from,
         txHash: log.transactionHash!,
         timestamp: tsFor(log.blockNumber),
-        detailUrl: `https://brale.network/tx/radius/sbc/${log.transactionHash}`,
+        detailUrl: `https://basescan.org/tx/${log.transactionHash}`,
         asset: "SBC",
         to: addrLower,
         source: "onchain",
@@ -184,16 +178,16 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
 
     for (const log of outLogs) {
       if (!log.args.to || !log.args.value) continue;
-      const amt = formatRawAmount(log.args.value, 6);
+      const amt = formatRawAmount(log.args.value, BASE_SBC_DECIMALS);
       items.push({
         id: `${log.transactionHash}:${addrLower}:${log.args.to}:${log.args.value.toString()}`,
         type: "send",
         amount: amt,
-        chain: "radius",
+        chain: "base",
         counterparty: log.args.to,
         txHash: log.transactionHash!,
         timestamp: tsFor(log.blockNumber),
-        detailUrl: `https://brale.network/tx/radius/sbc/${log.transactionHash}`,
+        detailUrl: `https://basescan.org/tx/${log.transactionHash}`,
         asset: "SBC",
         to: log.args.to.toLowerCase(),
         source: "onchain",
@@ -202,7 +196,7 @@ async function scanRadiusLogs(address: Hex): Promise<ActivityItem[]> {
 
     return items;
   } catch (e) {
-    console.warn("[Simple] Radius log scan failed:", (e as Error).message?.slice(0, 100));
+    console.warn("[Simple] Base log scan failed:", (e as Error).message?.slice(0, 100));
     return [];
   }
 }
@@ -333,21 +327,27 @@ async function fetchLighthouseHistory(address: Hex): Promise<ActivityItem[] | nu
           tx.from.toLowerCase() === address.toLowerCase()
             ? ("send" as const)
             : ("receive" as const);
-        // Lighthouse stores raw 6-dp units
-        const amt = formatRawAmount(tx.amount, 6);
+        const labeled = tx as LighthouseTx & { label?: string; counterparty?: string; amountUsd?: string };
+        // Prefer amountUsd when lighthouse already coalesced faucet legs (#202)
+        const amt = labeled.amountUsd
+          ? labeled.amountUsd.replace(/^\$/, "")
+          : formatRawAmount(tx.amount, BASE_SBC_DECIMALS);
         const to = tx.to.toLowerCase();
+        const counterparty =
+          labeled.counterparty ||
+          (tx.from.toLowerCase() === address.toLowerCase() ? tx.to : tx.from);
         return {
           id: `${tx.txHash}:${tx.from.toLowerCase()}:${to}:${tx.amount}`,
           type,
           amount: amt,
-          chain: "radius",
-          counterparty:
-            tx.from.toLowerCase() === address.toLowerCase() ? tx.to : tx.from,
+          chain: "base",
+          counterparty,
           txHash: tx.txHash,
           timestamp: tx.timestamp,
-          detailUrl: `https://brale.network/tx/radius/sbc/${tx.txHash}`,
+          detailUrl: tx.txHash.startsWith("0x") ? `https://basescan.org/tx/${tx.txHash}` : "",
           asset: "SBC",
           to,
+          label: labeled.label,
           source: "lighthouse" as const,
         };
       });
@@ -407,65 +407,55 @@ export async function getActivity(
     }
   }
 
-  // 2. On-chain logs (Radius — last ~16 min)
-  const scanPromises: Promise<ActivityItem[]>[] = [scanRadiusLogs(radiusAddress)];
-  if (radiusEoaAddress && radiusEoaAddress.toLowerCase() !== radiusAddress.toLowerCase()) {
-    scanPromises.push(scanRadiusLogs(radiusEoaAddress));
+  // 2. On-chain logs (Base — recent window)
+  const holding = radiusAddress; // holding SA (account of record)
+  const ownerEoa = radiusEoaAddress;
+  const scanPromises: Promise<ActivityItem[]>[] = [scanBaseLogs(holding)];
+  if (ownerEoa && ownerEoa.toLowerCase() !== holding.toLowerCase()) {
+    scanPromises.push(scanBaseLogs(ownerEoa));
+  }
+  if (baseAddress && baseAddress.toLowerCase() !== holding.toLowerCase() && baseAddress.toLowerCase() !== ownerEoa?.toLowerCase()) {
+    scanPromises.push(scanBaseLogs(baseAddress));
   }
   const scanResults = await Promise.all(scanPromises);
   for (const items of scanResults) {
     for (const item of items) mergeItem(all, item);
   }
 
-  // 3. Lighthouse history — once, via EOA when known (account-of-record view).
-  // Fetching both EOA + SA double-counted faucet after /history collapsed legs.
+  // 3. Lighthouse history — once via EOA when known (already coalesces faucet 70/30).
   const historyAddr =
-    radiusEoaAddress && radiusEoaAddress.toLowerCase() !== radiusAddress.toLowerCase()
-      ? radiusEoaAddress
-      : radiusAddress;
+    ownerEoa && ownerEoa.toLowerCase() !== holding.toLowerCase() ? ownerEoa : holding;
   const lighthouseHistory = await fetchLighthouseHistory(historyAddr);
   if (lighthouseHistory) {
     for (const item of lighthouseHistory) mergeItem(all, item);
   }
 
-  // 4. Brale API (authoritative for historical amounts)
-  const [braleRadius, braleBase] = await Promise.all([
-    fetchBraleActivity("radius", radiusAddress),
-    // Only fetch Base for a real Base address — never the Radius EOA (#174)
-    baseAddress &&
-    baseAddress.toLowerCase() !== radiusAddress.toLowerCase() &&
-    baseAddress.toLowerCase() !== radiusEoaAddress?.toLowerCase()
-      ? fetchBraleActivity("base", baseAddress)
-      : Promise.resolve(null),
-  ]);
-
-  if (braleRadius) {
-    for (const item of braleRadius) mergeItem(all, item);
-  }
+  // 4. Brale API (optional historical; Base transfer_type)
+  const braleBase = await fetchBraleActivity("base", holding);
   if (braleBase) {
     for (const item of braleBase) mergeItem(all, item);
   }
 
   const ownAddresses = new Set<string>();
-  ownAddresses.add(radiusAddress.toLowerCase());
-  if (radiusEoaAddress) ownAddresses.add(radiusEoaAddress.toLowerCase());
+  ownAddresses.add(holding.toLowerCase());
+  if (ownerEoa) ownAddresses.add(ownerEoa.toLowerCase());
 
   const visible: ActivityItem[] = [];
   for (const item of all.values()) {
     const cp = item.counterparty.toLowerCase();
 
-    if (item.chain === "base") continue;
+    // Home chain is Base — drop retired Radius rows
+    if (item.chain === "radius") continue;
     if (INVALID_COUNTERPARTIES.has(cp)) continue;
     if (item.type === "send" && INFRA_ADDRESSES.has(cp)) continue;
     if (ownAddresses.has(cp)) continue;
 
     if (item.type === "receive" && cp === SOLVER_ADDRESS) {
-      // Base/cross-chain settle fill → credits the Radius SA (account of record)
       visible.push({
         ...item,
         counterparty: "Deposit",
         label: "Deposit",
-        to: radiusAddress.toLowerCase(),
+        to: holding.toLowerCase(),
       });
       continue;
     }
@@ -481,9 +471,8 @@ export async function getActivity(
     visible.push(item);
   }
 
-  // SA = account of record: collapse faucet 70/30 into one Funded line on the
-  // holding address so Activity matches the single balance users watch.
-  const coalesced = coalesceFaucetToHoldingAddress(visible, radiusAddress);
+  // SA = account of record: collapse faucet 70/30 into one Funded / Welcome funds line
+  const coalesced = coalesceFaucetToHoldingAddress(visible, holding);
 
   coalesced.sort((a, b) => {
     return new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime();
@@ -493,10 +482,10 @@ export async function getActivity(
 }
 
 /**
- * Faucet drips $0.007→SA + $0.003→EOA in one tx. For display, that's one
- * "Funded $0.01" on the holding address — not two plumbing legs.
+ * Faucet drips ~70%→SA + ~30%→EOA in one tx. For display, that's one
+ * "Funded $0.01" / Welcome funds on the holding address — not two plumbing legs (#202).
  */
-function coalesceFaucetToHoldingAddress(
+export function coalesceFaucetToHoldingAddress(
   items: ActivityItem[],
   holdingAddress: Hex,
 ): ActivityItem[] {

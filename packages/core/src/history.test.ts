@@ -14,7 +14,7 @@ vi.mock("viem", async (importOriginal) => {
   };
 });
 
-// Mock global fetch to prevent real Brale API calls
+// Mock global fetch to prevent real Brale / lighthouse API calls
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
   globalThis.fetch = vi.fn(async () => new Response(JSON.stringify({ data: { transactions: [] } }), { status: 200 }));
@@ -78,15 +78,16 @@ describe("formatActivityAmount", () => {
 describe("getActivity filtering", () => {
   const SOLVER = "0x75770a6c6746d8b5b1c82c149b61b5bbc3dedde5";
   const ESCROW_BASE = "0x4f0c8045479dd9163977f3511c11a13d0dd666da";
-  const ESCROW_RADIUS = "0xd6b99696c2a1363b30b47b850027d38fe177fc55";
   const USER = "0x1234567890123456789012345678901234567890";
+  const HOLDING = "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742";
+  const LIGHTHOUSE = "0xcd86e7e0204d9dd8e90913bc2c50815c30765f2b";
 
   function makeItem(overrides: Partial<ActivityItem>): ActivityItem {
     return {
       id: `0x${Math.random().toString(16).slice(2)}`,
       type: "receive",
       amount: "1.00",
-      chain: "radius",
+      chain: "base",
       counterparty: USER,
       txHash: "0xabc",
       timestamp: new Date().toISOString(),
@@ -96,19 +97,15 @@ describe("getActivity filtering", () => {
     };
   }
 
-  it("hides all Base activity", async () => {
+  it("drops retired Radius rows (home chain is Base)", async () => {
     const { getActivity } = await import("./history");
-    const baseItem = makeItem({ chain: "base", type: "receive" });
+    const baseItem = makeItem({ chain: "base", type: "receive", txHash: "0xbase" });
     const radiusItem = makeItem({ chain: "radius", type: "receive", txHash: "0xrad" });
 
-    const result = await getActivity(
-      "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742",
-      undefined,
-      [baseItem, radiusItem],
-    );
+    const result = await getActivity(HOLDING as `0x${string}`, undefined, [baseItem, radiusItem]);
 
     expect(result).toHaveLength(1);
-    expect(result[0].chain).toBe("radius");
+    expect(result[0]!.chain).toBe("base");
   });
 
   it("hides sends to infrastructure addresses", async () => {
@@ -124,14 +121,10 @@ describe("getActivity filtering", () => {
       txHash: "0xnorm",
     });
 
-    const result = await getActivity(
-      "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742",
-      undefined,
-      [escrowSend, normalSend],
-    );
+    const result = await getActivity(HOLDING as `0x${string}`, undefined, [escrowSend, normalSend]);
 
     expect(result).toHaveLength(1);
-    expect(result[0].counterparty).toBe(USER);
+    expect(result[0]!.counterparty).toBe(USER);
   });
 
   it("relabels solver fills as Deposit", async () => {
@@ -141,28 +134,20 @@ describe("getActivity filtering", () => {
       counterparty: SOLVER,
     });
 
-    const result = await getActivity(
-      "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742",
-      undefined,
-      [solverFill],
-    );
+    const result = await getActivity(HOLDING as `0x${string}`, undefined, [solverFill]);
 
     expect(result).toHaveLength(1);
-    expect(result[0].counterparty).toBe("Deposit");
+    expect(result[0]!.counterparty).toBe("Deposit");
   });
 
   it("preserves receives from infrastructure (not hidden)", async () => {
     const { getActivity } = await import("./history");
     const escrowReceive = makeItem({
       type: "receive",
-      counterparty: ESCROW_RADIUS,
+      counterparty: ESCROW_BASE,
     });
 
-    const result = await getActivity(
-      "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742",
-      undefined,
-      [escrowReceive],
-    );
+    const result = await getActivity(HOLDING as `0x${string}`, undefined, [escrowReceive]);
 
     expect(result).toHaveLength(1);
   });
@@ -180,35 +165,26 @@ describe("getActivity filtering", () => {
       timestamp: "2026-11-25T00:00:00Z",
     });
 
-    const result = await getActivity(
-      "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742",
-      undefined,
-      [older, newer],
-    );
+    const result = await getActivity(HOLDING as `0x${string}`, undefined, [older, newer]);
 
-    expect(result[0].id).toBe("0xnew");
-    expect(result[1].id).toBe("0xold");
+    expect(result[0]!.id).toBe("0xnew");
+    expect(result[1]!.id).toBe("0xold");
   });
 
   it("deduplicates by transfer leg", async () => {
     const { getActivity } = await import("./history");
-    const item1 = makeItem({ id: "0xsame", txHash: "0xsame", to: "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742" });
-    const item2 = makeItem({ id: "0xsame", txHash: "0xsame", amount: "2.00", to: "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742" });
+    const item1 = makeItem({ id: "0xsame", txHash: "0xsame", to: HOLDING });
+    const item2 = makeItem({ id: "0xsame", txHash: "0xsame", amount: "2.00", to: HOLDING });
 
-    const result = await getActivity(
-      "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742",
-      undefined,
-      [item1, item2],
-    );
+    const result = await getActivity(HOLDING as `0x${string}`, undefined, [item1, item2]);
 
     expect(result).toHaveLength(1);
   });
 
   it("collapses faucet 70/30 into one Funded on holding SA (account of record)", async () => {
     const { getActivity } = await import("./history");
-    const LIGHTHOUSE = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
     const eoa = "0x1234567890123456789012345678901234567890";
-    const sa = "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742";
+    const sa = HOLDING;
     const txHash = "0xa376926ec0f369579ec72517ed0b546da457355e81974b25e0d3a574f7a96d7d";
 
     const saLeg = makeItem({
@@ -232,10 +208,10 @@ describe("getActivity filtering", () => {
 
     const result = await getActivity(sa as `0x${string}`, undefined, [saLeg, eoaLeg], eoa as `0x${string}`);
     expect(result).toHaveLength(1);
-    expect(result[0].label).toBe("Funded");
-    expect(result[0].counterparty).toBe("Faucet");
-    expect(result[0].amount).toBe("0.01");
-    expect(result[0].to).toBe(sa);
+    expect(result[0]!.label).toBe("Funded");
+    expect(result[0]!.counterparty).toBe("Faucet");
+    expect(result[0]!.amount).toBe("0.01");
+    expect(result[0]!.to).toBe(sa);
   });
 
   it("Brale amount_raw overwrites corrupt chrome.storage cache (#174)", async () => {
@@ -264,15 +240,15 @@ describe("getActivity filtering", () => {
               transactions: [
                 {
                   hash: txHash,
-                  transfer_type: "radius",
+                  transfer_type: "base",
                   value_type: "SBC",
                   direction: "in",
                   amount: "5",
-                  amount_raw: "5000000",
-                  decimals: 6,
+                  amount_raw: "5000000000000000000",
+                  decimals: 18,
                   counterparty: from,
                   block_timestamp: "2026-12-08T19:36:41.032Z",
-                  detail_url: `/tx/radius/sbc/${txHash}`,
+                  detail_url: `/tx/base/sbc/${txHash}`,
                 },
               ],
             },
@@ -299,11 +275,7 @@ describe("getActivity filtering", () => {
       txHash: "0xbadsa",
       amount: "1.00",
     });
-    const result = await getActivity(
-      "0x52b6ce2a3c8e9ba0080dea0e06c5ef1cfc4e7742",
-      undefined,
-      [bad],
-    );
+    const result = await getActivity(HOLDING as `0x${string}`, undefined, [bad]);
     expect(result).toHaveLength(0);
   });
 });

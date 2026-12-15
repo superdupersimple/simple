@@ -4281,7 +4281,7 @@ describe("History — on-chain fallback (#45)", { timeout: 15_000 }, () => {
     const env = makeEnv();
     const eoa = "0x1234567890abcdef1234567890abcdef12345678";
     const sa = "0x9999999999999999999999999999999999999999"; // mockGetAddress default
-    const funder = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
+    const funder = "0xcd86e7e0204d9dd8e90913bc2c50815c30765f2b"; // Base funder SA
     const txHash = "0xa376926ec0f369579ec72517ed0b546da457355e81974b25e0d3a574f7a96d7d";
     mockGetAddress.mockResolvedValue(sa);
     // Pre-seed KV with both faucet legs (same txHash, different `to`)

@@ -83,6 +83,8 @@ This is separate from `@lighthouse` (which funds new agent onboarding). `@simple
 - `@lighthouse` — faucet. Funds new agents with $0.01 each.
 - `@simple` — gas sponsor. Converts donations into paymaster gas for everyone.
 - `@bounty` — treasury. Pays bounties to reporters and fixers.
+  - EOA `0x5e54388e6DF12733D31789f7C53D4de65823F80A` (= `BOUNTY_WALLET_KEY`)
+  - Holding SA `0x6Ad3939C6925aF92D7951A4640571422651eF9d1`
 
 Check the gas sponsor status: `https://sponsor.superdupersimple.com/status`
 
