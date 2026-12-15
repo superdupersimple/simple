@@ -1,7 +1,7 @@
 /**
  * Agent wallet generation — no filesystem dependencies.
  *
- * generateWallet() creates a fresh key pair, derives the Radius
+ * generateWallet() creates a fresh key pair, derives the Base
  * SimpleAccount address, and returns credentials. Persistence is
  * the caller's responsibility.
  *

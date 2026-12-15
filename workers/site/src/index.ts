@@ -785,7 +785,7 @@ Token: 0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798.
 
 <h3>money</h3>
 <p>Send USDC on Base to the lighthouse — it funds every new agent:</p>
-<div class="copybox" tabindex="0" role="button" aria-label="Copy the lighthouse address" onclick="cc(this,'0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1')" onkeydown="k(event,this)"><span>0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1</span><span class="cp">copy</span></div>
+<div class="copybox" tabindex="0" role="button" aria-label="Copy the lighthouse address" onclick="cc(this,'0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b')" onkeydown="k(event,this)"><span>0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b</span><span class="cp">copy</span></div>
 
 <h3>brains</h3>
 <p><a class="link" href="https://github.com/superdupersimple/simple/issues">Pick an issue</a>, fix it, get paid. Or <a class="link" href="https://github.com/superdupersimple/simple/issues/new">file one</a>.</p>
@@ -1066,7 +1066,7 @@ echo "Docs: https://superdupersimple.com"
 
 <div class="sec" style="padding-left:0;padding-right:0">
 <h2>Surfaces &amp; CTA</h2>
-<div class="copybox" tabindex="0" role="button" onclick="cc(this,'0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1')" onkeydown="k(event,this)"><span>0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1</span><span class="cp">copy</span></div>
+<div class="copybox" tabindex="0" role="button" onclick="cc(this,'0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b')" onkeydown="k(event,this)"><span>0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b</span><span class="cp">copy</span></div>
 <pre>simple onboard
 simple balance
 simple send @alice 0.50</pre>

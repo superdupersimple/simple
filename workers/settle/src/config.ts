@@ -28,8 +28,9 @@ export type SettleNetworkConfig = {
   baseRpcs: readonly string[];
   baseEntryPoint: Hex;
   baseSaFactory: Hex;
-  /** ECDSA SimpleAccount factory on Radius — mainnet only. Testnet uses PQ SAs. */
+  /** @deprecated Radius destination removed — same-chain Base only. */
   radiusFactory?: Hex;
+  /** @deprecated Always equals baseChainId (Base-only settle). */
   radiusChainId: number;
   gasless: boolean;
   tokens: readonly SettleableToken[];
@@ -50,8 +51,8 @@ export const MAINNET_SETTLE: SettleNetworkConfig = {
   ],
   baseEntryPoint: EP,
   baseSaFactory: BASE_SA_FACTORY,
-  radiusFactory: "0x7d8fB3E53d345601a02C3214e314f28668510b03",
-  radiusChainId: 723487,
+  radiusFactory: undefined,
+  radiusChainId: 8453,
   gasless: true,
   tokens: [
     {
@@ -79,9 +80,8 @@ export const TESTNET_SETTLE: SettleNetworkConfig = {
   baseRpcs: ["https://sepolia.base.org", "https://base-sepolia-rpc.publicnode.com"],
   baseEntryPoint: EP,
   baseSaFactory: BASE_SA_FACTORY,
-  // PQ ML-DSA factory can't be derived from EOA alone — clients pass radiusAddress.
   radiusFactory: undefined,
-  radiusChainId: 72344,
+  radiusChainId: 84532,
   gasless: false,
   tokens: [
     {

@@ -1,5 +1,8 @@
 # Simple — Brain
 
+> **Home chain is Base (8453).** Historical Radius / ML-DSA notes below are archival context from the migration. Do not treat Radius as a live product path. See `docs/networks.md` and `docs/archive/`.
+
+
 Everything we've learned, so we don't learn it twice. Updated as we go.
 
 ## Grooming Principles (established 2026-12-01)

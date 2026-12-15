@@ -29,7 +29,7 @@ const BASE_RPC = "https://mainnet.base.org";
 
 /**
  * Normalize a relay URL to the home-chain (Base) RPC path. Callers historically
- * passed `.../rpc/radius`; the home chain is Base now, so route to `/rpc/base`.
+ * normalize legacy `.../rpc/radius` paths to `/rpc/base`.
  */
 function homeRelayUrl(relayUrl: string): string {
   return relayUrl.replace(/\/rpc\/radius$/, "/rpc/base");

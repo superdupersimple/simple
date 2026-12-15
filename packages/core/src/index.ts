@@ -1,6 +1,8 @@
 export { radius, CHAINS, HOME_CHAIN, RECEIVE_ASSETS, type ChainKey } from "./chains";
 
 export {
+  MAINNET,
+  TESTNET,
   RADIUS_MAINNET,
   RADIUS_TESTNET,
   NETWORKS,
@@ -12,11 +14,14 @@ export {
   baseSettleFor,
   isRealMoney,
   isPostQuantum,
+  factoryFor,
   mldsaFactoryFor,
   networkLabel,
   networkBadge,
   explorerAddressLink,
   explorerTxLink,
+  type SimpleNetwork,
+  type NetworkName,
   type RadiusNetwork,
   type RadiusNetworkName,
   type Services,

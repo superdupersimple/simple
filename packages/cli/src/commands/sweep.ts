@@ -9,6 +9,7 @@ import { LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
 import { privateKeyToAccount } from "viem/accounts";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
+import { resolveCliNetwork, formatSbcUsd } from "../network.js";
 import type { Hex } from "viem";
 
 export async function sweep(args: string[]): Promise<void> {
@@ -88,7 +89,7 @@ export async function sweep(args: string[]): Promise<void> {
       const result = await sweepEoaToSa(creds!);
       if (result.confirmed) {
         succeed(json, { swept: true, amount: result.amount.toString(), txHash: result.txHash, method: "eip3009" });
-        console.log(`\n✅ Swept $${(Number(result.amount) / 1e6).toFixed(4)} EOA → SA (EIP-3009 fallback)`);
+        console.log(`\n✅ Swept ${formatSbcUsd(result.amount, resolveCliNetwork(args))} EOA → SA (EIP-3009 fallback)`);
         if (result.txHash) console.log(`   Tx: ${result.txHash}`);
         return;
       }
@@ -115,8 +116,8 @@ export async function sweep(args: string[]): Promise<void> {
 
   if (!submit.ok) fail(json, submit.reason ?? "Submit failed");
 
-  const amt = submit.amount ? `$${(Number(submit.amount) / 1e6).toFixed(4)}` : "";
+  const amt = submit.amount ? ` ${formatSbcUsd(submit.amount, resolveCliNetwork(args))}` : "";
   succeed(json, { swept: true, amount: submit.amount, txHash: submit.txHash, method: "lighthouse" });
-  console.log(`\n✅ Swept${amt ? ` ${amt}` : ""} EOA → SA`);
+  console.log(`\n✅ Swept${amt || ""} EOA → SA`);
   if (submit.txHash) console.log(`   Tx: ${submit.txHash}`);
 }

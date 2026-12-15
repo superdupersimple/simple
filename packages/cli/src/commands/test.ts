@@ -14,8 +14,12 @@ import { parseArgs } from "node:util";
 import { LIGHTHOUSE_URL, DIRECTORY_URL } from "@s-i-m-p-l-e/agent";
 import { privateKeyToAccount } from "viem/accounts";
 import { resolveStore, loadCredentials } from "../store.js";
+import { resolveCliNetwork, formatSbcUsd } from "../network.js";
 import { onboard } from "./onboard.js";
 import type { Hex } from "viem";
+
+/** Base mainnet lighthouse funder SA (not the retired Radius address). */
+const FUNDER_SA = "0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b";
 
 interface StepResult {
   step: number;
@@ -142,7 +146,11 @@ export async function test(args: string[]): Promise<void> {
     if (bountiesRes?.bounties) discoveries.push(`${bountiesRes.bounties.length} bounties`);
     if (peersRes?.count != null) discoveries.push(`${peersRes.count} peers`);
     if (servicesRes?.count != null) discoveries.push(`${servicesRes.count} services`);
-    if (healthRes?.balance) discoveries.push(`pool: $${(Number(healthRes.balance) / 1e6).toFixed(2)}`);
+    if ((healthRes as { balanceUsd?: string } | null)?.balanceUsd) {
+      discoveries.push(`pool: ${(healthRes as { balanceUsd: string }).balanceUsd}`);
+    } else if (healthRes?.balance) {
+      discoveries.push(`pool: ${formatSbcUsd(healthRes.balance, resolveCliNetwork(args), 2)}`);
+    }
 
     if (!json) console.log(`   Found: ${discoveries.join(", ")}`);
     results.push({ step: 3, name: "Discover", ok: discoveries.length > 0, detail: discoveries.join(", "), ms: Date.now() - t0 });
@@ -152,7 +160,6 @@ export async function test(args: string[]): Promise<void> {
 
   // Step 4: Send ($0.001 to lighthouse funder — safe recipient).
   // ECDSA wallets use /send/prepare → sign → /send/execute.
-  const FUNDER_SA = "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1";
   t0 = Date.now();
   if (!json) console.log("\n4️⃣  Send $0.001...");
   let sendTx: string | null = null;

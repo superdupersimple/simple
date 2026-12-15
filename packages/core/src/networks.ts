@@ -12,9 +12,7 @@
  * service URLs. Clients must never hardcode a lighthouse/relay URL — always go
  * through `servicesFor(net)`.
  *
- * Radius has been removed as a home chain (it is being decommissioned). Nothing
- * routes to Radius; see `radius-block.ts`. The type/export names retain their
- * historical spelling (`RadiusNetwork`, `RADIUS_MAINNET`) pending a rename.
+ * Radius is not a home chain. Destination denylist lives in `radius-block.ts`.
  *
  * SAFETY: `resolveNetwork()` is fail-closed to **mainnet**. Testnet must be
  * requested explicitly (CLI `--network testnet`, `SIMPLE_NETWORK=testnet`, a
@@ -22,10 +20,12 @@
  * silently drops a production user onto testnet.
  */
 
-export type RadiusNetworkName = "mainnet" | "testnet";
+export type NetworkName = "mainnet" | "testnet";
+/** @deprecated Use NetworkName */
+export type RadiusNetworkName = NetworkName;
 
 /** Simple Worker service URLs for a network. Directory is per-network here so
- * testnet `@names` resolve to PQ SAs without colliding with mainnet. */
+ * testnet `@names` resolve without colliding with mainnet. */
 export interface Services {
   readonly lighthouse: string;
   readonly relay: string;
@@ -33,7 +33,7 @@ export interface Services {
   readonly mcp: string;
   readonly auth: string;
   readonly site: string;
-  /** Base → Radius settle worker. */
+  /** Same-chain / deposit settle worker. */
   readonly settle: string;
   /** Brale swap.stablecoin.xyz host for this net (mainnet vs testnet UI). */
   readonly swap: string;
@@ -49,9 +49,7 @@ export interface BasePermitToken {
 }
 
 /**
- * Base (EVM origin) profile used for cross-chain settle via Brale swap.
- * Mainnet = Base 8453 + swap.stablecoin.xyz.
- * Testnet = Base Sepolia 84532 + better-intents-ui-testnet (Brale swap testnet).
+ * Base token / RPC profile (USDC + SBC) for deposits and swap surfaces.
  */
 export interface BaseSettleProfile {
   readonly chainId: number;
@@ -66,45 +64,39 @@ export interface BaseSettleProfile {
   readonly tokens: readonly BasePermitToken[];
 }
 
-/** Full on-chain + service profile for one Radius network. */
-export interface RadiusNetwork {
-  readonly name: RadiusNetworkName;
+/** Full on-chain + service profile for one Simple network. */
+export interface SimpleNetwork {
+  readonly name: NetworkName;
   readonly chainId: number;
   readonly chainIdHex: string;
   readonly rpc: string;
   readonly explorer: string;
-  /** SBC dollar token (6 decimals on Radius). */
+  /** SBC dollar token (18dp Base mainnet / 6dp Sepolia). */
   readonly sbc: `0x${string}`;
   readonly sbcDecimals: number;
-  /** ERC-4337 EntryPoint. Mainnet = custom; testnet = canonical v0.7. */
+  /** ERC-4337 EntryPoint v0.7 (canonical on Base). */
   readonly entryPoint: `0x${string}`;
-  /** Legacy ECDSA SimpleAccount factory. Mainnet = the original factory that
-   * existing ECDSA wallets were created with (kept so they keep working).
-   * Testnet historically pointed `factory` at the ML-DSA factory. */
+  /** permissionless SimpleAccount factory. */
   readonly factory?: `0x${string}`;
-  /** ML-DSA-87 account factory (CREATE2, bound to `entryPoint`). This is the
-   * factory NEW wallets use when `accountModel === "mldsa87"`. Mainnet value
-   * deployed 2026-12-10 (see docs/radius-mldsa87-findings.md F6/F7). */
-  readonly mldsaFactory?: `0x${string}`;
-  /** Paymaster deposit account (mainnet sponsored path). */
+
+  /** Optional paymaster deposit account (monitoring). */
   readonly paymaster?: `0x${string}`;
-  /** Radius ML-DSA-87 verification precompile. Live on testnet AND mainnet at
-   * the same address (confirmed 2026-12-10 — see docs/radius-mldsa87-findings.md F4).
-   * Presence of the precompile ≠ PQ product path: mainnet still needs a PQ
-   * factory + bundler before `accountModel` can flip. */
-  readonly mldsaPrecompile?: `0x${string}`;
-  /** Account model exposed to the product on this network. */
-  readonly accountModel: "ecdsa-simple" | "mldsa87";
-  /** Legacy (type-0) gas required? Radius rejects EIP-1559. */
+
+  /** Account model — Base is ECDSA SimpleAccount only. */
+  readonly accountModel: "ecdsa-simple";
+  /** Prefer legacy (type-0) gas txs. Always false on Base. */
   readonly legacyGas: boolean;
   /** Whether this network moves real money. */
   readonly realMoney: boolean;
   readonly services: Services;
-  /** Cross-chain Base → Radius settle / swap.stablecoin.xyz profile. */
+  /** Base deposit / swap token profile. */
   readonly baseSettle: BaseSettleProfile;
 }
 
-export const RADIUS_MAINNET: RadiusNetwork = {
+/** @deprecated Use SimpleNetwork */
+export type RadiusNetwork = SimpleNetwork;
+
+export const MAINNET: SimpleNetwork = {
   name: "mainnet",
   chainId: 8453,
   chainIdHex: "0x2105",
@@ -115,10 +107,7 @@ export const RADIUS_MAINNET: RadiusNetwork = {
   entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
   // Canonical permissionless SimpleAccount factory on Base.
   factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
-  // Post-quantum (ML-DSA-87) is not available on Base — there is no precompile.
-  mldsaFactory: undefined,
   paymaster: undefined,
-  mldsaPrecompile: undefined,
   accountModel: "ecdsa-simple",
   legacyGas: false,
   realMoney: true,
@@ -163,7 +152,7 @@ export const RADIUS_MAINNET: RadiusNetwork = {
   },
 };
 
-export const RADIUS_TESTNET: RadiusNetwork = {
+export const TESTNET: SimpleNetwork = {
   name: "testnet",
   chainId: 84532,
   chainIdHex: "0x14a34",
@@ -174,9 +163,7 @@ export const RADIUS_TESTNET: RadiusNetwork = {
   sbcDecimals: 6,
   entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
   factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
-  mldsaFactory: undefined,
   paymaster: undefined,
-  mldsaPrecompile: undefined,
   accountModel: "ecdsa-simple",
   legacyGas: false,
   realMoney: false,
@@ -221,10 +208,15 @@ export const RADIUS_TESTNET: RadiusNetwork = {
   },
 };
 
-export const NETWORKS: Record<RadiusNetworkName, RadiusNetwork> = {
-  mainnet: RADIUS_MAINNET,
-  testnet: RADIUS_TESTNET,
+export const NETWORKS: Record<NetworkName, SimpleNetwork> = {
+  mainnet: MAINNET,
+  testnet: TESTNET,
 };
+
+/** @deprecated Use MAINNET */
+export const RADIUS_MAINNET = MAINNET;
+/** @deprecated Use TESTNET */
+export const RADIUS_TESTNET = TESTNET;
 
 /**
  * Normalize a free-form network token (CLI flag, env var, stored preference)
@@ -233,12 +225,12 @@ export const NETWORKS: Record<RadiusNetworkName, RadiusNetwork> = {
  */
 export function normalizeNetworkName(
   raw: string | null | undefined,
-): RadiusNetworkName | undefined {
+): NetworkName | undefined {
   if (raw == null) return undefined;
   const t = String(raw).trim().toLowerCase();
   if (!t) return undefined;
-  if (t === "mainnet" || t === "main" || t === "prod" || t === "radius") return "mainnet";
-  if (t === "testnet" || t === "test" || t === "radius-test" || t === "pq") return "testnet";
+  if (t === "mainnet" || t === "main" || t === "prod" || t === "base") return "mainnet";
+  if (t === "testnet" || t === "test" || t === "base-sepolia" || t === "sepolia") return "testnet";
   // Unknown token: fail closed to mainnet (never silently pick testnet).
   return "mainnet";
 }
@@ -247,69 +239,70 @@ export function normalizeNetworkName(
  * Resolve a network by name. Fail-closed: anything that is not an explicit,
  * recognized testnet token resolves to **mainnet**.
  */
-export function resolveNetwork(name: string | null | undefined): RadiusNetwork {
-  return normalizeNetworkName(name) === "testnet" ? RADIUS_TESTNET : RADIUS_MAINNET;
+export function resolveNetwork(name: string | null | undefined): SimpleNetwork {
+  return normalizeNetworkName(name) === "testnet" ? TESTNET : MAINNET;
 }
 
 /**
  * Active network from the environment. Defaults to **mainnet** — testnet must
  * be selected explicitly via `SIMPLE_NETWORK=testnet`.
  */
-export function activeNetwork(env?: Record<string, string | undefined>): RadiusNetwork {
+export function activeNetwork(env?: Record<string, string | undefined>): SimpleNetwork {
   const e = env ?? (typeof process !== "undefined" ? process.env : undefined);
   return resolveNetwork(e?.SIMPLE_NETWORK);
 }
 
 /** Single source of truth for which services a client talks to. */
-export function servicesFor(net: RadiusNetwork = activeNetwork()): Services {
+export function servicesFor(net: SimpleNetwork = activeNetwork()): Services {
   return net.services;
 }
 
 /** Brale swap API host for this network. */
-export function swapApiFor(net: RadiusNetwork = activeNetwork()): string {
+export function swapApiFor(net: SimpleNetwork = activeNetwork()): string {
   return net.services.swap;
 }
 
 /** Base (origin) settle profile — tokens, RPCs, factory — for this network. */
-export function baseSettleFor(net: RadiusNetwork = activeNetwork()): BaseSettleProfile {
+export function baseSettleFor(net: SimpleNetwork = activeNetwork()): BaseSettleProfile {
   return net.baseSettle;
 }
 
 /** Whether a network moves real money (mainnet). */
-export function isRealMoney(net: RadiusNetwork): boolean {
+export function isRealMoney(net: SimpleNetwork): boolean {
   return net.realMoney;
 }
 
-/** Whether a network uses post-quantum (ML-DSA-87) smart accounts. */
-export function isPostQuantum(net: RadiusNetwork): boolean {
-  return net.accountModel === "mldsa87";
+/** Always false on Base (ECDSA-only). Kept for API compatibility. */
+export function isPostQuantum(_net: SimpleNetwork): boolean {
+  return false;
 }
 
 /**
- * The account factory NEW wallets use on this network, given its default
- * `accountModel`. PQ networks hand back `mldsaFactory`; ECDSA networks the
- * legacy `factory`. Existing wallets are resolved per-wallet, not here.
- */
-export function mldsaFactoryFor(net: RadiusNetwork): `0x${string}` | undefined {
-  return net.accountModel === "mldsa87" ? net.mldsaFactory ?? net.factory : net.factory;
+/** Account factory for new wallets on this network. */
+export function factoryFor(net: SimpleNetwork): `0x${string}` | undefined {
+  return net.factory;
+}
+/** @deprecated Use factoryFor */
+export function mldsaFactoryFor(net: SimpleNetwork): `0x${string}` | undefined {
+  return factoryFor(net);
 }
 
 /** Human label for a network. */
-export function networkLabel(net: RadiusNetwork): string {
+export function networkLabel(net: SimpleNetwork): string {
   return net.realMoney ? "mainnet (real money)" : "testnet (Base Sepolia)";
 }
 
 /** Compact badge token, e.g. `[mainnet]` / `[testnet]`. */
-export function networkBadge(net: RadiusNetwork): string {
+export function networkBadge(net: SimpleNetwork): string {
   return net.realMoney ? "[mainnet]" : "[testnet]";
 }
 
 /** Explorer deep-link to an address page. */
-export function explorerAddressLink(net: RadiusNetwork, address: string): string {
+export function explorerAddressLink(net: SimpleNetwork, address: string): string {
   return `${net.explorer}/address/${address}`;
 }
 
 /** Explorer deep-link to a transaction page. */
-export function explorerTxLink(net: RadiusNetwork, txHash: string): string {
+export function explorerTxLink(net: SimpleNetwork, txHash: string): string {
   return `${net.explorer}/tx/${txHash}`;
 }

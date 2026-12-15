@@ -51,7 +51,7 @@ export {
   BASE_CHAIN,
 } from "./constants.js";
 
-// Network profiles (mainnet default, testnet opt-in / post-quantum)
+// Network profiles (mainnet default, testnet opt-in)
 export {
   MAINNET,
   TESTNET,
@@ -62,8 +62,12 @@ export {
   isPostQuantum,
   networkLabel,
   networkBadge,
+  sbcDecimalsForChain,
+  microToRaw,
+  rawToMicro,
+  formatRawUsd,
 } from "./networks.js";
-export type { AgentNetwork, RadiusNetworkName } from "./networks.js";
+export type { AgentNetwork, NetworkName, RadiusNetworkName } from "./networks.js";
 
 // Types
 export type {

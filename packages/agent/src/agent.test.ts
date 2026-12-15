@@ -133,7 +133,7 @@ describe("@s-i-m-p-l-e/agent relay", () => {
 
     try {
       const { createSignedFetch } = await import("./relay");
-      const RELAY = "https://relay.superdupersimple.com/rpc/radius";
+      const RELAY = "https://relay.superdupersimple.com/rpc/base";
       const KEY = "0xdeadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567" as `0x${string}`;
       const EOA = "0xAgentEoaAddress0000000000000000000000000" as `0x${string}`;
 
@@ -165,7 +165,7 @@ describe("@s-i-m-p-l-e/agent relay", () => {
 
     try {
       const { createSignedFetch } = await import("./relay");
-      const RELAY = "https://relay.superdupersimple.com/rpc/radius";
+      const RELAY = "https://relay.superdupersimple.com/rpc/base";
       const KEY = "0xdeadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567" as `0x${string}`;
       const EOA = "0xAgentEoaAddress0000000000000000000000000" as `0x${string}`;
 

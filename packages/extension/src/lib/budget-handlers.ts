@@ -68,7 +68,7 @@ export type GetBudgetResult =
 export type CloseResult = { ok: true; returned: string } | { ok: false; error: string };
 
 /** The lighthouse funder smart account that holds pool funds */
-const LIGHTHOUSE_FUNDER = "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1" as const;
+const LIGHTHOUSE_FUNDER = "0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b" as const;
 
 /** Fund agent budget — sends SBC from parent wallet to lighthouse escrow. */
 export async function handleFundAgentBudget(

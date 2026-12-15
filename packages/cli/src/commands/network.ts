@@ -1,19 +1,14 @@
 /**
- * simple network [mainnet|testnet] [--json]
- *
- * Show the active network, or switch the stored preference. Mainnet is the
- * default (real money, ML-DSA-87 post-quantum for new wallets). Testnet is the
- * same ML-DSA-87 model with play money — switching requires an explicit confirm
- * unless `--yes` is passed.
+ * simple network [target] — show or switch Base mainnet / Base Sepolia.
  */
 import { parseArgs } from "node:util";
 import { resolveStore } from "../store.js";
-import { succeed } from "../output.js";
+import { fail, succeed } from "../output.js";
 import {
+  NETWORKS,
+  normalizeNetworkName,
   resolveCliNetwork,
   setNetworkPref,
-  normalizeNetworkName,
-  NETWORKS,
   badge,
   networkLabel,
   netFields,
@@ -26,8 +21,8 @@ export async function network(args: string[]): Promise<void> {
 
   Show or switch the active Simple network.
 
-    mainnet   Radius 723487 — post-quantum ML-DSA-87 (new wallets), real money (default)
-    testnet   Radius 72344  — post-quantum ML-DSA-87, play money (dogfood)
+    mainnet   Base 8453 — ECDSA SimpleAccount, real money (default)
+    testnet   Base Sepolia 84532 — ECDSA SimpleAccount, play money
 
   With no target, prints the active network. With a target, stores the
   preference for this wallet store.
@@ -42,7 +37,7 @@ export async function network(args: string[]): Promise<void> {
 
   EXAMPLES
     simple network                 # show active network
-    simple network testnet --yes   # switch this store to the PQ testnet
+    simple network testnet --yes   # switch this store to Base Sepolia
     simple --network testnet info  # one-off override without switching
 `);
     return;
@@ -77,11 +72,10 @@ export async function network(args: string[]): Promise<void> {
     succeed(json, data);
     if (!json) {
       console.log(`\n${badge(net)} ${networkLabel(net)}`);
-      console.log(`   Chain:      Radius (${net.chainId})`);
+      console.log(`   Chain:      Base (${net.chainId})`);
       console.log(`   Lighthouse: ${net.lighthouse}`);
       if (net.name === "testnet") {
-        console.log(`\n   Post-quantum: every testnet transaction is signed with`);
-        console.log(`   ML-DSA-87 (FIPS 204) and verified by the Radius precompile.`);
+        console.log(`\n   Testnet uses play SBC on Base Sepolia (6 decimals).`);
       }
     }
     return;
@@ -89,12 +83,15 @@ export async function network(args: string[]): Promise<void> {
 
   const canonical = normalizeNetworkName(target);
   const net = NETWORKS[canonical];
+  if (!net) {
+    fail(json, `Unknown network "${target}". Use mainnet or testnet.`);
+  }
 
   // Switching to testnet is a deliberate action — require confirmation.
   if (canonical === "testnet" && !values.yes && !json) {
-    console.log(`\n⚠️  Switching to the post-quantum TESTNET.`);
-    console.log(`   • Chain: Radius testnet (72344) — not real money.`);
-    console.log(`   • Accounts: ML-DSA-87 post-quantum smart accounts only.`);
+    console.log(`\n⚠️  Switching to Base Sepolia TESTNET.`);
+    console.log(`   • Chain: Base Sepolia (84532) — not real money.`);
+    console.log(`   • Accounts: ECDSA SimpleAccounts.`);
     console.log(`   • Services: *-test.superdupersimple.com.`);
     console.log(`\n   Re-run with --yes to confirm:`);
     console.log(`     simple network testnet --yes\n`);
@@ -108,8 +105,7 @@ export async function network(args: string[]): Promise<void> {
     console.log(`\n✅ Network set to ${badge(saved)} ${networkLabel(saved)}`);
     console.log(`   Store: ${store}`);
     if (saved.name === "testnet") {
-      console.log(`\n   You're now on the post-quantum dogfood. Run 'simple onboard'`);
-      console.log(`   to create an ML-DSA-87 wallet on Radius testnet.`);
+      console.log(`\n   You're on Base Sepolia. Run 'simple onboard' to create a wallet.`);
     }
   }
 }

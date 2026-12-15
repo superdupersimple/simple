@@ -33,6 +33,8 @@ export interface CliNetwork {
   readonly mcp: string;
   readonly auth: string;
   readonly sbc: `0x${string}`;
+  /** SBC token decimals — 18 on Base mainnet, 6 on Base Sepolia. */
+  readonly sbcDecimals: number;
   readonly entryPoint: `0x${string}`;
   readonly factory?: `0x${string}`;
   readonly accountModel: "ecdsa-simple";
@@ -50,6 +52,7 @@ export const MAINNET: CliNetwork = {
   mcp: "https://mcp.superdupersimple.com",
   auth: "https://auth.superdupersimple.com",
   sbc: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798",
+  sbcDecimals: 18,
   entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
   factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
   accountModel: "ecdsa-simple",
@@ -67,6 +70,7 @@ export const TESTNET: CliNetwork = {
   mcp: "https://mcp-test.superdupersimple.com",
   auth: "https://auth-test.superdupersimple.com",
   sbc: "0xf9FB20B8E097904f0aB7d12e9DbeE88f2dcd0F16",
+  sbcDecimals: 6,
   entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
   factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
   accountModel: "ecdsa-simple",
@@ -161,4 +165,11 @@ export function netFields(net: CliNetwork): {
     realMoney: net.realMoney,
     networkLabel: networkLabel(net),
   };
+}
+
+/** Format raw SBC units as a dollar string using the network's decimals. */
+export function formatSbcUsd(raw: bigint | number | string, net: CliNetwork, digits = 4): string {
+  const n = typeof raw === "bigint" ? Number(raw) : Number(raw);
+  if (!Number.isFinite(n)) return "$NaN";
+  return `$${(n / 10 ** net.sbcDecimals).toFixed(digits)}`;
 }

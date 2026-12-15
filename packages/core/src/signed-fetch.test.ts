@@ -41,7 +41,7 @@ describe("signed-fetch", () => {
 
     setSignedFetchConfig(mockSignConfig("0x1234"));
     const signedFetch = createSignedFetch(RELAY_URL, mockFetch as typeof fetch);
-    await signedFetch(`${RELAY_URL}/rpc/radius`, { method: "POST", body: '{"test":true}' });
+    await signedFetch(`${RELAY_URL}/rpc/base`, { method: "POST", body: '{"test":true}' });
 
     expect(capturedHeaders).toBeDefined();
     expect(capturedHeaders!.get("X-Simple-Address")).toBe("0x1234");

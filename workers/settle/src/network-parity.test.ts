@@ -21,7 +21,7 @@ describe("settle: testnet parity (no mainnet_only)", () => {
     expect(body.network).toBe("testnet");
     expect(body.swapApi).toBe(TESTNET_SETTLE.swapApi);
     expect(body.baseChainId).toBe(84532);
-    expect(body.radiusChainId).toBe(72344);
+    expect(body.radiusChainId).toBe(84532); // legacy field; equals Base Sepolia
     expect(body.gasless).toBe(false);
   });
 

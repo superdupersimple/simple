@@ -100,7 +100,7 @@ async function resolveViaSimpleWorker(
   };
 
   if (!contract.routes || contract.routes.length === 0) {
-    throw new DirectoryError("Recipient doesn't accept SBC on Radius", "NO_ROUTES");
+    throw new DirectoryError("Recipient doesn't accept SBC on Base", "NO_ROUTES");
   }
 
   const route = contract.routes[0];

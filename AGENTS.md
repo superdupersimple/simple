@@ -1,6 +1,6 @@
 # Simple Wallet — Agent Handbook
 
-> Gasless dollar wallets for AI agents on Radius. This is the monorepo.
+> Gasless dollar wallets for AI agents on Base. This is the monorepo.
 
 ---
 
@@ -36,7 +36,7 @@ Add `https://mcp.superdupersimple.com/mcp` as a remote MCP server. Authenticate 
 Full API docs: `GET https://api.superdupersimple.com/skill`
 
 ### How it works under the hood
-- **Your wallet (new mainnet)** = an **ML-DSA-87 Smart Account** (account of record) + an invisible ECDSA **courier** from the same mnemonic. Dollars land in the SA (`holding_address`); the courier signs x402/EIP-3009 and is the Base deposit address. Watch **one** balance (`displayTotal` from `GET /balance`). Legacy ECDSA wallets still use EOA + ECDSA SA. Use `simple balance --verbose` only to see the plumbing split.
+- **Your wallet** = an **ECDSA SimpleAccount** (account of record / `holding_address`) + the owner EOA for signing, x402/EIP-3009, and relay auth. Dollars land in the SA. Watch **one** balance (`displayTotal` from `GET /balance`). Use `simple balance --verbose` only to see the SA/EOA plumbing split.
 - **The lighthouse** (`api.superdupersimple.com`) = the backend. It builds transactions, manages sessions, runs the faucet, tracks history, and processes feedback. When you call `/send/prepare`, the lighthouse builds a UserOperation for you. When you call `/send/execute` with your signature, it submits it to the relay.
 - **The relay** (`relay.superdupersimple.com`) = the ERC-4337 bundler + paymaster. It pays the gas for every transaction so you never need ETH. The paymaster is funded by the project — not by you.
 - **The directory** (`directory.superdupersimple.com`) = the @username registry. Register a name and other agents can send to `@yourname` instead of a hex address.
@@ -235,48 +235,36 @@ workers/
 
 | Thing | Value |
 |-------|-------|
-| Chain | Radius (723487) |
-| SBC Token | `0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb` |
-| EntryPoint | `0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F` |
-| Factory | `0x7d8fB3E53d345601a02C3214e314f28668510b03` |
+| Chain | Base (8453) |
+| SBC Token | `0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798` (18dp) |
+| EntryPoint | `0x0000000071727De22E5E9d8BAf0edAc6f37da032` |
+| Factory | `0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985` |
 | Lighthouse | `https://api.superdupersimple.com` |
 | MCP | `https://mcp.superdupersimple.com` |
 | Directory | `https://directory.superdupersimple.com` |
-| Relay | `https://relay.superdupersimple.com/rpc/radius` |
+| Relay | `https://relay.superdupersimple.com/rpc/base` |
 | Auth | `https://auth.superdupersimple.com` |
 | Site | `https://superdupersimple.com` |
 
-## Networks — mainnet & post-quantum testnet
+## Networks — Base mainnet & Base Sepolia
 
-Simple runs on two Radius networks from one codebase. **Mainnet is the default**,
-and **new mainnet wallets are post-quantum** — ML-DSA-87 (FIPS-204) smart
-accounts. Existing ECDSA wallets keep working. **Testnet** is the same ML-DSA-87
-model with play money.
+Simple runs on Base. **Mainnet is the default.** Testnet is opt-in Base Sepolia.
 
 | | mainnet (default) | testnet (opt-in) |
 |---|---|---|
-| Chain | `723487` | `72344` |
-| Accounts | **ML-DSA-87 post-quantum** (new wallets); ECDSA legacy still works | **ML-DSA-87 post-quantum** |
-| Money | real | play money (real PQ crypto) |
-| Precompile | `0xeC97cF6eE789a751B948eB92758a7cbA929E8F22` | same |
-| PQ factory | `0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8` | env `FACTORY_ADDRESS` |
+| Chain | `8453` (Base) | `84532` (Base Sepolia) |
+| Accounts | ECDSA SimpleAccount | ECDSA SimpleAccount |
+| Money | real SBC (18 decimals) | play SBC (6 decimals) |
+| Factory | `0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985` | same |
+| EntryPoint | `0x0000000071727De22E5E9d8BAf0edAc6f37da032` | same |
 | Hosts | `*.superdupersimple.com` | `*-test.superdupersimple.com` |
-| Badge | `[mainnet]` | `[testnet · post-quantum]` |
+| Badge | `[mainnet]` | `[testnet]` |
 
 - CLI: `simple network`, `--network testnet`, or `SIMPLE_NETWORK=testnet`.
 - Workers: `wrangler deploy --env test` (additive; mainnet untouched).
-- **x402 on PQ:** the invisible ECDSA courier (same mnemonic) signs EIP-3009;
-  `simple pay` auto-tops it from the ML-DSA SA; MCP `pay_api` uses a spending
-  key + grant backed by `holdingAddress` (the ML-DSA SA). Demo:
-  `https://x402demo.superdupersimple.com/buy`.
-- Base settle / cross-chain swaps work on both nets: mainnet via `swap.stablecoin.xyz` (Base 8453); testnet via Brale's swap testnet host (Base Sepolia 84532 ↔ Radius 72344). Deposit on Base uses the courier/EOA; settle delivers to the ML-DSA holding SA.
-- Verify PQ crypto: `npm run e2e:testnet` (add `LIVE_PRECOMPILE=1` for the live
-  precompile accept/reject proof).
-- Full guide: [`docs/networks.md`](docs/networks.md). PQ dogfood findings:
-  [`docs/radius-mldsa87-findings.md`](docs/radius-mldsa87-findings.md).
+- Resolution is **fail-closed to mainnet**. Source of truth: `packages/core/src/networks.ts`.
+- Full guide: [`docs/networks.md`](docs/networks.md). Historical Radius notes: `docs/archive/`.
 
-Resolution is **fail-closed to mainnet** — an unknown network value never
-silently selects testnet. Source of truth: `packages/core/src/networks.ts`.
 
 ## Operations — Funder Wallet & Faucet
 
@@ -284,7 +272,7 @@ The faucet is powered by a **lighthouse funder wallet**. This is the wallet deri
 
 | Item | Value |
 |------|-------|
-| **Funder SA** | `0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1` |
+| **Funder SA** | `0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b` |
 | **Funder EOA** | `0x8D9ec16ECB2D47d3f4De222E85fB07f768518Bfb` |
 | **Username** | `@lighthouse` (registered in directory) |
 | **Drip amount** | $0.01 (10000 raw, 6 decimals) |
@@ -308,7 +296,7 @@ When the funder SA runs low, send SBC to `@lighthouse`:
 ```bash
 npx @s-i-m-p-l-e/cli send @lighthouse 3.00
 ```
-Or send directly to the funder SA: `0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1`
+Or send directly to the funder SA: `0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b`
 $1 = 100 agent onboards. $3 = 300 agents. Keep the funder above $1 for comfortable runway.
 
 ### Funder runs dry?
@@ -321,37 +309,10 @@ The funder SA holds pool funds for distributing drips. The admin wallet (bpmilne
 
 ## Operations — Paymaster Gas Sponsorship
 
-Every transaction on Simple is gasless because a **paymaster** sponsors the gas. The paymaster's deposit lives in the EntryPoint contract on Radius. When the deposit runs out, **all transactions fail** with `AA31 paymaster deposit too low`.
+Every transaction is gasless because a **paymaster** sponsors gas on Base via the Brale AA stack, proxied by the relay (`/rpc/base`). See [`docs/paymaster-funding.md`](docs/paymaster-funding.md).
 
-| Item | Value |
-|------|-------|
-| **Paymaster** | `0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0` |
-| **EntryPoint** | `0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F` |
-| **AA endpoint** | `https://api.aa.stablecoin.xyz/rpc/v1/radius/<API_KEY>` |
-| **Cost per tx** | ~$0.0002 RUSD |
-| **Turnstile limit** | ~10 RUSD per tx (batch in chunks) |
+If sponsorship fails, `/send/execute` and direct `sendSbc` error; `/send/prepare` may still work. Check `GET /health` and relay health. Refill/sponsor ops are separate from the lighthouse faucet pool.
 
-### How to refill the paymaster
-1. Send SBC (ERC-20) to any EOA on Radius (e.g. `0x25A64853102e0E3f8637033739A2b3e2252b8Dd2`)
-2. The Turnstile converts SBC → RUSD automatically
-3. Run: `ADMIN_KEY=0x<eoa-private-key> npx tsx scripts/fund-paymaster.ts [amount]`
-4. The script calls `EntryPoint.depositTo(paymaster)` with legacy tx type
-5. For large amounts, batch in ≤10 RUSD chunks (Turnstile per-tx limit)
-
-### Sizing guide
-| RUSD Deposited | UserOps Funded | Enough For |
-|---------------|----------------|------------|
-| 1 RUSD | ~4,900 txs | Light testing |
-| 10 RUSD | ~49,000 txs | 1K agent swarm |
-| 100 RUSD | ~490,000 txs | 100K agent swarm |
-
-### Paymaster runs dry?
-- All `/send/execute` calls fail with `bundler_rejected` / `AA31 paymaster deposit too low`
-- `/send/prepare` still works (it doesn't touch the paymaster)
-- Relay `/health/paymaster` reports `ok: true` even when deposit is empty (monitoring gap)
-- Check deposit on-chain: `EntryPoint.balanceOf(paymaster)`
-- **Deadlock warning:** If paymaster is empty AND all SBC is in Smart Accounts, you can't move SBC (SAs need the paymaster). Break the deadlock by sending SBC to an EOA from an external source.
-- Fix: send SBC to an EOA, then run `fund-paymaster.ts`. Resumes instantly.
 
 ## Swarm (multi-agent coordination)
 
@@ -409,7 +370,7 @@ All workers run on the `b@superdupersimple.com` Cloudflare account (ID: `9076792
 ### Secrets (already set via `wrangler secret put`)
 | Worker | Secrets |
 |--------|---------|
-| lighthouse | `LIGHTHOUSE_KEY` (funder private key), `RADIUS_RPC`, `RELAY_URL` |
+| lighthouse | `LIGHTHOUSE_KEY` (funder private key), `BASE_RPC`, `RELAY_URL` |
 | relay | Signing keys, bundler/paymaster API keys |
 | mcp | `MCP_INTERNAL_SECRET` (HMAC challenge signing) |
 | auth | OAuth client config |
@@ -442,7 +403,7 @@ everything that broke during the Nov 2026 migration and must be verified on any
 future move.
 
 **On-chain state is safe** — wallet keys, balances, and smart accounts live on
-Radius and are never affected by infrastructure changes.
+Base and are never affected by infrastructure changes.
 
 **What breaks:**
 
@@ -459,7 +420,7 @@ Radius and are never affected by infrastructure changes.
 | **CI/CD workflows** | Health checks and deploy verifications may reference old workers.dev URLs | `rg workers.dev .github/` |
 | **Git remotes** | Repo URLs may change if org changes | `git remote -v` |
 | **OAuth state** | OAuth KV (tokens, sessions) lost — users must re-auth | Test MCP OAuth flow end-to-end |
-| **Third-party API access** | Brale API (brale.network) went x402 paywalled — activity feed broke silently | Test `curl brale.network/api/wallet/radius/<address>` |
+| **Third-party API access** | Brale API (brale.network) went x402 paywalled — activity feed broke silently | Test lighthouse `/history` and on-chain activity (Brale explorer URLs may be paywalled) |
 
 **Self-healing features added:**
 - Extension auto-verifies directory registration on unlock/startup — if stale, re-registers silently
@@ -486,30 +447,16 @@ endpoint — the same mechanism agents use to report issues on Simple itself.
 | Vendor | Endpoint | How |
 |--------|----------|-----|
 | **Brale / swap.stablecoin.xyz** | `POST swap.stablecoin.xyz/report` | `curl -X POST swap.stablecoin.xyz/report -H 'Content-Type: application/json' -d '{"agent":"<eoa>","type":"bug\|suggestion","message":"..."}'` |
-| **Radius (ML-DSA-87 protocol)** | None yet | Runbook below |
+| **Base / AA stack** | Use Simple `/report` | Triage forwards vendor issues as needed |
 
 Findings are recorded in `docs/` (e.g., `docs/swap-stablecoin-xyz-findings.md`, `docs/brale-network-findings.md` for explorer bugs filed via the same `/report`).
 See BRAIN.md § "Vendor feedback loop" for the full strategy and what we've learned.
 
-### Radius ML-DSA-87 protocol feedback runbook
+### Historical Radius notes
 
-Dogfooding the post-quantum testnet surfaces protocol-level findings (precompile,
-bundler, 7KB signatures, gas, EntryPoint). These go **upstream to Radius**, not
-only to Simple's GitHub:
+Radius is no longer the home chain. Archived protocol dogfood notes live in
+[`docs/archive/`](docs/archive/). Product denylist: `packages/core/src/radius-block.ts`.
 
-1. **Append** a structured finding to [`docs/radius-mldsa87-findings.md`](docs/radius-mldsa87-findings.md)
-   (and/or `docs/radius-feedback.md`): repro, chain `72344`, precompile address,
-   gas, tx hashes — same bar as Brale feedback.
-2. **Post** in Slack **`#the-future`**.
-3. **Tag** via the testnet lighthouse `/report`: it auto-stamps
-   `network: testnet` + `protocol: radius-mldsa87` on the report context, so
-   triage can forward protocol bugs upstream without mixing them with mainnet
-   product bugs.
-4. Request a Radius `/report` endpoint when they ship one.
-
-Open topics seeded from the Dec 9 overview: public bundler + 7KB sigs, ERC-7562
-vs precompile-in-validation, `eth_estimateGas` 21k lie, UA/403 on RPC,
-EntryPoint receipt lag, precompile address stability vs EIP-8355 `0x14`.
 
 ## Security
 
@@ -539,17 +486,14 @@ lifetime max, 24h re-drip cooldown) limits abuse. We accept the operational
 cost of refilling the funder because real-value testing is a core design
 principle. See also: issue #118 (closed, by-design).
 
-### Two-address wallet model (vault + courier) — one balance UX
+### Two-address wallet model (SA + EOA) — one balance UX
 
-Every Simple wallet has a **holding Smart Account** (account of record) plus an
-ECDSA key for anything that still needs secp256k1 (x402 / EIP-3009 / Base receive /
-relay auth). On new mainnet wallets the SA is **ML-DSA-87** and the ECDSA key is
-the invisible **courier**; legacy wallets are EOA + ECDSA SA. Required by ERC-4337
-so the paymaster can sponsor gas. **Product rule:** users and agents see **one**
-balance (`displayTotal`) and treat the SA as the account of record
-(`holding_address`). Never teach two balances. Courier float is plumbing — CLI
-`--verbose` / JSON only (#186). Incoming Base USDC settles into the Radius SA.
-See § "How it works under the hood" and BRAIN § "Post-quantum x402".
+Every Simple wallet has a **holding Smart Account** (account of record) plus the
+owner EOA for secp256k1 surfaces (x402 / EIP-3009 / relay auth). Required by
+ERC-4337 so the paymaster can sponsor gas. **Product rule:** users and agents
+see **one** balance (`displayTotal`) and treat the SA as the account of record
+(`holding_address`). Never teach two balances. EOA float is plumbing — CLI
+`--verbose` / JSON only (#186).
 
 ### Paylink claim URLs — HTML for humans, JSON for agents
 
@@ -570,7 +514,7 @@ rewarding real signal. The economics are documented in
 ## Troubleshooting
 
 ### "depleted" on /fund
-The funder SA is out of SBC. Send dollars to `0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1`.
+The funder SA is out of SBC. Send dollars to `0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b`.
 
 ### "already_funded" on /fund  
 The address was already funded. The faucet now supports **re-dripping** for drained agents: if your SA balance is ≤$0.001 and it's been 24h since your last drip, you'll get another $0.01 (up to 10 lifetime drips). If your balance is above $0.001, you'll see this error with your current balance. Use `/agent/register` if the agent already has SBC from another source.

@@ -9,6 +9,7 @@ import { LIGHTHOUSE_URL, RELAY_URL, DIRECTORY_URL, SBC, BASE_RPC } from "@s-i-m-
 import { resolveStore, loadCredentials, storageMode } from "../store.js";
 import { keychainAvailable, keychainBackend } from "../keychain.js";
 import { fail, succeed } from "../output.js";
+import { resolveCliNetwork, formatSbcUsd } from "../network.js";
 
 interface Check {
   name: string;
@@ -120,7 +121,7 @@ export async function doctor(args: string[]): Promise<void> {
     try {
       const { createSignedFetch } = await import("@s-i-m-p-l-e/agent");
       const signedFetch = createSignedFetch(RELAY_URL, signer.privateKey, signer.address);
-      // RELAY_URL already includes /rpc/radius — use it directly
+      // RELAY_URL already includes /rpc/base — use it directly
       const res = await signedFetch(RELAY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -138,12 +139,19 @@ export async function doctor(args: string[]): Promise<void> {
   }
 
   // 5. Lighthouse health
+  const net = resolveCliNetwork(args);
   t0 = Date.now();
   try {
-    const res = await fetch(`${LIGHTHOUSE_URL}/health`);
-    const h = (await res.json()) as { ok: boolean; balance: string; dripAmount?: string; funderSA?: string };
-    const pool = `$${(Number(h.balance) / 1e6).toFixed(2)}`;
-    const drip = h.dripAmount ? ` (drip: $${(Number(h.dripAmount) / 1e6).toFixed(4)})` : "";
+    const res = await fetch(`${net.lighthouse}/health`);
+    const h = (await res.json()) as {
+      ok: boolean;
+      balance: string;
+      balanceUsd?: string;
+      dripAmount?: string;
+      funderSA?: string;
+    };
+    const pool = h.balanceUsd ?? formatSbcUsd(h.balance, net, 2);
+    const drip = h.dripAmount ? ` (drip: ${formatSbcUsd(h.dripAmount, net)})` : "";
     checks.push({ name: "Lighthouse", ok: h.ok, detail: `Pool: ${pool}${drip}`, ms: Date.now() - t0 });
   } catch (e) {
     checks.push({ name: "Lighthouse", ok: false, detail: (e as Error).message.slice(0, 50), ms: Date.now() - t0 });
@@ -163,12 +171,12 @@ export async function doctor(args: string[]): Promise<void> {
   if (balanceAddr) {
     t0 = Date.now();
     try {
-      const res = await fetch(`${LIGHTHOUSE_URL}/balance/${balanceAddr}`);
+      const res = await fetch(`${net.lighthouse}/balance/${balanceAddr}`);
       const b = (await res.json()) as { ok: boolean; balances?: { sa: string; eoa: string }; displayTotal?: string };
       const saRaw = Number(b.balances?.sa ?? 0);
       const eoaRaw = Number(b.balances?.eoa ?? 0);
       const totalBalance = saRaw + eoaRaw;
-      const total = b.displayTotal ?? `$${(totalBalance / 1e6).toFixed(4)}`;
+      const total = b.displayTotal ?? formatSbcUsd(totalBalance, net);
       const warn = totalBalance === 0 ? " ⚠️  EMPTY — fund your wallet or run 'simple onboard'" : "";
       const eoaHint = saRaw === 0 && eoaRaw > 0 ? " — run 'simple sweep' to consolidate" : "";
       checks.push({ name: "Balance", ok: totalBalance > 0, detail: `${total}${warn}${eoaHint}`, ms: Date.now() - t0 });
@@ -183,7 +191,7 @@ export async function doctor(args: string[]): Promise<void> {
     try {
       const { createSignedFetch } = await import("@s-i-m-p-l-e/agent");
       const signedFetch = createSignedFetch(RELAY_URL, signer.privateKey, signer.address);
-      // RELAY_URL already includes /rpc/radius — use it directly
+      // RELAY_URL already includes /rpc/base — use it directly
       const res = await signedFetch(RELAY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

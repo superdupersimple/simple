@@ -9,9 +9,19 @@
  * on Base mainnet and Base Sepolia testnet.
  */
 import { parseArgs } from "node:util";
-import { generateWallet, sendSbc, sendBatch, deriveSmartAccount, LIGHTHOUSE_URL, type AgentCredentials } from "@s-i-m-p-l-e/agent";
+import {
+  generateWallet,
+  sendSbc,
+  sendBatch,
+  deriveSmartAccount,
+  LIGHTHOUSE_URL,
+  rawToMicro,
+  formatRawUsd,
+  type AgentCredentials,
+} from "@s-i-m-p-l-e/agent";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
+import { resolveCliNetwork, formatSbcUsd } from "../network.js";
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { type Hex } from "viem";
@@ -232,10 +242,12 @@ async function drainChildren(store: string, json: boolean): Promise<void> {
       }
 
       if (saBalance > 0) {
-        const amount = BigInt(saBalance);
+        const chainId = child.chain?.id ?? 8453;
+        const amountMicro = rawToMicro(BigInt(Math.trunc(saBalance)), chainId);
+        const amt = `$${formatRawUsd(BigInt(Math.trunc(saBalance)), chainId, 4)}`;
+        const dollars = formatRawUsd(BigInt(Math.trunc(saBalance)), chainId, 6);
         try {
-          const result = await sendSbc(child, parent!.smartAccount as Hex, amount);
-          const amt = `$${(saBalance / 1e6).toFixed(4)}`;
+          const result = await sendSbc(child, parent!.smartAccount as Hex, amountMicro);
           results.push({ eoa: child.eoa, ok: result.confirmed, amount: saBalance.toString() });
           if (!json) console.log(`   ${child.eoa.slice(0, 12)}... ${amt} ${result.confirmed ? "✅" : "⏳ pending"}`);
         } catch (e) {
@@ -247,7 +259,7 @@ async function drainChildren(store: string, json: boolean): Promise<void> {
               body: JSON.stringify({
                 from: child.eoa,
                 to: parent!.eoa,
-                amount: (saBalance / 1e6).toFixed(6),
+                amount: dollars,
               }),
             });
             const prep = (await prepRes.json()) as { ok: boolean; sessionId?: string; userOpHash?: string; reason?: string };
@@ -263,7 +275,6 @@ async function drainChildren(store: string, json: boolean): Promise<void> {
                 body: JSON.stringify({ sessionId: prep.sessionId, signature: sig }),
               });
               const exec = (await execRes.json()) as { ok: boolean; txHash?: string };
-              const amt = `$${(saBalance / 1e6).toFixed(4)}`;
               results.push({ eoa: child.eoa, ok: exec.ok, amount: saBalance.toString() });
               if (!json) console.log(`   ${child.eoa.slice(0, 12)}... ${amt} ${exec.ok ? "✅ (lighthouse)" : "❌"}`);
             } else {
@@ -290,10 +301,11 @@ async function drainChildren(store: string, json: boolean): Promise<void> {
   succeed(json, { drained, skipped, failed, total: children.length, totalAmount, results });
 
   if (!json) {
+    const net = resolveCliNetwork([]);
     console.log(`\n🐝 Drained ${drained}/${children.length} children`);
     if (skipped > 0) console.log(`   ${skipped} already empty`);
     if (failed > 0) console.log(`   ${failed} failed`);
-    if (totalAmount > 0) console.log(`   Total: $${(totalAmount / 1e6).toFixed(4)}`);
+    if (totalAmount > 0) console.log(`   Total: ${formatSbcUsd(totalAmount, net)}`);
   }
 }
 

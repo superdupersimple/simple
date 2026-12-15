@@ -5,8 +5,7 @@
  * are kept for backward compatibility — existing imports keep resolving. They
  * are derived from the mainnet network profile so there is a single source of
  * truth (see `./networks`). For network-aware code, prefer importing a profile
- * via `resolveNetwork()` / `activeNetwork()`. The `RADIUS_*` export names are
- * legacy aliases (Base values) pending a rename.
+ * via `resolveNetwork()` / `activeNetwork()`.
  */
 import type { Hex } from "viem";
 import { MAINNET } from "./networks";
@@ -21,7 +20,12 @@ export {
   isPostQuantum,
   networkLabel,
   networkBadge,
+  sbcDecimalsForChain,
+  microToRaw,
+  rawToMicro,
+  formatRawUsd,
   type AgentNetwork,
+  type NetworkName,
   type RadiusNetworkName,
 } from "./networks";
 

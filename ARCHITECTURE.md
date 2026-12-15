@@ -8,7 +8,7 @@ Updated: 2026-11-27 (v0.7.0)
 
 ## The idea
 
-Simple is a dollar wallet. Users see a balance in dollars, send dollars, receive dollars. No tokens, no chains, no gas, no jargon. Under the hood it's SBC on Radius, but the user never sees that.
+Simple is a dollar wallet. Users see a balance in dollars, send dollars, receive dollars. No tokens, no chains, no gas, no jargon. Under the hood it's SBC on Base, but the user never sees that.
 
 ---
 
@@ -27,8 +27,8 @@ Simple is a dollar wallet. Users see a balance in dollars, send dollars, receive
           |               |
      ┌────┴────┐     Lighthouse
      |         |      Funder SA
-  Radius     Base        |
-  (home)   (receive)   Radius
+  Base       (home)      |
+           USDC/SBC
      |         |
      └────┬────┘
       Swap Venue
@@ -65,11 +65,11 @@ The brain. Handles all crypto, storage, and network calls. The popup never sees 
 | Auto-lock | 5-minute inactivity alarm → clears session key |
 | Sign out | Wipes all `chrome.storage.local` and `chrome.storage.session` |
 | Send | Decrypt vault → derive keys → build sponsored UserOp → relay → zero keys |
-| Balance | Poll SBC `balanceOf` on Radius SA every 15s, store in `chrome.storage.local` |
-| Activity | Fetch from `brale.network/api/wallet/radius/{address}`, filter and relabel |
-| Auto-settle | Every 20s: consolidate EOA→SA on Radius (EIP-3009), settle Base→Radius (ERC-7683) |
+| Balance | Poll SBC `balanceOf` on Base SA every 15s, store in `chrome.storage.local` |
+| Activity | Fetch from `lighthouse /history + on-chain scan`, filter and relabel |
+| Auto-settle | Every 20s: consolidate EOA→SA on Base (EIP-3009); same-chain USDC→SBC when needed |
 | Agent budget | Fund/check/close escrow via lighthouse (see Agent Budget below) |
-| dApp provider | EIP-6963/EIP-1193 — connect, sign, proxy RPC to Radius |
+| dApp provider | EIP-6963/EIP-1193 — connect, sign, proxy RPC to Base |
 | Username | Register @username via directory worker |
 
 **dApp bridge** — three layers:
@@ -84,16 +84,16 @@ Shared logic. No browser APIs, no Chrome dependencies. Pure TypeScript.
 | Module | What it does |
 |--------|-------------|
 | `vault.ts` | Mnemonic generation, BIP-44 key derivation, AES-256-GCM encrypt/decrypt |
-| `accounts.ts` | Counterfactual SA address derivation (Radius SimpleAccount, Base Kernel) |
-| `balance.ts` | Read SBC `balanceOf` on Radius, format as `$X.XX` |
+| `accounts.ts` | Counterfactual SA address derivation (Base SimpleAccount) |
+| `balance.ts` | Read SBC `balanceOf` on Base, format as `$X.XX` |
 | `send.ts` | Build sponsored SimpleAccount UserOp, submit via relay, poll receipt |
-| `settle.ts` | EOA→SA consolidation (EIP-3009), Base→Radius settlement (ERC-7683 escrow) |
+| `settle.ts` | EOA→SA consolidation (EIP-3009), same-chain Base deposit / swap surfaces |
 | `history.ts` | Activity parsing, filtering (hide infra), relabeling (solver fills → "Deposit") |
 | `signed-fetch.ts` | HMAC auth headers for relay requests (address + timestamp + signature) |
 | `directory.ts` | @username resolution client |
 | `lockout.ts` | Brute-force protection with exponential backoff |
 | `password.ts` | Password strength validation |
-| `chains.ts` | Chain config: Radius (723487), Base (8453), token addresses, decimals |
+| `chains.ts` | Chain config: Base (8453), Base Sepolia (84532), token addresses, decimals |
 | `sweep.ts` | Auto-sweep logic for consolidation |
 
 ### Relay Worker — `workers/relay/`
@@ -104,7 +104,7 @@ Proxies bundler + paymaster RPCs. Keeps API keys server-side. Enforces calldata 
 
 | Endpoint | What |
 |----------|------|
-| `POST /rpc/radius` | Bundler + paymaster for Radius SimpleAccount UserOps |
+| `POST /rpc/base` | Bundler + paymaster for Base SimpleAccount UserOps |
 | `POST /rpc/base` | Bundler + paymaster for Base Kernel UserOps |
 
 **Security:**
@@ -155,7 +155,7 @@ Funds wallets, manages escrow, provides agent-facing API, and processes feedback
 
 **Storage:** Cloudflare KV (`FUNDED` for fund dedup + escrow + send sessions, `REPORTS` for agent feedback).
 
-**Funder:** One private key (`LIGHTHOUSE_KEY` secret) → derives SimpleAccount on Radius. This SA holds the funding pool and processes all drips. Also used for relay auth on agent send/execute submissions.
+**Funder:** One private key (`LIGHTHOUSE_KEY` secret) → derives SimpleAccount on Base. This SA holds the funding pool and processes all drips. Also used for relay auth on agent send/execute submissions.
 
 ### Directory Worker — `workers/directory/`
 
@@ -175,7 +175,7 @@ Human-readable usernames for wallet addresses.
 
 ## Agent system — `agent/`
 
-Agents are autonomous programs that hold their own wallets and transact on Radius. The user funds them via escrow — no private keys are shared.
+Agents are autonomous programs that hold their own wallets and transact on Base. The user funds them via escrow — no private keys are shared.
 
 ### How it works
 
@@ -195,9 +195,9 @@ Agents are autonomous programs that hold their own wallets and transact on Radiu
 |------|------|
 | `SKILL.md` | Instructions for AI agents: how to generate a wallet, request funding, send SBC, report feedback |
 | `onboard.ts` | Self-onboarding: generate mnemonic → derive keys → derive SA → request funding from lighthouse |
-| `send.ts` | Agent send: build sponsored UserOp on Radius, submit via relay with signed fetch |
+| `send.ts` | Agent send: build sponsored UserOp on Base, submit via relay with signed fetch |
 | `agent.test.ts` | 130 tests: key generation, SA derivation, sponsored/unsponsored funding, escrow lifecycle, no-key-exposure verification |
-| `test-escrow.ts` | Live end-to-end test on Radius: deposit → agent funds from escrow → agent transacts → sponsor closes |
+| `test-escrow.ts` | Live end-to-end test on Base: deposit → agent funds from escrow → agent transacts → sponsor closes |
 | `swarm-test.ts` | 100-agent stress test: spawn, self-onboard, peer-to-peer sends, verify invariants |
 | `swarm-batch.ts` | Batch operations for swarm testing |
 | `swarm-economy.ts` | Economic simulation with agent interactions |
@@ -223,7 +223,7 @@ User taps Send → enters $1 and 0xRecipient
   → background.ts decrypts vault, derives keys
   → builds SimpleAccount UserOp: SBC.transfer(recipient, 1000000)
   → submits to relay (signed fetch with HMAC headers)
-  → relay validates calldata, forwards to Radius bundler + paymaster
+  → relay validates calldata, forwards to Base bundler + paymaster
   → paymaster sponsors gas → UserOp executes → SBC moves
   → keys zeroed from memory
   → UI shows "Sent $1.00"
@@ -240,8 +240,8 @@ Someone sends USDC to user's EOA on Base
       2. token.transferFrom(EOA→SA)
       3. token.approve(escrow)
       4. escrow.open(crossChainOrder)
-  → solver fills on Radius (~5-60s)
-  → SBC arrives in SA on Radius
+  → swap/settle completes on Base (~5-60s)
+  → SBC arrives in SA on Base
   → balance updates to show the new dollars
 ```
 
@@ -295,7 +295,7 @@ User taps "Close & Reclaim":
 
 ## On-chain addresses
 
-### Radius (chain 723487)
+### Base (chain 8453)
 | What | Address |
 |------|---------|
 | SBC token | `0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb` (6 decimals) |
@@ -303,7 +303,7 @@ User taps "Close & Reclaim":
 | SimpleAccount factory | `0x7d8fB3E53d345601a02C3214e314f28669510b03` |
 | Paymaster | `0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0` |
 | Escrow | `0xd6b99696C2A1363b30B47b850027d38fe177FC55` |
-| Lighthouse funder SA | `0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1` |
+| Lighthouse funder SA | `0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b` |
 
 ### Base (chain 8453)
 | What | Address |
@@ -358,7 +358,7 @@ User taps "Close & Reclaim":
 
 1. **One balance.** The number at the top is dollars. That's it.
 2. **One address.** Same receive address on every chain.
-3. **Zero jargon.** No "Base", "Radius", "SBC", "gas", "token" anywhere the user sees.
+3. **Zero jargon.** No "Base", "SBC", "gas", "token" anywhere the user sees.
 4. **No excess.** No shadows, no emoji, no decorative elements. Flat borders, clean type.
 5. **No keys shared.** Agents generate their own wallets. Users set budgets, not credentials.
 6. **Keys exist for microseconds.** Decrypt, sign, zero. Never in React state, never over message channels.

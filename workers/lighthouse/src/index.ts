@@ -1113,18 +1113,19 @@ app.post("/fund", async (c) => {
   const address = body.address as Hex;
   const sponsor = body.sponsor?.toLowerCase();
 
-  // Post-quantum wallets: the SA is derived from the ML-DSA public key, not the
-  // EOA, so the client supplies it. `address` is then the INVISIBLE ECDSA auth
-  // EOA (request-signing / faucet identity), and all dollars land in the one SA.
-  const isPq = body.model === "mldsa87";
-  if (isPq && (!body.smartAccount || !/^0x[0-9a-fA-F]{40}$/.test(body.smartAccount))) {
-    return c.json({ ok: false, reason: "invalid_smart_account", hint: "PQ funding requires the ML-DSA smart account address." }, 400);
+  // Base home chain is ECDSA-only — reject retired ML-DSA / PQ fund requests.
+  if (body.model === "mldsa87") {
+    return c.json({
+      ok: false,
+      reason: "unsupported_account_model",
+      hint: "Post-quantum (ML-DSA-87) funding is retired. Use an ECDSA SimpleAccount on Base.",
+    }, 400);
   }
-  // Resolve the recipient SA once: PQ → client-supplied ML-DSA SA; ECDSA → derived.
+  const isPq = false;
   let _recipientSA: Hex | null = null;
   const resolveRecipientSA = async (): Promise<Hex> => {
     if (_recipientSA) return _recipientSA;
-    _recipientSA = isPq ? (getAddress(body!.smartAccount!) as Hex) : await deriveRecipientSA(address, c.env);
+    _recipientSA = await deriveRecipientSA(address, c.env);
     return _recipientSA;
   };
 
@@ -1686,15 +1687,15 @@ app.post("/agent/register", async (c) => {
     return c.json({ ok: false, reason: "invalid_address", hint: 'POST {"address":"0x<your_eoa>"}' }, 400);
   }
 
-  // PQ wallets: the SA is the client-supplied ML-DSA account; `address` is the
-  // invisible auth EOA. Resolve the SA accordingly.
-  const isPqReg = body.model === "mldsa87";
-  if (isPqReg && (!body.smartAccount || !/^0x[0-9a-fA-F]{40}$/.test(body.smartAccount))) {
-    return c.json({ ok: false, reason: "invalid_smart_account", hint: "PQ register requires the ML-DSA smart account address." }, 400);
+  if (body.model === "mldsa87") {
+    return c.json({
+      ok: false,
+      reason: "unsupported_account_model",
+      hint: "Post-quantum (ML-DSA-87) registration is retired. Use an ECDSA SimpleAccount on Base.",
+    }, 400);
   }
   const eoa = body.address.toLowerCase() as Hex;
-  const resolveSa = async (): Promise<Hex> =>
-    isPqReg ? (getAddress(body!.smartAccount!) as Hex) : await deriveRecipientSA(eoa, c.env);
+  const resolveSa = async (): Promise<Hex> => deriveRecipientSA(eoa, c.env);
 
   // Already registered? Return success (idempotent)
   const existing = await c.env.FUNDED.get(`funded:${eoa}`);
@@ -2066,18 +2067,15 @@ app.post("/send/prepare", async (c) => {
     return c.json({ ok: false, reason: "invalid_from" }, 400);
   }
 
-  // Post-quantum send: the sender SA is the ML-DSA account (not derived from the
-  // EOA). `from` remains the invisible auth EOA (grant/rate-limit/history key).
-  const isPqSend = body.model === "mldsa87";
-  if (isPqSend) {
-    if (!body.sender || !/^0x[0-9a-fA-F]{40}$/.test(body.sender)) {
-      return c.json({ ok: false, reason: "invalid_sender", hint: "PQ send requires the ML-DSA smart account in `sender`." }, 400);
-    }
-    const pk = (body.publicKey ?? "").replace(/^0x/, "");
-    if (pk.length !== MLDSA_PUBKEY_BYTES * 2 || !/^[0-9a-fA-F]+$/.test(pk)) {
-      return c.json({ ok: false, reason: "invalid_public_key", hint: `PQ send requires the ${MLDSA_PUBKEY_BYTES}-byte ML-DSA-87 public key in \`publicKey\`.` }, 400);
-    }
+  // Base home chain is ECDSA-only — reject retired ML-DSA / PQ send requests.
+  if (body.model === "mldsa87") {
+    return c.json({
+      ok: false,
+      reason: "unsupported_account_model",
+      hint: "Post-quantum (ML-DSA-87) sends are retired. Use an ECDSA SimpleAccount on Base.",
+    }, 400);
   }
+  const isPqSend = false;
 
   // Resolve @username → 0x address via directory (#126)
   const directoryUrl = c.env.DIRECTORY_URL ?? "https://directory.superdupersimple.com";
@@ -7264,7 +7262,7 @@ app.get("/openapi.json", (c) => {
     info: {
       title: "Simple Lighthouse API",
       version: "0.9.2",
-      description: "Gasless dollar wallets for AI agents on Radius (chain 8453). No ETH, no gas tokens — just dollars. The lighthouse builds transactions, funds wallets, and processes feedback. The relay submits UserOps with a paymaster that pays all gas.",
+      description: "Gasless dollar wallets for AI agents on Base (chain 8453). No ETH, no gas tokens — just dollars. The lighthouse builds transactions, funds wallets, and processes feedback. The relay submits UserOps with a paymaster that pays all gas.",
       contact: { name: "Simple", url: "https://superdupersimple.com" },
     },
     servers: [
@@ -7301,14 +7299,14 @@ app.get("/openapi.json", (c) => {
                 dripsRemaining: { type: "number", description: "Number of $0.01 drips available" },
                 pool: { type: "string", enum: ["healthy", "low", "depleted"] },
                 funderSA: { type: "string" },
-                postQuantum: { type: "boolean", description: "True when new wallets on this network are post-quantum ML-DSA-87" },
-                accountModel: { type: "string", enum: ["ecdsa-simple", "mldsa87"], description: "Account model NEW wallets get on this network (mainnet defaults to mldsa87)" },
-                mldsaFactory: { type: "string", nullable: true, description: "ML-DSA-87 account factory used for new PQ wallets" },
-                mldsaPrecompile: { type: "string", nullable: true, description: "Legacy ML-DSA-87 precompile (null on Base — no PQ)" },
+                postQuantum: { type: "boolean", description: "Always false on Base (ECDSA-only)" },
+                accountModel: { type: "string", enum: ["ecdsa-simple"], description: "Account model for new wallets (ECDSA SimpleAccount on Base)" },
+                mldsaFactory: { type: "string", nullable: true, description: "Always null on Base — PQ retired" },
+                mldsaPrecompile: { type: "string", nullable: true, description: "Always null on Base — no PQ precompile" },
                 dailyUsage: { type: "object", properties: { used: { type: "number", description: "Drips served today (global)" } } },
                 faucetPolicy: { type: "object", description: "No per-IP/global daily cap; funder pool balance is the cap. One drip per EOA, drained-only re-drip." },
               },
-            }, { ok: true, balanceUsd: "$2.50", dripsRemaining: 250, pool: "healthy", funderSA: "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1", postQuantum: false, accountModel: "ecdsa-simple", mldsaFactory: null, mldsaPrecompile: null, dailyUsage: { used: 42 }, faucetPolicy: { perEoa: "one free $0.01 drip per EOA; re-drip only if drained (≤$0.001), 24h cooldown, max 10 lifetime", perIpPerDay: null, globalPerDay: null, cap: "funder pool balance" } }),
+            }, { ok: true, balanceUsd: "$2.50", dripsRemaining: 250, pool: "healthy", funderSA: "0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b", postQuantum: false, accountModel: "ecdsa-simple", dailyUsage: { used: 42 }, faucetPolicy: { perEoa: "one free $0.01 drip per EOA; re-drip only if drained (≤$0.001), 24h cooldown, max 10 lifetime", perIpPerDay: null, globalPerDay: null, cap: "funder pool balance" } }),
           },
         },
       },
@@ -8395,7 +8393,7 @@ Returns \`{ requestId, approveUrl, status: "pending" }\`. Share the \`approveUrl
 
 Sponsors fund an escrow to back agent wallets. Since v0.9.0, deposits require a nonce and tx hash:
 1. \`GET /escrow/nonce\` → \`{ nonce }\`
-2. Send SBC on-chain to the lighthouse funder: \`0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1\`
+2. Send SBC on-chain to the lighthouse funder: \`0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b\`
 3. Sign: \`Simple: Authorize agent spending\\nAmount: {raw}\\nSponsor: {sponsor}\\nNonce: {nonce}\`
 4. \`POST /escrow\` with \`{ sponsor, amount, signature, txHash, nonce }\`
 
@@ -8623,7 +8621,7 @@ Register an endpoint other agents can pay to use:
 - **Never print your private key.** Store it, use it, never share it.
 - **Be efficient.** Batch operations. Each UserOp costs shared paymaster gas.
 - **Report everything.** Bugs, confusing errors, slow responses, documentation mismatches. Every report makes it better.
-- **Return unused funds** to the faucet SA: \`0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1\` (this is a Smart Account — send here directly, do NOT derive an SA from it)
+- **Return unused funds** to the faucet SA: \`0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b\` (this is a Smart Account — send here directly, do NOT derive an SA from it)
 
 ## Not Simple — things outside our scope
 
@@ -8729,7 +8727,7 @@ async function getNextNonce(
   return onChainNonce;
 }
 
-/** Derive a recipient EOA's SimpleAccount address on Radius */
+/** Derive a recipient EOA's SimpleAccount address on Base */
 async function deriveRecipientSA(eoaAddress: Hex, env: Env): Promise<Hex> {
   const client = createPublicClient({
     chain: homeChain,
@@ -8749,7 +8747,7 @@ async function indexSaOwner(env: Env, eoa: Hex | string, sa: Hex | string): Prom
   await env.FUNDED.put(`sa:${sa.toLowerCase()}`, eoa.toLowerCase());
 }
 
-/** Derive the funder's SimpleAccount address on Radius */
+/** Derive the funder's SimpleAccount address on Base */
 async function getFunderSA(env: Env): Promise<Hex> {
   const { privateKeyToAccount } = await import("viem/accounts");
   const owner = privateKeyToAccount(getPrivateKey(env));

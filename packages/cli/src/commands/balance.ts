@@ -5,7 +5,7 @@ import { parseArgs } from "node:util";
 import { LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
-import { resolveCliNetwork, netFields } from "../network.js";
+import { resolveCliNetwork, netFields, formatSbcUsd } from "../network.js";
 
 export async function balance(args: string[]): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
@@ -64,8 +64,8 @@ export async function balance(args: string[]): Promise<void> {
     // Plumbing — agents/debugging only; not the product surface
     ...(verbose || json
       ? {
-          sa: { raw: sa, display: `$${(sa / 1e6).toFixed(4)}` },
-          eoa: { raw: eoa, display: `$${(eoa / 1e6).toFixed(4)}` },
+          sa: { raw: sa, display: formatSbcUsd(sa, net) },
+          eoa: { raw: eoa, display: formatSbcUsd(eoa, net) },
         }
       : {}),
   });
@@ -74,6 +74,6 @@ export async function balance(args: string[]): Promise<void> {
   console.log(`💰 Balance: ${body.displayTotal}`);
   if (verbose) {
     console.log(`   holding: ${body.holding_address ?? body.saAddress ?? "—"}`);
-    console.log(`   (plumbing) SA $${(sa / 1e6).toFixed(4)} · EOA $${(eoa / 1e6).toFixed(4)}`);
+    console.log(`   (plumbing) SA ${formatSbcUsd(sa, net)} · EOA ${formatSbcUsd(eoa, net)}`);
   }
 }
