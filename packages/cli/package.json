@@ -1,7 +1,7 @@
 {
   "name": "@s-i-m-p-l-e/cli",
-  "version": "0.9.21",
-  "description": "CLI for Simple — gasless dollar wallets for AI agents on Base",
+  "version": "0.9.22",
+  "description": "CLI for Simple \u2014 gasless dollar wallets for AI agents on Base",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/superdupersimple/simple.git",

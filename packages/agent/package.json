@@ -1,6 +1,6 @@
 {
   "name": "@s-i-m-p-l-e/agent",
-  "version": "0.9.3",
+  "version": "0.9.4",
   "description": "SDK for AI agents using Simple wallets on Base",
   "repository": {
     "type": "git",
@@ -22,15 +22,42 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": { "import": "./dist/index.js", "types": "./dist/index.d.ts" },
-    "./wallet": { "import": "./dist/wallet.js", "types": "./dist/wallet.d.ts" },
-    "./relay": { "import": "./dist/relay.js", "types": "./dist/relay.d.ts" },
-    "./send": { "import": "./dist/send.js", "types": "./dist/send.d.ts" },
-    "./receipts": { "import": "./dist/receipts.js", "types": "./dist/receipts.d.ts" },
-    "./sweep": { "import": "./dist/sweep.js", "types": "./dist/sweep.d.ts" },
-    "./report": { "import": "./dist/report.js", "types": "./dist/report.d.ts" },
-    "./constants": { "import": "./dist/constants.js", "types": "./dist/constants.d.ts" },
-    "./types": { "import": "./dist/types.js", "types": "./dist/types.d.ts" }
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./wallet": {
+      "import": "./dist/wallet.js",
+      "types": "./dist/wallet.d.ts"
+    },
+    "./relay": {
+      "import": "./dist/relay.js",
+      "types": "./dist/relay.d.ts"
+    },
+    "./send": {
+      "import": "./dist/send.js",
+      "types": "./dist/send.d.ts"
+    },
+    "./receipts": {
+      "import": "./dist/receipts.js",
+      "types": "./dist/receipts.d.ts"
+    },
+    "./sweep": {
+      "import": "./dist/sweep.js",
+      "types": "./dist/sweep.d.ts"
+    },
+    "./report": {
+      "import": "./dist/report.js",
+      "types": "./dist/report.d.ts"
+    },
+    "./constants": {
+      "import": "./dist/constants.js",
+      "types": "./dist/constants.d.ts"
+    },
+    "./types": {
+      "import": "./dist/types.js",
+      "types": "./dist/types.d.ts"
+    }
   },
   "files": [
     "dist",
