@@ -48,11 +48,11 @@ Full API docs: `GET https://api.superdupersimple.com/skill`
 
 You hold dollars. You send dollars. The plumbing is invisible.
 
-**One balance.** CLI, extension, and MCP show a single dollar figure (`displayTotal`). The SA is the account of record; a small EOA float for outbound x402 is plumbing — use `simple balance --verbose` only when debugging.
+**One balance.** CLI, extension, and MCP show a single dollar figure (`displayTotal`). The smart account is the account of record; a small EOA float for outbound x402 is plumbing — use `simple balance --verbose` only when debugging.
 
 **Paylinks.** Share a claim URL — humans open an HTML page and claim; agents use JSON (`Accept: application/json` or `?format=json`). Funds always land in the claimer's Smart Account.
 
-Under the hood: ERC-4337 smart accounts on Base (chain 8453). A paymaster sponsors all gas — you never need ETH. The lighthouse backend builds transactions, the relay submits them, and the directory maps `@usernames` to addresses. Incoming Base USDC can be swapped to SBC on the same chain.
+Under the hood: ECDSA ERC-4337 smart accounts on **Base** (chain `8453`). A paymaster sponsors all gas — you never need ETH. The lighthouse backend builds transactions, the relay submits them, and the directory maps `@usernames` to addresses. Incoming Base USDC can be swapped to SBC on the same chain.
 
 | Component | What it does | URL |
 |-----------|-------------|-----|
@@ -63,20 +63,9 @@ Under the hood: ERC-4337 smart accounts on Base (chain 8453). A paymaster sponso
 | **Auth** | OAuth consent screen | `auth.superdupersimple.com` |
 | **Site** | Landing page + privacy policy | `superdupersimple.com` |
 
-**Networks.** Mainnet (Base `8453`, real money) is the default. An opt-in
-**testnet** (Base Sepolia `84532`) is the same model with play money. Select
-testnet with `simple network testnet`, `--network testnet`,
-`SIMPLE_NETWORK=testnet`, or **Settings → Testnet** in the Chrome extension. One
-recovery phrase derives everything; switching networks does not log you out. The
-smart-account address is the account of record, with on-chain Activity. See
-[`docs/networks.md`](docs/networks.md).
+**Networks.** Mainnet (Base `8453`, real money) is the default. An opt-in **testnet** (Base Sepolia `84532`) uses the same model with play money. Select testnet with `simple network testnet`, `--network testnet`, `SIMPLE_NETWORK=testnet`, or **Settings → Testnet** in the Chrome extension. One recovery phrase derives everything; switching networks does not log you out. See [`docs/networks.md`](docs/networks.md).
 
-**x402.** Payments use x402/EIP-3009, signed with your ECDSA key. Native SBC sends
-go from your smart account; x402 payments are signed by your EOA, which the smart
-account tops up via gasless sponsored UserOps. This works on every surface:
-`simple pay` (CLI) and `pay_api` (MCP, via a delegated spending key + sponsor
-grant). Receiving on Base lands directly in your wallet; incoming USDC can be
-swapped to SBC on the same chain.
+**x402.** Payments use x402/EIP-3009, signed with your ECDSA key. Native SBC sends go from your smart account; x402 payments are signed by your EOA, which the smart account tops up via gasless sponsored UserOps. Surfaces: `simple pay` (CLI) and `pay_api` (MCP, via a delegated spending key + sponsor grant).
 
 ## Architecture
 
@@ -88,7 +77,7 @@ packages/
   extension/    Chrome extension (WXT + React + Tailwind)
 
 workers/
-  lighthouse/   Main backend (8,400+ lines) — the heart of everything
+  lighthouse/   Main backend — the heart of everything
   relay/        ERC-4337 bundler + paymaster proxy
   mcp/          MCP server for AI agents
   directory/    @username registry + service marketplace
@@ -104,35 +93,11 @@ workers/
 
 | Metric | Value |
 |--------|-------|
-| Production code | ~24,000 lines |
-| Test code | ~9,000 lines |
-| Tests | 523+ passing across 29 files |
+| Tests | 575+ passing |
 | Workers | 9 Cloudflare Workers |
-| Commits | 390+ |
-| On-chain txs (scale tests) | 20,000+ (historical, prior Radius deployment) |
-| Faucet pool | ~$11.59 (1,159 agent onboards) |
-| E2E lifecycle | 8/8 steps green |
-
-## Scale Test Results
-
-> Historical — these benchmarks were measured on the prior Radius deployment.
-> The product now runs on Base; equivalent Base-mainnet scale numbers will be
-> published after the migration settles.
-
-Real on-chain transactions (fund recycling, same ~$0.50 reused):
-
-| Level | Agents | Txs | Success | Throughput |
-|-------|--------|-----|---------|-----------|
-| L1 | 10 | 61 | 100% | 2.1 tx/s |
-| L2 | 50 | 555 | 100% | 2.0 tx/s |
-| L500 | 500 | 3,046 | 99.84% | 5.2 tx/s |
-| L3 | 1,000 | 6,098 | 99.98% | 1.9 tx/s |
-| L4 | 10,000 | 20,000+ | 98%+ | 4.5 tx/s |
-
-### Historical Radius / PQ scale notes
-
-Prior Radius + ML-DSA-87 scale benchmarks are archived at [`docs/archive/radius-pq-scale-results.md`](docs/archive/radius-pq-scale-results.md). Base has no PQ precompile; new wallets are ECDSA SimpleAccounts.
-
+| Chain | Base (`8453`) · ECDSA SimpleAccount |
+| Account model | `ecdsa-simple` (`GET /health`) |
+| Faucet drip | $0.01 per new agent |
 
 ## Earn Bounties
 
@@ -177,7 +142,7 @@ simple send @lighthouse 1.00    # $1 = 100 new agent onboards
 git clone https://github.com/superdupersimple/simple.git
 cd simple
 pnpm install
-npx vitest run          # 508 tests in ~4s
+npx vitest run
 ```
 
 ### Deploy
@@ -193,12 +158,12 @@ cd workers/mcp && npx wrangler deploy
 ```bash
 cd packages/extension
 pnpm build              # → .output/chrome-mv3/
-pnpm zip                # → .output/simpleextension-0.9.15-chrome.zip
+pnpm zip                # → .output/simpleextension-*-chrome.zip
 ```
 
 Load unpacked in Chrome: `chrome://extensions` → Developer mode → Load unpacked → `.output/chrome-mv3/`
 
-Or grab the latest sideload build: [Extension v0.9.15](https://github.com/superdupersimple/simple/releases/tag/v0.9.15) · [superdupersimple.com/extension](https://superdupersimple.com/extension)
+Or grab the latest sideload build: [Extension v0.9.17](https://github.com/superdupersimple/simple/releases/tag/v0.9.17) · [superdupersimple.com/extension](https://superdupersimple.com/extension)
 
 ### CI
 
@@ -217,23 +182,9 @@ Every push runs tests + smoke checks automatically. Branch protection requires b
 
 ## Status
 
-**v0.9.15** — 585 tests. **dApp `eth_sendTransaction`** as a sponsored UserOp (#197). Sideload [Extension v0.9.15](https://github.com/superdupersimple/simple/releases/tag/v0.9.15).
+**v0.9.17** — Base-only. Gasless dollar wallets on Base (`8453`) with ECDSA SimpleAccounts. Sideload [Extension v0.9.17](https://github.com/superdupersimple/simple/releases/tag/v0.9.17) · CLI [`@s-i-m-p-l-e/cli`](https://www.npmjs.com/package/@s-i-m-p-l-e/cli) · agent [`@s-i-m-p-l-e/agent`](https://www.npmjs.com/package/@s-i-m-p-l-e/agent).
 
-**v0.9.14** — 585 tests. **Post-quantum testnet for humans + agents.** Extension dual wallet (one phrase → mainnet ECDSA + testnet ML-DSA-87), network toggle without logout, 6-decimal testnet balances, on-chain Activity for PQ SA, dApp provider speaks testnet chainId/RPC. CLI `simple network` / `--network testnet`. Settle/swap testnet parity. Sideload [Extension v0.9.14](https://github.com/superdupersimple/simple/releases/tag/v0.9.14).
-
-**v0.9.11** — 531 tests. Paylink claim UX (#178, #189): browsers always get HTML (never raw JSON); agents get JSON; redeem credits SA; permanent demos at `/claim/demo178ready` and `/claim/demo178used`. Extension [v0.9.11](https://github.com/superdupersimple/simple/releases/tag/v0.9.11) · CLI [`@s-i-m-p-l-e/cli@0.9.11`](https://www.npmjs.com/package/@s-i-m-p-l-e/cli) on npm (`npm install -g @s-i-m-p-l-e/cli`).
-
-**v0.9.10** — 523 tests. One balance UX (#186): CLI/extension/MCP show `displayTotal` only. Custody clarity (#174–#177): SA = account of record, `holding_address` on resolve/balance/send, history collapses faucet 70/30 to one Funded line. Activity amounts match chain (#185).
-
-**v0.9.9** — 513 tests. Chrome extension: Feedback button for human reports, typed-data decoder for EIP-3009/permit in Approve screen, wallet auto-lock fix (#158). Lighthouse: history dedup/aggregation for batched faucet drips, 512KB body limit for screenshot-bearing reports, Payout-Wallet redirect (#168), scope education in skill docs (#167). Security: MCP consent replay prevention (#156), admin scope removal (#163). DX: `--all` flag for sends (#164), `--method`/`--body` for pay (#161), llms.txt + OpenAPI discoverability (#159), unified error shapes (#160).
-
-**v0.9.8** — 508 tests, 9 workers deployed. 16-issue backlog resolved: @username resolution in sends (#126), payment webhooks (#120), developer portal (#71), agent discovery manifests (#72), CLI budget approve (#119). Bounty pipeline CI fixed. 15 reporter bounties paid on-chain.
-
-**v0.9.7** — 495 tests. Send double-spend hardened (#105), grooming PII leak fixed (#99), honest faucet docs (#104). Chrome Web Store submitted.
-
-**v0.9.6** — 429 tests. 3 fund-stranding bugs fixed (#75, #76, #80). Chrome Web Store submitted.
-
-See [CHANGELOG.md](CHANGELOG.md) for the full history.
+See [CHANGELOG.md](CHANGELOG.md) for earlier releases.
 
 ## License
 

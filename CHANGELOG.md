@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.17 — 2026-12-15
+
+**Base-only.** Home chain is Base (`8453`) with ECDSA SimpleAccounts. Opt-in testnet is Base Sepolia (`84532`). Extension **v0.9.17** · `@s-i-m-p-l-e/cli` **0.9.23** · `@s-i-m-p-l-e/agent` **0.9.4**.
+
+Earlier entries below describe a prior deployment era. That history is kept for the record; it is not the current product. Internal notes: `BRAIN.md`, `docs/archive/`.
+
+---
+
 ## 0.9.16 — 2026-12-10
 
 Mainnet post-quantum goes everywhere: ML-DSA-87 wallets can now **receive on Base**, **settle Base→Radius**, and **pay x402** on every surface (CLI, MCP, API). Proven end to end on Radius mainnet with real cents.

@@ -265,7 +265,7 @@ Simple runs on Base. **Mainnet is the default.** Testnet is opt-in Base Sepolia.
 - CLI: `simple network`, `--network testnet`, or `SIMPLE_NETWORK=testnet`.
 - Workers: `wrangler deploy --env test` (additive; mainnet untouched).
 - Resolution is **fail-closed to mainnet**. Source of truth: `packages/core/src/networks.ts`.
-- Full guide: [`docs/networks.md`](docs/networks.md). Historical Radius notes: `docs/archive/`.
+- Full guide: [`docs/networks.md`](docs/networks.md). Internal archive (not marketing): `BRAIN.md`, `docs/archive/`.
 
 
 ## Operations — Funder Wallet & Faucet
@@ -454,10 +454,11 @@ endpoint — the same mechanism agents use to report issues on Simple itself.
 Findings are recorded in `docs/` (e.g., `docs/swap-stablecoin-xyz-findings.md`, `docs/brale-network-findings.md` for explorer bugs filed via the same `/report`).
 See BRAIN.md § "Vendor feedback loop" for the full strategy and what we've learned.
 
-### Historical Radius notes
+### Archive (not a product surface)
 
-Radius is no longer the home chain. Archived protocol dogfood notes live in
-[`docs/archive/`](docs/archive/). Product denylist: `packages/core/src/radius-block.ts`.
+Earlier chain experiments are retired. Keep notes in `BRAIN.md` and
+[`docs/archive/`](docs/archive/) — do not put them in README, site, or onboarding.
+Denylist for retired destinations: `packages/core/src/radius-block.ts`.
 
 
 ## Security

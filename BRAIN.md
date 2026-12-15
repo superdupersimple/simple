@@ -1,6 +1,8 @@
 # Simple — Brain
 
-> **Home chain is Base (8453).** Historical Radius / ML-DSA notes below are archival context from the migration. Do not treat Radius as a live product path. See `docs/networks.md` and `docs/archive/`.
+> **Home chain is Base (8453). ECDSA SimpleAccounts. Do not market Radius.**
+>
+> Everything below that mentions Radius / ML-DSA is **archival dogfood** from the migration — keep it here so we remember what we learned. It is not a product path, not onboarding copy, and not GitHub/README material. Live guide: `docs/networks.md`. Deep archive: `docs/archive/`.
 
 
 Everything we've learned, so we don't learn it twice. Updated as we go.

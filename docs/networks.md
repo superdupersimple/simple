@@ -39,6 +39,6 @@ Same-chain Base USDC/SBC flows use Brale swap surfaces:
 - Mainnet: `https://swap.stablecoin.xyz` (Base 8453)
 - Testnet: Brale swap testnet host (Base Sepolia 84532)
 
-## Radius
+## Archive
 
-Radius is **not** a home chain. Historical Radius dogfood notes live under `docs/archive/`. Product code blocks sends to retired Radius destinations via `packages/core/src/radius-block.ts` (denylist label `radius-block`).
+Earlier chain experiments are not product surfaces. Internal notes live in `BRAIN.md` and `docs/archive/` — not for marketing or onboarding.
