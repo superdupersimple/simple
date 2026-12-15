@@ -115,8 +115,8 @@ export async function report(args: string[]): Promise<void> {
   const creds = loadCredentials(store);
 
   // Try plain fetch first (fast, <2s when x402 gate is off).
-  // Only use x402-aware createRadiusFetch if the server returns 402 (#60: was 51-66s
-  // because createRadiusFetch setup is expensive even when x402 is off).
+  // Only pay the x402 gate if the server returns 402 (#60: avoid expensive
+  // setup when the gate is off).
   const reportBody = JSON.stringify({
     agent: creds?.eoa ?? "cli-anonymous",
     type,

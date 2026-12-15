@@ -1,10 +1,9 @@
 /**
  * simple pay <url> [--max 0.001] [--json]
  *
- * Fetches a URL and, if it's free, returns the response. Paying x402-gated
- * resources is being migrated to Base: the legacy Radius x402 client has been
- * removed and a Base x402 facilitator is not yet wired here, so a 402 is
- * surfaced honestly rather than silently failing.
+ * Fetches a URL and, if it's free, returns the response. Paying arbitrary
+ * x402-gated URLs from the CLI is temporarily unavailable (report payments
+ * still work via the lighthouse). A 402 is surfaced honestly.
  */
 import { parseArgs } from "node:util";
 import { resolveStore, loadCredentials } from "../store.js";
@@ -76,12 +75,11 @@ export async function pay(args: string[]): Promise<void> {
     return;
   }
 
-  // Payment required. x402 is being migrated to Base — the Radius x402 client is
-  // gone and a Base facilitator is not yet wired here. Degrade honestly.
+  // Arbitrary-URL x402 pay from the CLI is not wired yet. Degrade honestly.
   fail(
     json,
-    "This resource requires an x402 payment, but paying x402 on Base is temporarily " +
-      "unavailable (the client is being migrated off Radius). Try again once Base x402 ships.",
+    "This resource requires an x402 payment, but CLI pay for arbitrary URLs is " +
+      "temporarily unavailable. Use simple report for lighthouse feedback payments.",
     { reason: "x402_unavailable", status: 402, maxAmount },
   );
 }
