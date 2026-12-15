@@ -12,7 +12,7 @@ custom_domain = true
 crons = ["*/5 * * * *"]
 
 [vars]
-BASE_RPC = "https://mainnet.base.org"
+BASE_RPC = "https://base-rpc.publicnode.com"
 LIGHTHOUSE_URL = "https://api.superdupersimple.com"
 RELAY_URL = "https://relay.superdupersimple.com/rpc/base"
 ENTRYPOINT = "0x0000000071727De22E5E9d8BAf0edAc6f37da032"

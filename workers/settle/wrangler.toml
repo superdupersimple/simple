@@ -31,7 +31,7 @@ service = "simple-relay"
 [vars]
 # NOTE: settlement to Radius is decommissioned — this worker returns 410
 # (radius_disabled). Config retained only until the worker is removed.
-BASE_RPC = "https://mainnet.base.org"
+BASE_RPC = "https://base-rpc.publicnode.com"
 RELAY_URL = "https://relay.superdupersimple.com/rpc/base"
 
 # ── Testnet settle (decommissioned) — `wrangler deploy --env test` ──

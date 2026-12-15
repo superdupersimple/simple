@@ -46,7 +46,7 @@ binding = "RELAY_SERVICE"
 service = "simple-relay"
 
 [vars]
-BASE_RPC = "https://mainnet.base.org"
+BASE_RPC = "https://base-rpc.publicnode.com"
 RELAY_URL = "https://relay.superdupersimple.com/rpc/base"
 # DRIP_AMOUNT in SBC micro-units (6-dp dollars; lifted to the active SBC decimals
 # by the worker). 10000 = $0.01.

@@ -13,7 +13,7 @@ routes = [
 # ALLOW_LOCALHOST is intentionally NOT set in production (dev only)
 
 [vars]
-BASE_RPC = "https://mainnet.base.org"
+BASE_RPC = "https://base-rpc.publicnode.com"
 AA_BASE_URL = "https://api.aa.stablecoin.xyz/rpc/v1"
 
 # ── Testnet relay (Base Sepolia) — `wrangler deploy --env test` ──

@@ -13,7 +13,7 @@ routes = [
 # Optional: BASE_RPC — overrides public mainnet.base.org for holding_address derivation (#177)
 
 [vars]
-BASE_RPC = "https://mainnet.base.org"
+BASE_RPC = "https://base-rpc.publicnode.com"
 
 [[kv_namespaces]]
 binding = "DIRECTORY"
