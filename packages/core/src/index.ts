@@ -24,64 +24,6 @@ export {
   type BasePermitToken,
 } from "./networks";
 
-// Post-quantum (ML-DSA-87) — Radius testnet only
-export {
-  MLDSA87,
-  generateMlDsa87Keypair,
-  mlDsa87Sign,
-  mlDsa87Verify,
-  mlDsaPublicKeyHash,
-  encodeMlDsaPrecompileInput,
-  encodeUserOpSignature,
-  decodeUserOpSignature,
-  signUserOpHash,
-  mldsaHexUtils,
-  type MlDsaKeypair,
-} from "./mldsa";
-
-export {
-  mldsaFactoryAbi,
-  encodeCreateAccountCalldata,
-  buildMldsaInitCode,
-  getMldsaAccountAddress,
-  mldsaAccountCommitment,
-} from "./mldsa-account";
-
-export {
-  PQ_GAS_CEILINGS,
-  createSignedRelayRpc,
-  pqSendSponsored,
-  pqSendUserOp,
-  type PqCall,
-  type PqSigner,
-  type PqSponsoredResult,
-} from "./pq-send";
-
-export {
-  deriveRadiusWallet,
-  type AccountModel,
-  type RadiusWallet,
-  type PqIdentity,
-  type AuthIdentity,
-} from "./radius-wallet";
-
-export {
-  createPqWallet,
-  walletFromPqKeys,
-  pqSeedFromMnemonic,
-  getPqBalance,
-  isPqDeployed,
-  fundPqAccount,
-  fundPqNative,
-  sendPqSbc,
-  resolveTestnetSubmitterKey,
-  TESTNET_DOGFOOD_KEY,
-  TESTNET_DOGFOOD_EOA,
-  TESTNET_ANVIL_KEYS,
-  type PqWallet,
-  type PqSendResult,
-} from "./pq-client";
-
 export {
   createMnemonic,
   isValidMnemonic,
@@ -121,12 +63,14 @@ export {
 
 export {
   deriveAddresses,
+  getHomeAccount,
   getRadiusAccount,
   type WalletAddresses,
 } from "./accounts";
 
 export {
   getSbcBalance,
+  getRadiusSbcBalance,
   getBaseStableBalance,
   getSettledBalance,
   formatUsd,
@@ -150,13 +94,13 @@ export {
 } from "./history";
 
 export {
-  getUnsettledBalance,
-  settleToRadius,
-  consolidateEoaToSimpleAccount,
-  checkSettleStatus,
-  type SettleResult,
-  type SettleStatus,
-} from "./settle";
+  isRadiusDestination,
+  assertNotRadiusDestination,
+  RadiusDisabledError,
+  RADIUS_CHAIN_IDS,
+  RADIUS_ADDRESSES,
+  type RadiusDestinationInput,
+} from "./radius-block";
 
 export {
   getKernelBalance,

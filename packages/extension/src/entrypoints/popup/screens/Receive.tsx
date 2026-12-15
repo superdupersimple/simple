@@ -11,29 +11,25 @@ export function Receive({
 }) {
   const [copied, setCopied] = useState(false);
   const [network, setNetwork] = useState<"mainnet" | "testnet">("mainnet");
-  // Which chain the user wants to receive on. Radius (Dollars) is the account of
-  // record; Base (USDC) deposits land on the ECDSA signing address and
-  // auto-convert to the Radius balance via the settle flow.
-  const [tab, setTab] = useState<"radius" | "base">("radius");
+  // Which token the user wants to receive. SBC (Dollars) lands directly in the
+  // Base SimpleAccount — the account of record. USDC lands on the owner EOA and
+  // auto-converts to SBC on Base via the same-chain swap.
+  const [tab, setTab] = useState<"sbc" | "usdc">("sbc");
   useEffect(() => {
     chrome.storage.local.get("network", ({ network }) => {
       setNetwork(network === "testnet" ? "testnet" : "mainnet");
     });
   }, []);
 
-  // Account of record = Radius SA (the ML-DSA SA on a post-quantum wallet, the
-  // ECDSA SA otherwise). Never show a signer key as the Radius address.
-  const radiusAddr = addresses?.radius ?? "";
-  // Base deposits can't go to the Radius SA — on a PQ wallet that SA is an
-  // ML-DSA contract that only exists on Radius (no key on Base, funds strand).
-  // The Base receiving address is the ECDSA EOA, which the settle flow permits
-  // from and converts to SBC on Radius. See #203.
-  const baseAddr = addresses?.eoa ?? "";
+  // Account of record = Base SimpleAccount. Never show a signer key here.
+  const saAddr = addresses?.base ?? addresses?.radius ?? "";
+  // USDC deposits land on the owner EOA, which the swap flow converts to SBC.
+  const eoaAddr = addresses?.eoa ?? "";
   const isTestnet = network === "testnet";
-  // Base settle is a mainnet feature and needs the ECDSA EOA to be known.
-  const canReceiveBase = !isTestnet && !!baseAddr;
-  const onBase = tab === "base" && canReceiveBase;
-  const address = onBase ? baseAddr : radiusAddr;
+  // USDC → SBC swap is a mainnet feature and needs the EOA to be known.
+  const canReceiveUsdc = !isTestnet && !!eoaAddr;
+  const onUsdc = tab === "usdc" && canReceiveUsdc;
+  const address = onUsdc ? eoaAddr : saAddr;
 
   const handleCopy = () => {
     if (!address) return;
@@ -55,25 +51,25 @@ export function Receive({
         <h1 className="text-lg font-semibold">Receive</h1>
       </div>
 
-      {/* Chain selector — only when Base receiving is available (mainnet) */}
-      {canReceiveBase && (
+      {/* Token selector — only when USDC receiving is available (mainnet) */}
+      {canReceiveUsdc && (
         <div className="px-6 pt-1">
           <div className="flex p-1 bg-surface border border-border rounded-xl text-sm font-medium">
             <button
-              onClick={() => setTab("radius")}
+              onClick={() => setTab("sbc")}
               className={`flex-1 py-2 rounded-lg transition-colors ${
-                !onBase ? "bg-white shadow-sm text-text" : "text-text-secondary"
+                !onUsdc ? "bg-white shadow-sm text-text" : "text-text-secondary"
               }`}
             >
-              Dollars · Radius
+              Dollars · SBC
             </button>
             <button
-              onClick={() => setTab("base")}
+              onClick={() => setTab("usdc")}
               className={`flex-1 py-2 rounded-lg transition-colors ${
-                onBase ? "bg-white shadow-sm text-text" : "text-text-secondary"
+                onUsdc ? "bg-white shadow-sm text-text" : "text-text-secondary"
               }`}
             >
-              USDC · Base
+              USDC
             </button>
           </div>
         </div>
@@ -114,7 +110,7 @@ export function Receive({
           <p className="text-xs font-medium text-text-secondary uppercase tracking-wide">
             Accepts
           </p>
-          {onBase ? (
+          {onUsdc ? (
             <>
               <div className="flex flex-wrap gap-2">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-blue-50 border border-blue-200 rounded-full text-xs font-medium text-blue-700">
@@ -123,9 +119,9 @@ export function Receive({
                 </span>
               </div>
               <p className="text-sm text-text-secondary leading-relaxed">
-                Send USDC on Base to this address. It auto-converts to your
-                balance on Radius within seconds. This is your Base address — it
-                is different from your Radius address, so only send on Base here.
+                Send USDC on Base to this address. It auto-converts to your SBC
+                balance within seconds. This is your owner address — different
+                from your Dollars address, so only send USDC here.
               </p>
             </>
           ) : isTestnet ? (
@@ -133,13 +129,13 @@ export function Receive({
               <div className="flex flex-wrap gap-2">
                 <span className="inline-flex items-center gap-1.5 px-2.5 py-1 bg-green-50 border border-green-200 rounded-full text-xs font-medium text-green-800">
                   <span className="w-1.5 h-1.5 bg-green-500 rounded-full" />
-                  SBC on Radius testnet
+                  SBC on Base Sepolia
                   <span className="text-green-600 font-normal">· primary</span>
                 </span>
               </div>
               <p className="text-sm text-text-secondary leading-relaxed">
-                This is your post-quantum smart account. Only the SA address is
-                shown — send SBC on Radius testnet here.
+                This is your Base Sepolia smart account. Send testnet SBC on
+                Base Sepolia here.
               </p>
             </>
           ) : (
@@ -152,9 +148,9 @@ export function Receive({
                 </span>
               </div>
               <p className="text-sm text-text-secondary leading-relaxed">
-                Send dollars on Radius to this address. They'll appear in your
-                balance automatically. To add funds from Base, switch to{" "}
-                <span className="font-medium text-text">USDC · Base</span> above.
+                Send dollars (SBC) on Base to this address. They'll appear in
+                your balance automatically. To add funds as USDC, switch to{" "}
+                <span className="font-medium text-text">USDC</span> above.
               </p>
             </>
           )}

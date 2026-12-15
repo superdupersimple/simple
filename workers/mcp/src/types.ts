@@ -14,10 +14,10 @@ export interface Env {
   LIGHTHOUSE_SERVICE: Fetcher;
   DIRECTORY_SERVICE?: Fetcher;
   MCP_INTERNAL_SECRET?: string; // shared secret for authenticated internal calls to lighthouse (#48)
-  NETWORK?: string; // "testnet" → this MCP serves the post-quantum (ML-DSA-87) Radius testnet (play money)
+  NETWORK?: string; // "testnet" → this MCP serves Base Sepolia (play money)
 }
 
-/** Network stamp for MCP surfaces. Both nets are post-quantum; testnet is play money. */
+/** Network stamp for MCP surfaces. Base mainnet (real money) / Base Sepolia (play money). */
 export function mcpNetworkInfo(env: Env): {
   network: "mainnet" | "testnet";
   chainId: number;
@@ -27,8 +27,8 @@ export function mcpNetworkInfo(env: Env): {
 } {
   const isTestnet = String(env.NETWORK ?? "").trim().toLowerCase() === "testnet";
   return isTestnet
-    ? { network: "testnet", chainId: 72344, realMoney: false, postQuantum: true, networkLabel: "testnet (post-quantum · ML-DSA-87)" }
-    : { network: "mainnet", chainId: 723487, realMoney: true, postQuantum: true, networkLabel: "mainnet (real money · post-quantum · ML-DSA-87)" };
+    ? { network: "testnet", chainId: 84532, realMoney: false, postQuantum: false, networkLabel: "testnet (Base Sepolia)" }
+    : { network: "mainnet", chainId: 8453, realMoney: true, postQuantum: false, networkLabel: "mainnet (Base · real money)" };
 }
 
 /**

@@ -91,7 +91,7 @@ ${systemContext.split("## File Tree")[1]?.slice(0, 4000) ?? "(unavailable)"}`,
   // 6. Sonnet: deep analysis with full codebase context
   console.log("Tier 2: Deep analysis...");
   const { result: outcome, response } = await deep(
-    `You are a senior engineer reviewing an issue for Simple Wallet — gasless dollar wallets for AI agents on Radius (chain 723487).
+    `You are a senior engineer reviewing an issue for Simple Wallet — gasless dollar wallets for AI agents on Base (chain 8453).
 
 ${systemContext}
 ${feedbackContext ? `\n## Past Agent Feedback (LEARN FROM THESE — do not repeat the same mistakes)\n${feedbackContext}` : ""}

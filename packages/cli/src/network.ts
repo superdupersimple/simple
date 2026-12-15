@@ -1,13 +1,13 @@
 /**
  * CLI network resolution + badge helpers.
  *
- * Simple runs on two Radius networks that share one product surface:
- *   - **mainnet** (default): chain 723487, ECDSA SimpleAccounts, the production
- *     `*.superdupersimple.com` stack. Real money. This is what every existing
- *     user is on — nothing changes for them.
- *   - **testnet**: chain 72344, post-quantum ML-DSA-87 smart accounts, the
- *     `*-test.superdupersimple.com` stack. Opt-in dogfood of Radius's ML-DSA-87
- *     precompile. On testnet the wallet exposes ONLY the post-quantum SA.
+ * Simple runs on two Base networks that share one product surface:
+ *   - **mainnet** (default): Base 8453, ECDSA SimpleAccounts, the production
+ *     `*.superdupersimple.com` stack. Real money. SBC on Base (18 decimals).
+ *   - **testnet**: Base Sepolia 84532, ECDSA SimpleAccounts, the
+ *     `*-test.superdupersimple.com` stack. Opt-in.
+ *
+ * Radius has been removed (it is being decommissioned).
  *
  * Self-contained: the published `@s-i-m-p-l-e/agent@0.9.x` does not yet carry
  * network profiles, so the CLI owns this table. Values mirror
@@ -20,10 +20,10 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { resolveStore } from "./store.js";
 
-export type RadiusNetworkName = "mainnet" | "testnet";
+export type NetworkName = "mainnet" | "testnet";
 
 export interface CliNetwork {
-  readonly name: RadiusNetworkName;
+  readonly name: NetworkName;
   readonly chainId: number;
   readonly rpc: string;
   readonly explorer: string;
@@ -35,53 +35,45 @@ export interface CliNetwork {
   readonly sbc: `0x${string}`;
   readonly entryPoint: `0x${string}`;
   readonly factory?: `0x${string}`;
-  readonly mldsaFactory?: `0x${string}`;
-  readonly mldsaPrecompile?: `0x${string}`;
-  readonly accountModel: "ecdsa-simple" | "mldsa87";
+  readonly accountModel: "ecdsa-simple";
   readonly realMoney: boolean;
 }
 
 export const MAINNET: CliNetwork = {
   name: "mainnet",
-  chainId: 723487,
-  rpc: "https://rpc.radiustech.xyz",
-  explorer: "https://network.radiustech.xyz",
+  chainId: 8453,
+  rpc: "https://mainnet.base.org",
+  explorer: "https://basescan.org",
   lighthouse: "https://api.superdupersimple.com",
-  relay: "https://relay.superdupersimple.com/rpc/radius",
+  relay: "https://relay.superdupersimple.com/rpc/base",
   directory: "https://directory.superdupersimple.com",
   mcp: "https://mcp.superdupersimple.com",
   auth: "https://auth.superdupersimple.com",
-  sbc: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
-  entryPoint: "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F",
-  factory: "0x7d8fB3E53d345601a02C3214e314f28668510b03",
-  mldsaFactory: "0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8",
-  mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
-  // PQ is the default for NEW mainnet wallets; existing ECDSA wallets keep working
-  // (detected per-store via pq-wallet.json vs wallet.json).
-  accountModel: "mldsa87",
+  sbc: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798",
+  entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+  factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
+  accountModel: "ecdsa-simple",
   realMoney: true,
 };
 
 export const TESTNET: CliNetwork = {
   name: "testnet",
-  chainId: 72344,
-  rpc: "https://rpc.testnet.radiustech.xyz",
-  explorer: "https://testnet.radiustech.xyz",
+  chainId: 84532,
+  rpc: "https://sepolia.base.org",
+  explorer: "https://sepolia.basescan.org",
   lighthouse: "https://api-test.superdupersimple.com",
-  relay: "https://relay-test.superdupersimple.com/rpc/radius",
+  relay: "https://relay-test.superdupersimple.com/rpc/base",
   directory: "https://directory-test.superdupersimple.com",
   mcp: "https://mcp-test.superdupersimple.com",
   auth: "https://auth-test.superdupersimple.com",
-  sbc: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
+  sbc: "0xf9FB20B8E097904f0aB7d12e9DbeE88f2dcd0F16",
   entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
-  factory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
-  mldsaFactory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
-  mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
-  accountModel: "mldsa87",
+  factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
+  accountModel: "ecdsa-simple",
   realMoney: false,
 };
 
-export const NETWORKS: Record<RadiusNetworkName, CliNetwork> = {
+export const NETWORKS: Record<NetworkName, CliNetwork> = {
   mainnet: MAINNET,
   testnet: TESTNET,
 };
@@ -90,10 +82,10 @@ export const NETWORKS: Record<RadiusNetworkName, CliNetwork> = {
  * Normalize a free-form token to a canonical name. Accepts friendly aliases.
  * Unknown tokens fail closed to `mainnet` — testnet must be named explicitly.
  */
-export function normalizeNetworkName(raw: string | null | undefined): RadiusNetworkName {
+export function normalizeNetworkName(raw: string | null | undefined): NetworkName {
   if (raw == null) return "mainnet";
   const t = String(raw).trim().toLowerCase();
-  if (t === "testnet" || t === "test" || t === "radius-test" || t === "pq") return "testnet";
+  if (t === "testnet" || t === "test" || t === "base-sepolia" || t === "sepolia") return "testnet";
   return "mainnet";
 }
 
@@ -148,34 +140,25 @@ export function realMoney(net: CliNetwork): boolean {
   return net.realMoney;
 }
 
-/** Whether the net uses post-quantum ML-DSA-87 accounts (testnet). */
-export function isPostQuantum(net: CliNetwork): boolean {
-  return net.accountModel === "mldsa87";
-}
-
-/** Human label — PQ call-out reserved for testnet; mainnet PQ stays invisible. */
+/** Human label for a network. */
 export function networkLabel(net: CliNetwork): string {
-  return net.realMoney
-    ? "mainnet (real money)"
-    : "testnet (post-quantum · ML-DSA-87)";
+  return net.realMoney ? "mainnet (real money)" : "testnet (Base Sepolia)";
 }
 
-/** Compact badge, e.g. `[mainnet]` / `[testnet · post-quantum]`. */
+/** Compact badge, e.g. `[mainnet]` / `[testnet]`. */
 export function badge(net: CliNetwork): string {
-  return net.realMoney ? "[mainnet]" : "[testnet · post-quantum]";
+  return net.realMoney ? "[mainnet]" : "[testnet]";
 }
 
 /** Network fields merged into JSON results so agents never miss the net. */
 export function netFields(net: CliNetwork): {
   network: string;
   realMoney: boolean;
-  postQuantum: boolean;
   networkLabel: string;
 } {
   return {
     network: net.name,
     realMoney: net.realMoney,
-    postQuantum: isPostQuantum(net),
     networkLabel: networkLabel(net),
   };
 }

@@ -44,7 +44,6 @@
   "dependencies": {
     "@types/node": "^26.6.6",
     "permissionless": "^0.3.7",
-    "radius-sdk": "^0.8.0",
     "viem": "^2.55.0"
   },
   "devDependencies": {

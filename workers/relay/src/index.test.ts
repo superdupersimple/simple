@@ -69,7 +69,7 @@ async function req(
 
   const env = {
     SBC_API_KEY: "test-key",
-    RADIUS_RPC: "https://rpc.radiustech.xyz",
+    BASE_RPC: "https://mainnet.base.org",
     AA_BASE_URL: "https://api.aa.stablecoin.xyz/rpc/v1",
     ALLOWED_EXTENSION_IDS: "test-extension-id-123",
     ALLOW_LOCALHOST: "true",
@@ -114,7 +114,7 @@ describe("relay", () => {
 
   describe("method allowlist", () => {
     it("rejects disallowed JSON-RPC methods", async () => {
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         headers: { Origin: "chrome-extension://test-extension-id-123" },
         body: { jsonrpc: "2.0", method: "eth_getBalance", params: [], id: 1 },
@@ -138,14 +138,14 @@ describe("relay", () => {
     it("rejects UserOp with unknown selector", async () => {
       const badCallData =
         "0xb61d27f6" +
-        "00000000000000000000000033ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb" +
+        "000000000000000000000000fdcc3dd6671eab0709a4c0f3f53de9a333d80798" +
         "0000000000000000000000000000000000000000000000000000000000000000" +
         "0000000000000000000000000000000000000000000000000000000000000060" +
         "0000000000000000000000000000000000000000000000000000000000000024" +
         "deadbeef" +
         "0000000000000000000000000000000000000000000000000000000000000001";
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         headers: { Origin: "chrome-extension://test-extension-id-123" },
         body: {
@@ -161,7 +161,7 @@ describe("relay", () => {
     it("allows transfer on SBC token", async () => {
       const callData =
         "0xb61d27f6" +
-        "00000000000000000000000033ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb" +
+        "000000000000000000000000fdcc3dd6671eab0709a4c0f3f53de9a333d80798" +
         "0000000000000000000000000000000000000000000000000000000000000000" +
         "0000000000000000000000000000000000000000000000000000000000000060" +
         "0000000000000000000000000000000000000000000000000000000000000044" +
@@ -169,7 +169,7 @@ describe("relay", () => {
         "000000000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
         "0000000000000000000000000000000000000000000000000000000000000001";
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         headers: { Origin: "chrome-extension://test-extension-id-123" },
         body: {
@@ -185,7 +185,7 @@ describe("relay", () => {
     it("allows transferWithAuthorization (EIP-3009) on SBC", async () => {
       const callData =
         "0xb61d27f6" +
-        "00000000000000000000000033ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb" +
+        "000000000000000000000000fdcc3dd6671eab0709a4c0f3f53de9a333d80798" +
         "0000000000000000000000000000000000000000000000000000000000000000" +
         "0000000000000000000000000000000000000000000000000000000000000060" +
         "0000000000000000000000000000000000000000000000000000000000000044" +
@@ -193,7 +193,7 @@ describe("relay", () => {
         "000000000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
         "0000000000000000000000000000000000000000000000000000000000000001";
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         headers: { Origin: "chrome-extension://test-extension-id-123" },
         body: {
@@ -296,7 +296,7 @@ describe("relay", () => {
         "000000000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
         "0000000000000000000000000000000000000000000000000000000000000001";
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         headers: { Origin: "chrome-extension://test-extension-id-123" },
         body: {
@@ -320,7 +320,7 @@ describe("relay", () => {
 
     it("paymaster health returns 502 when RPC is unreachable", async () => {
       const res = await req("/health/paymaster", {
-        env: { RADIUS_RPC: "https://definitely-not-reachable.invalid" },
+        env: { BASE_RPC: "https://definitely-not-reachable.invalid" },
       });
       expect(res.status).toBe(502);
     });
@@ -328,7 +328,7 @@ describe("relay", () => {
 
   describe("request authentication", () => {
     it("rejects RPC requests without auth headers", async () => {
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         headers: { Origin: "chrome-extension://test-extension-id-123" },
         body: { jsonrpc: "2.0", method: "eth_supportedEntryPoints", params: [], id: 1 },
@@ -340,10 +340,10 @@ describe("relay", () => {
     it("rejects RPC requests with expired timestamp", async () => {
       const expiredTs = (Date.now() - 120_000).toString();
       const bodyStr = JSON.stringify({ jsonrpc: "2.0", method: "eth_supportedEntryPoints", params: [], id: 1 });
-      const message = await buildSignatureMessage(expiredTs, "/rpc/radius", bodyStr);
+      const message = await buildSignatureMessage(expiredTs, "/rpc/base", bodyStr);
       const signature = await TEST_ACCOUNT.signMessage({ message });
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         headers: {
           Origin: "chrome-extension://test-extension-id-123",
@@ -362,10 +362,10 @@ describe("relay", () => {
     it("rejects RPC requests with wrong signer address", async () => {
       const ts = Date.now().toString();
       const bodyStr = JSON.stringify({ jsonrpc: "2.0", method: "eth_supportedEntryPoints", params: [], id: 1 });
-      const message = await buildSignatureMessage(ts, "/rpc/radius", bodyStr);
+      const message = await buildSignatureMessage(ts, "/rpc/base", bodyStr);
       const signature = await TEST_ACCOUNT.signMessage({ message });
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         headers: {
           Origin: "chrome-extension://test-extension-id-123",
@@ -382,7 +382,7 @@ describe("relay", () => {
     });
 
     it("accepts RPC requests with valid cryptographic signature", async () => {
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         headers: { Origin: "chrome-extension://test-extension-id-123" },
         body: { jsonrpc: "2.0", method: "eth_supportedEntryPoints", params: [], id: 1 },
@@ -405,7 +405,7 @@ describe("relay", () => {
     });
 
     it("rejects invalid address format", async () => {
-      const res = await req("/activity/radius/not-an-address", {
+      const res = await req("/activity/base/not-an-address", {
         headers: { Origin: "chrome-extension://test-extension-id-123" },
       });
       expect(res.status).toBe(400);
@@ -417,7 +417,7 @@ describe("relay", () => {
       // execute(dest=SBC, value=0, func=transfer(to, 0))
       const callData =
         "0xb61d27f6" +
-        "00000000000000000000000033ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb" +
+        "000000000000000000000000fdcc3dd6671eab0709a4c0f3f53de9a333d80798" +
         "0000000000000000000000000000000000000000000000000000000000000000" +
         "0000000000000000000000000000000000000000000000000000000000000060" +
         "0000000000000000000000000000000000000000000000000000000000000044" +
@@ -425,7 +425,7 @@ describe("relay", () => {
         "000000000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
         "0000000000000000000000000000000000000000000000000000000000000000"; // amount = 0
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         body: {
           jsonrpc: "2.0",
@@ -443,7 +443,7 @@ describe("relay", () => {
       // execute(dest=SBC, value=0, func=transfer(to, 50))
       const callData =
         "0xb61d27f6" +
-        "00000000000000000000000033ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb" +
+        "000000000000000000000000fdcc3dd6671eab0709a4c0f3f53de9a333d80798" +
         "0000000000000000000000000000000000000000000000000000000000000000" +
         "0000000000000000000000000000000000000000000000000000000000000060" +
         "0000000000000000000000000000000000000000000000000000000000000044" +
@@ -451,7 +451,7 @@ describe("relay", () => {
         "000000000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
         "0000000000000000000000000000000000000000000000000000000000000032"; // 50 = 0x32
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         body: {
           jsonrpc: "2.0",
@@ -469,7 +469,7 @@ describe("relay", () => {
       // execute(dest=SBC, value=0, func=transferWithAuthorization(from, to, 0, ...))
       const callData =
         "0xb61d27f6" +
-        "00000000000000000000000033ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb" +
+        "000000000000000000000000fdcc3dd6671eab0709a4c0f3f53de9a333d80798" +
         "0000000000000000000000000000000000000000000000000000000000000000" +
         "0000000000000000000000000000000000000000000000000000000000000060" +
         "0000000000000000000000000000000000000000000000000000000000000044" +
@@ -478,7 +478,7 @@ describe("relay", () => {
         "000000000000000000000000bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb" + // to
         "0000000000000000000000000000000000000000000000000000000000000000"; // value = 0
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         body: {
           jsonrpc: "2.0",
@@ -496,7 +496,7 @@ describe("relay", () => {
       // execute(dest=SBC, value=0, func=approve(spender, 0))
       const callData =
         "0xb61d27f6" +
-        "00000000000000000000000033ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb" +
+        "000000000000000000000000fdcc3dd6671eab0709a4c0f3f53de9a333d80798" +
         "0000000000000000000000000000000000000000000000000000000000000000" +
         "0000000000000000000000000000000000000000000000000000000000000060" +
         "0000000000000000000000000000000000000000000000000000000000000044" +
@@ -504,7 +504,7 @@ describe("relay", () => {
         "000000000000000000000000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" +
         "0000000000000000000000000000000000000000000000000000000000000000"; // amount = 0
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         body: {
           jsonrpc: "2.0",
@@ -528,8 +528,8 @@ describe("relay", () => {
         "0000000000000000000000000000000000000000000000000000000000000120" +
         // dest array: count=2, SBC, SBC
         "0000000000000000000000000000000000000000000000000000000000000002" +
-        "00000000000000000000000033ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb" +
-        "00000000000000000000000033ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb" +
+        "000000000000000000000000fdcc3dd6671eab0709a4c0f3f53de9a333d80798" +
+        "000000000000000000000000fdcc3dd6671eab0709a4c0f3f53de9a333d80798" +
         // value array: count=2, 0, 0
         "0000000000000000000000000000000000000000000000000000000000000002" +
         "0000000000000000000000000000000000000000000000000000000000000000" +
@@ -554,7 +554,7 @@ describe("relay", () => {
         "0000000000000000000000000000000000000000000000000000000000000032" + // 50 = 0x32
         "00000000000000000000000000000000000000000000000000000000";
 
-      const res = await req("/rpc/radius", {
+      const res = await req("/rpc/base", {
         method: "POST",
         body: {
           jsonrpc: "2.0",

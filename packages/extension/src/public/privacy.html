@@ -41,11 +41,10 @@
   <h2>Network connections</h2>
   <p>Simple connects to the following services to operate:</p>
   <ul>
-    <li><strong>Radius RPC</strong> (<code>rpc.radiustech.xyz</code>) — to read balances, submit transactions, and derive account addresses.</li>
-    <li><strong>Base RPC</strong> (<code>mainnet.base.org</code>) — to check for unsettled deposits on Base.</li>
+    <li><strong>Base RPC</strong> (<code>mainnet.base.org</code>) — to read balances, submit transactions, and derive account addresses.</li>
     <li><strong>Brale Network API</strong> (<code>brale.network</code>) — to fetch transaction history.</li>
     <li><strong>Simple Relay</strong> (<code>relay.superdupersimple.com</code>) — to proxy transaction submissions through a paymaster (so transactions are free for you).</li>
-    <li><strong>Swap API</strong> (<code>swap.stablecoin.xyz</code>) — to settle cross-chain deposits.</li>
+    <li><strong>Swap API</strong> (<code>swap.stablecoin.xyz</code>) — to convert USDC deposits to SBC on Base.</li>
   </ul>
 
   <h2>Analytics</h2>
@@ -60,7 +59,7 @@
   </ul>
 
   <h2>Third-party services</h2>
-  <p>The blockchain RPCs and APIs listed above are operated by third parties (Radius, Coinbase/Base, Brale). Their own privacy policies apply to data they process. Simple does not share any additional data with these services beyond what is required for the blockchain operations (public addresses, signed transactions).</p>
+  <p>The blockchain RPCs and APIs listed above are operated by third parties (Coinbase/Base, Brale). Their own privacy policies apply to data they process. Simple does not share any additional data with these services beyond what is required for the blockchain operations (public addresses, signed transactions).</p>
 
   <h2>Security</h2>
   <p>Simple uses industry-standard encryption (AES-256-GCM with PBKDF2 key derivation) to protect your vault. The extension enforces a Content Security Policy, pins CORS origins, and uses cryptographic request signing to protect relay communications. All network connections use HTTPS.</p>

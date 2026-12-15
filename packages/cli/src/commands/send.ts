@@ -11,21 +11,9 @@
 import { parseArgs } from "node:util";
 import { LIGHTHOUSE_URL, DIRECTORY_URL, type AgentCredentials } from "@s-i-m-p-l-e/agent";
 import { privateKeyToAccount } from "viem/accounts";
-import {
-  walletFromPqKeys,
-  sendPqSbc,
-  getPqBalance,
-  resolveTestnetSubmitterKey,
-  pqSendSponsored,
-  deriveAuthKey,
-  RADIUS_MAINNET,
-  RADIUS_TESTNET,
-} from "../pq/index.js";
-import { getAddress, encodeFunctionData, erc20Abi, type Hex, type Address } from "viem";
+import { type Hex } from "viem";
 import { resolveStore, loadCredentials } from "../store.js";
 import { fail, succeed } from "../output.js";
-import { resolveCliNetwork, badge, netFields } from "../network.js";
-import { loadPqWallet } from "../pq-store.js";
 
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
@@ -45,9 +33,14 @@ export function classifySendError(message: string): { submitted: boolean; userOp
 // Addresses that must NEVER receive funds — sends here are permanently lost (#44)
 const DENYLIST: Record<string, string> = {
   [ZERO_ADDRESS.toLowerCase()]: "zero address — funds permanently lost",
-  ["0x33ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb"]: "SBC token contract — funds permanently locked",
-  ["0xfa15ff1e8e3a66737fb161e4f9fa8935dad7b04f"]: "EntryPoint contract — funds permanently locked",
-  ["0x7d8fb3e53d345601a02c3214e314f28668510b03"]: "SA factory contract — funds permanently locked",
+  // Base (current) core contracts
+  ["0xfdcc3dd6671eab0709a4c0f3f53de9a333d80798"]: "SBC token contract — funds permanently locked",
+  ["0x0000000071727de22e5e9d8baf0edac6f37da032"]: "EntryPoint contract — funds permanently locked",
+  ["0x91e60e0613810449d098b0b5ec8b51a0fe8c8985"]: "SA factory contract — funds permanently locked",
+  // Legacy Radius contracts (decommissioned) — never a valid destination
+  ["0x33ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb"]: "legacy Radius SBC — decommissioned",
+  ["0xfa15ff1e8e3a66737fb161e4f9fa8935dad7b04f"]: "legacy Radius EntryPoint — decommissioned",
+  ["0x7d8fb3e53d345601a02c3214e314f28668510b03"]: "legacy Radius SA factory — decommissioned",
 };
 
 async function resolveRecipient(to: string, json: boolean, toEoa?: boolean): Promise<string> {
@@ -73,8 +66,8 @@ async function resolveRecipient(to: string, json: boolean, toEoa?: boolean): Pro
     // Without this check, deriveSmartAccount(SA) returns a different "SA of SA" address
     // where no one holds the key, permanently stranding funds.
     try {
-      const { RADIUS_RPC } = await import("@s-i-m-p-l-e/agent");
-      const codeRes = await fetch(RADIUS_RPC, {
+      const { BASE_RPC } = await import("@s-i-m-p-l-e/agent");
+      const codeRes = await fetch(BASE_RPC, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getCode", params: [to.toLowerCase(), "latest"] }),
@@ -95,11 +88,11 @@ async function resolveRecipient(to: string, json: boolean, toEoa?: boolean): Pro
     // 2. Target is a fresh EOA (counterfactual SA) → derived SA has no code → send direct (funds land on EOA, can consolidate later)
     // 3. Target is an active EOA → derived SA has code → derive SA (normal flow)
     try {
-      const { deriveSmartAccount, RADIUS_RPC } = await import("@s-i-m-p-l-e/agent");
+      const { deriveSmartAccount, BASE_RPC } = await import("@s-i-m-p-l-e/agent");
       const sa = await deriveSmartAccount(to as Hex);
       if (sa && sa !== to) {
         // Check if the derived SA is actually deployed (has code)
-        const saCodeRes = await fetch(RADIUS_RPC, {
+        const saCodeRes = await fetch(BASE_RPC, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getCode", params: [sa.toLowerCase(), "latest"] }),
@@ -142,8 +135,8 @@ async function resolveRecipient(to: string, json: boolean, toEoa?: boolean): Pro
 
   // Directory returns the EOA. Check if it's already a contract before deriving SA (#76)
   try {
-    const { RADIUS_RPC, deriveSmartAccount } = await import("@s-i-m-p-l-e/agent");
-    const codeRes = await fetch(RADIUS_RPC, {
+    const { BASE_RPC, deriveSmartAccount } = await import("@s-i-m-p-l-e/agent");
+    const codeRes = await fetch(BASE_RPC, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_getCode", params: [destination.toLowerCase(), "latest"] }),
@@ -289,113 +282,6 @@ export async function send(args: string[]): Promise<void> {
   const toEoa = !!values["to-eoa"];
   const sendAll = !!values.all;
   const store = (values.store as string | undefined) ?? resolveStore(args);
-  const net = resolveCliNetwork(args);
-
-  // ── Post-quantum send (ML-DSA-87) ──
-  // Mainnet → gasless sponsored UserOp via the relay/paymaster (pqSendSponsored).
-  // Testnet → self-submitted handleOps (dogfood).
-  const pqStore = loadPqWallet(store);
-  if (pqStore) {
-    const pq = pqStore;
-    const radiusNet = net.name === "testnet" ? RADIUS_TESTNET : RADIUS_MAINNET;
-    if (!sendAll && positionals.length < 2) fail(json, "Usage: simple send <to> <amount>");
-    let rawTo = positionals[0];
-    let amountStr = positionals[1] ?? "";
-    if (sendAll) {
-      if (!rawTo) fail(json, "Usage: simple send <to> --all");
-      const raw = await getPqBalance(pq.smartAccount, { net: radiusNet });
-      amountStr = (Number(raw) / 1e6).toFixed(6);
-      if (Number(amountStr) <= 0) fail(json, "Balance is zero — nothing to send.");
-    }
-    if (amountStr.startsWith("$")) amountStr = amountStr.slice(1);
-    if (!/^\d*\.?\d+$/.test(amountStr)) fail(json, `Invalid amount: "${amountStr}"`);
-    const dollars = parseFloat(amountStr);
-    if (isNaN(dollars) || dollars <= 0) fail(json, `Invalid amount: "${amountStr}"`);
-
-    // Resolve the recipient to an address. @name → directory holding_address
-    // (the PQ SA, used as-is — never ECDSA-derive from it). 0x → as-is.
-    let to: Address;
-    if (/^0x[0-9a-fA-F]{40}$/.test(rawTo)) {
-      to = getAddress(rawTo) as Address;
-    } else {
-      const name = rawTo.startsWith("@") ? rawTo.slice(1) : rawTo;
-      const res = await fetch(`${net.directory}/resolve`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name }),
-      });
-      if (!res.ok) fail(json, `"@${name}" not found in directory. Use a 0x address or registered @username.`);
-      const data = (await res.json()) as { holding_address?: string; routes?: { destination: string; holding_address?: string }[] };
-      const dest = data.holding_address ?? data.routes?.[0]?.holding_address ?? data.routes?.[0]?.destination;
-      if (!dest) fail(json, `"@${name}" has no routes in directory.`);
-      to = getAddress(dest!) as Address;
-    }
-    const deny = new Set([
-      "0x0000000000000000000000000000000000000000",
-      net.sbc.toLowerCase(),
-      net.entryPoint.toLowerCase(),
-      ...(net.factory ? [net.factory.toLowerCase()] : []),
-      ...(net.mldsaFactory ? [net.mldsaFactory.toLowerCase()] : []),
-    ]);
-    if (deny.has(to.toLowerCase())) fail(json, `Cannot send to ${to} (denylisted).`);
-
-    if (!json) console.log(`📤 Sending $${amountStr} to ${to.slice(0, 10)}...  ${badge(net)}`);
-    const wallet = await walletFromPqKeys(pq.publicKeyHex, pq.secretKeyHex, { net: radiusNet });
-    const amountRaw = BigInt(Math.round(dollars * 1e6));
-    const t0 = Date.now();
-
-    if (net.realMoney) {
-      // Gasless sponsored path — invisible auth key signs the relay request.
-      if (!pq.mnemonic) fail(json, "This PQ wallet is missing its recovery phrase; re-onboard to enable mainnet sends.");
-      const authKey = deriveAuthKey(pq.mnemonic!).privateKey;
-      const calls = [{
-        to: getAddress(net.sbc) as Address,
-        data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [to, amountRaw] }),
-      }];
-      try {
-        const result = await pqSendSponsored({
-          net: radiusNet,
-          signer: { smartAccount: wallet.smartAccount, publicKey: wallet.publicKey, secretKey: wallet.secretKey },
-          authKey,
-          calls,
-        });
-        const ms = Date.now() - t0;
-        succeed(json, {
-          ...netFields(net), to, amount: amountStr,
-          txHash: result.txHash, userOpHash: result.userOpHash, smartAccount: result.sender,
-          method: "pq-sponsored", firstDeploy: result.deployed || undefined, ms,
-        });
-        if (!json) {
-          console.log(`✅ Sent $${amountStr} via ML-DSA-87 (gasless, ${(ms / 1000).toFixed(1)}s)`);
-          if (result.txHash) console.log(`   tx ${result.txHash}`);
-          if (result.deployed) console.log(`   (first use — account deployed via initCode)`);
-        }
-      } catch (e) {
-        fail(json, (e as Error).message);
-      }
-      return;
-    }
-
-    // Testnet: self-submitted handleOps (auto-pick an Anvil submitter) (#194)
-    const submitterKey = await resolveTestnetSubmitterKey();
-    try {
-      const result = await sendPqSbc({ wallet, to, amountRaw, submitterKey, net: radiusNet });
-      const ms = Date.now() - t0;
-      succeed(json, {
-        ...netFields(net), to, amount: amountStr,
-        txHash: result.txHash, userOpHash: result.userOpHash, smartAccount: result.smartAccount,
-        method: "pq-handleOps", firstDeploy: result.deployed || undefined, ms,
-      });
-      if (!json) {
-        console.log(`✅ Sent $${amountStr} via ML-DSA-87 handleOps (${(ms / 1000).toFixed(1)}s)`);
-        console.log(`   tx ${result.txHash}`);
-        if (result.deployed) console.log(`   (first use — account deployed via initCode)`);
-      }
-    } catch (e) {
-      fail(json, (e as Error).message);
-    }
-    return;
-  }
 
   const creds = loadCredentials(store);
   if (!creds) fail(json, "No wallet found. Run 'simple onboard' first.");

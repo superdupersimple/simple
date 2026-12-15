@@ -12,7 +12,6 @@ import {
   badge,
   networkLabel,
   netFields,
-  isPostQuantum,
 } from "./network";
 
 describe("cli network: resolution (fail-closed to mainnet)", () => {
@@ -24,7 +23,7 @@ describe("cli network: resolution (fail-closed to mainnet)", () => {
   });
 
   it("testnet only for explicit tokens", () => {
-    for (const t of ["testnet", "test", "TESTNET", " Test ", "pq", "radius-test"]) {
+    for (const t of ["testnet", "test", "TESTNET", " Test ", "sepolia", "base-sepolia"]) {
       expect(resolveNetwork(t).name).toBe("testnet");
     }
   });
@@ -73,30 +72,26 @@ describe("cli network: precedence flag > env > store > mainnet", () => {
 });
 
 describe("cli network: profiles + labels", () => {
-  it("mainnet production values (no drift)", () => {
-    expect(MAINNET.chainId).toBe(723487);
+  it("mainnet targets Base 8453 (ECDSA, no PQ)", () => {
+    expect(MAINNET.chainId).toBe(8453);
     expect(MAINNET.lighthouse).toBe("https://api.superdupersimple.com");
-    // Mainnet now defaults NEW wallets to post-quantum ML-DSA-87 (existing
-    // ECDSA wallets still work; they carry their own stored model).
-    expect(MAINNET.accountModel).toBe("mldsa87");
-    expect(isPostQuantum(MAINNET)).toBe(true);
-    expect(MAINNET.mldsaFactory).toBe("0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8");
+    expect(MAINNET.relay).toContain("/rpc/base");
+    expect(MAINNET.accountModel).toBe("ecdsa-simple");
+    expect(MAINNET.sbc).toBe("0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798");
   });
 
-  it("testnet targets 72344 + ML-DSA + -test hosts", () => {
-    expect(TESTNET.chainId).toBe(72344);
+  it("testnet targets Base Sepolia 84532 + -test hosts", () => {
+    expect(TESTNET.chainId).toBe(84532);
     expect(TESTNET.lighthouse).toBe("https://api-test.superdupersimple.com");
-    expect(TESTNET.mldsaPrecompile).toBe("0xeC97cF6eE789a751B948eB92758a7cbA929E8F22");
-    expect(isPostQuantum(TESTNET)).toBe(true);
+    expect(TESTNET.accountModel).toBe("ecdsa-simple");
   });
 
-  it("badges + labels + netFields call out post-quantum", () => {
-    expect(badge(TESTNET)).toBe("[testnet · post-quantum]");
+  it("badges + labels + netFields no longer mention post-quantum", () => {
+    expect(badge(TESTNET)).toBe("[testnet]");
     expect(badge(MAINNET)).toBe("[mainnet]");
-    expect(networkLabel(TESTNET)).toContain("ML-DSA-87");
+    expect(networkLabel(TESTNET)).not.toContain("ML-DSA-87");
     const f = netFields(TESTNET);
     expect(f.network).toBe("testnet");
     expect(f.realMoney).toBe(false);
-    expect(f.postQuantum).toBe(true);
   });
 });

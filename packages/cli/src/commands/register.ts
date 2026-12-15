@@ -2,9 +2,7 @@
  * simple register [--address 0x...] [--json]
  */
 import { parseArgs } from "node:util";
-import { LIGHTHOUSE_URL } from "@s-i-m-p-l-e/agent";
 import { resolveStore, loadCredentials } from "../store.js";
-import { loadPqWallet } from "../pq-store.js";
 import { resolveCliNetwork } from "../network.js";
 import { fail, succeed } from "../output.js";
 
@@ -37,20 +35,12 @@ export async function register(args: string[]): Promise<void> {
   const net = resolveCliNetwork(args);
   let address = values.address as string | undefined;
 
-  // Post-quantum store: register the invisible auth EOA + the ML-DSA SA.
-  const pq = loadPqWallet(store);
-  let regBody: Record<string, unknown>;
-  if (pq && !address) {
-    address = pq.authEoa ?? pq.smartAccount;
-    regBody = { address, model: "mldsa87", smartAccount: pq.smartAccount };
-  } else {
-    if (!address) {
-      const creds = loadCredentials(store);
-      if (!creds) fail(json, "No wallet found. Use --address or run 'simple onboard' first.");
-      address = creds!.eoa;
-    }
-    regBody = { address };
+  if (!address) {
+    const creds = loadCredentials(store);
+    if (!creds) fail(json, "No wallet found. Use --address or run 'simple onboard' first.");
+    address = creds!.eoa;
   }
+  const regBody: Record<string, unknown> = { address };
 
   if (!json) console.log(`📡 Registering ${address!.slice(0, 10)}...`);
 

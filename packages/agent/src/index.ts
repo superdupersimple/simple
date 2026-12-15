@@ -40,7 +40,7 @@ export type { ReportType, ReportOptions, ReportResult } from "./report.js";
 // Constants
 export {
   CHAIN_ID,
-  RADIUS_RPC,
+  BASE_RPC,
   RELAY_URL,
   LIGHTHOUSE_URL,
   DIRECTORY_URL,
@@ -48,7 +48,7 @@ export {
   ENTRY_POINT,
   FACTORY,
   GAS_CEILINGS,
-  RADIUS_CHAIN,
+  BASE_CHAIN,
 } from "./constants.js";
 
 // Network profiles (mainnet default, testnet opt-in / post-quantum)

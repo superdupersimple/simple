@@ -1,5 +1,5 @@
 /**
- * Extension network preference — mainnet (default) vs post-quantum testnet.
+ * Extension network preference — mainnet (Base, default) vs testnet (Base Sepolia).
  * Fail-closed: anything other than explicit "testnet" is mainnet.
  */
 import {

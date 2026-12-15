@@ -12,19 +12,23 @@ custom_domain = true
 crons = ["*/5 * * * *"]
 
 [vars]
-RADIUS_RPC = "https://rpc.radiustech.xyz"
+BASE_RPC = "https://mainnet.base.org"
 LIGHTHOUSE_URL = "https://api.superdupersimple.com"
-RELAY_URL = "https://relay.superdupersimple.com/rpc/radius"
-ENTRYPOINT = "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F"
+RELAY_URL = "https://relay.superdupersimple.com/rpc/base"
+ENTRYPOINT = "0x0000000071727De22E5E9d8BAf0edAc6f37da032"
+# TODO (human-gated): set to the Base AA paymaster address before enabling top-ups.
 PAYMASTER = "0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0"
-SBC_TOKEN = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb"
+SBC_TOKEN = "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798"
 SIMPLE_EOA = "0xF0bc94b9CA262ad34b93eE400220EFB5182eC88b"
+# TODO (human-gated): re-derive the @simple SimpleAccount address on Base (new factory).
 SIMPLE_SA = "0xD118671c6FBF1F821e921bD576C46dF639FDCbE3"
-# Keep this much SBC in the SA as a reserve for the consolidation UserOp
-RESERVE_SBC = "100000"
-# Minimum SBC to trigger a conversion (avoid dust conversions)
-MIN_CONVERT = "500000"
-# Max RUSD per depositTo tx (Turnstile limit)
+# Keep this much SBC in the SA as a reserve (Base SBC = 18 decimals). 1e17 = $0.10
+RESERVE_SBC = "100000000000000000"
+# Minimum SBC to trigger a conversion (avoid dust). 5e17 = $0.50
+MIN_CONVERT = "500000000000000000"
+# Max native-token (ETH) per depositTo tx, in whole units.
+# TODO (human-gated): the SBC→gas conversion model is Radius/RUSD/Turnstile-specific
+# and must be redesigned for Base gas economics before the cron is enabled.
 MAX_DEPOSIT_PER_TX = "10"
 
 # Secrets (set via `wrangler secret put`):

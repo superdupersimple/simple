@@ -299,6 +299,17 @@ app.get("/check/:eoa", async (c) => {
 
 // POST /prepare — build cross-chain order, return permit typed data
 app.post("/prepare", async (c) => {
+  // Fail closed: Simple no longer settles to Radius. This endpoint built
+  // Base -> Radius swap orders; it is disabled so nothing can route onto the
+  // sunset chain. Deposits are now converted to SBC on Base same-chain.
+  return c.json(
+    {
+      ok: false,
+      reason: "radius_disabled",
+      hint: "Settlement to Radius is turned off. Simple settles on Base only.",
+    },
+    410,
+  );
   const body = await c.req.json<{ from: string; token?: string; radiusAddress?: string }>().catch(() => null);
   if (!body?.from || !/^0x[0-9a-fA-F]{40}$/.test(body.from)) {
     return c.json({ ok: false, reason: "missing_from", hint: 'POST {"from":"0x<your_eoa>"}' }, 400);
@@ -491,6 +502,11 @@ app.post("/prepare", async (c) => {
 
 // POST /execute — take permit sig, build Base UserOp, return userOpHash
 app.post("/execute", async (c) => {
+  // Fail closed: Radius settlement is disabled. No in-flight session may complete.
+  return c.json(
+    { ok: false, reason: "radius_disabled", hint: "Settlement to Radius is turned off. Simple settles on Base only." },
+    410,
+  );
   const body = await c.req.json<{ settleId: string; permitSignature: string }>().catch(() => null);
   if (!body?.settleId || !body?.permitSignature) {
     return c.json({ ok: false, reason: "missing_fields", hint: 'POST {"settleId":"...","permitSignature":"0x..."}' }, 400);
@@ -712,6 +728,11 @@ app.post("/execute", async (c) => {
 
 // POST /submit — take UserOp sig, submit to Base relay
 app.post("/submit", async (c) => {
+  // Fail closed: Radius settlement is disabled. No in-flight session may complete.
+  return c.json(
+    { ok: false, reason: "radius_disabled", hint: "Settlement to Radius is turned off. Simple settles on Base only." },
+    410,
+  );
   const body = await c.req.json<{ settleId: string; signature: string }>().catch(() => null);
   if (!body?.settleId || !body?.signature) {
     return c.json({ ok: false, reason: "missing_fields", hint: 'POST {"settleId":"...","signature":"0x..."}' }, 400);

@@ -14,13 +14,13 @@ import { cors } from "hono/cors";
 interface Env {
   DIRECTORY: KVNamespace;
   DIRECTORY_SIGNING_KEY: string; // base64-encoded Ed25519 private key (32 bytes)
-  RADIUS_RPC?: string; // optional — defaults to public Radius RPC for holding_address (#177)
+  BASE_RPC?: string; // optional — defaults to public Base RPC for holding_address (#177)
 }
 
-const RADIUS_FACTORY = "0x7d8fB3E53d345601a02C3214e314f28668510b03";
+const BASE_FACTORY = "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985"; // permissionless SimpleAccount factory on Base
 // getAddress(address,uint256) selector
 const GET_ADDRESS_SELECTOR = "0x8cb84e18";
-const DEFAULT_RADIUS_RPC = "https://rpc.radiustech.xyz";
+const DEFAULT_BASE_RPC = "https://mainnet.base.org";
 
 /** Derive the SimpleAccount holding address for an EOA via factory.getAddress (#177) */
 async function deriveHoldingAddress(eoa: string, rpcUrl: string): Promise<string | null> {
@@ -35,7 +35,7 @@ async function deriveHoldingAddress(eoa: string, rpcUrl: string): Promise<string
         jsonrpc: "2.0",
         id: 1,
         method: "eth_call",
-        params: [{ to: RADIUS_FACTORY, data }, "latest"],
+        params: [{ to: BASE_FACTORY, data }, "latest"],
       }),
     });
     const body = (await res.json()) as { result?: string };
@@ -70,7 +70,7 @@ async function resolveHoldingAddress(destination: string, env: Env, model?: stri
   // Post-quantum wallets register the ML-DSA smart account directly — it IS the
   // holding address. Never ECDSA-derive from it (that would compute a bogus SA).
   if (model === "mldsa87") return destination.toLowerCase();
-  const rpc = env.RADIUS_RPC || DEFAULT_RADIUS_RPC;
+  const rpc = env.BASE_RPC || DEFAULT_BASE_RPC;
   // If destination already has code, funds land there directly
   if (await hasCode(destination, rpc)) return destination.toLowerCase();
   const sa = await deriveHoldingAddress(destination, rpc);
@@ -111,7 +111,7 @@ app.get("/.well-known/directory.json", (c) => {
   return c.json({
     version: "1.0",
     capabilities: [
-      { value_type: "SBC", transfer_type: "radius" },
+      { value_type: "SBC", transfer_type: "base" },
     ],
   });
 });
@@ -145,7 +145,7 @@ app.get("/resolve/:name", async (c) => {
   const contract = {
     version: "1.0",
     address: resolveAddress,
-    routes: [{ destination: walletAddress, transfer_type: "radius", value_type: "SBC" }],
+    routes: [{ destination: walletAddress, transfer_type: "base", value_type: "SBC" }],
     created_at: now,
     expires_at: now + ttl,
   };
@@ -159,7 +159,7 @@ app.get("/resolve/:name", async (c) => {
     routes: [{
       destination: walletAddress,
       holding_address: holdingAddress,
-      transfer_type: "radius",
+      transfer_type: "base",
       value_type: "SBC",
     }],
     signature,
@@ -211,7 +211,7 @@ app.post("/resolve", async (c) => {
     routes: [
       {
         destination: walletAddress,
-        transfer_type: "radius",
+        transfer_type: "base",
         value_type: "SBC",
       },
     ],
@@ -232,7 +232,7 @@ app.post("/resolve", async (c) => {
       {
         destination: walletAddress,
         holding_address: holdingAddress,
-        transfer_type: "radius",
+        transfer_type: "base",
         value_type: "SBC",
       },
     ],

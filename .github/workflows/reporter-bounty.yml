@@ -131,7 +131,7 @@ jobs:
             gh issue comment "$ISSUE_NUM" --repo "${{ github.repository }}" \
               --body "🎯 **Reporter bounty paid: \$$BOUNTY_AMOUNT** to \`$REPORTER_WALLET\`
 
-          TX: [\`${TX_HASH:0:16}...\`](https://brale.network/tx/radius/sbc/$TX_HASH)
+          TX: [\`${TX_HASH:0:16}...\`](https://basescan.org/tx/$TX_HASH)
           Role: Reporter (filed the finding)
           Paid by: @bounty wallet"
           else

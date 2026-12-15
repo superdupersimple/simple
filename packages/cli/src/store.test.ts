@@ -38,14 +38,14 @@ vi.mock("./keychain.js", () => {
 
 // Also need to mock @s-i-m-p-l-e/agent constants for reconstructCredentials
 vi.mock("@s-i-m-p-l-e/agent", () => ({
-  CHAIN_ID: 723487,
-  RADIUS_RPC: "https://rpc.radiustech.xyz",
-  RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+  CHAIN_ID: 8453,
+  BASE_RPC: "https://mainnet.base.org",
+  RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
   LIGHTHOUSE_URL: "https://api.superdupersimple.com",
   DIRECTORY_URL: "https://directory.superdupersimple.com",
-  SBC: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
-  ENTRY_POINT: "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F",
-  FACTORY: "0x7d8fB3E53d345601a02C3214e314f28668510b03",
+  SBC: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798",
+  ENTRY_POINT: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+  FACTORY: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
 }));
 
 import { saveCredentials, loadCredentials, walletExists, storageMode, resolveStore, isFileOnly } from "./store.js";
@@ -62,11 +62,11 @@ function makeCreds(): AgentCredentials {
     privateKey: "0xdeadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567" as `0x${string}`,
     eoa: "0xABCD1234ABCD1234ABCD1234ABCD1234ABCD1234" as `0x${string}`,
     smartAccount: "0x5678DEAD5678DEAD5678DEAD5678DEAD5678DEAD" as `0x${string}`,
-    chain: { id: 723487, rpc: "https://rpc.radiustech.xyz" },
-    relay: "https://relay.superdupersimple.com/rpc/radius",
-    sbc: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb" as `0x${string}`,
-    entryPoint: "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F" as `0x${string}`,
-    factory: "0x7d8fB3E53d345601a02C3214e314f28668510b03" as `0x${string}`,
+    chain: { id: 8453, rpc: "https://mainnet.base.org" },
+    relay: "https://relay.superdupersimple.com/rpc/base",
+    sbc: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798" as `0x${string}`,
+    entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032" as `0x${string}`,
+    factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985" as `0x${string}`,
     directory: "https://directory.superdupersimple.com",
     lighthouse: "https://api.superdupersimple.com",
   };

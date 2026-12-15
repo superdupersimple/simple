@@ -58,27 +58,31 @@ describe("networks: activeNetwork env", () => {
 });
 
 describe("networks: profiles are distinct and correct", () => {
-  it("mainnet keeps production chain + URLs (no drift)", () => {
-    expect(RADIUS_MAINNET.chainId).toBe(723487);
-    expect(RADIUS_MAINNET.rpc).toBe("https://rpc.radiustech.xyz");
-    expect(RADIUS_MAINNET.entryPoint).toBe("0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F");
-    // Legacy ECDSA factory stays pinned so existing ECDSA wallets keep resolving.
-    expect(RADIUS_MAINNET.factory).toBe("0x7d8fB3E53d345601a02C3214e314f28668510b03");
+  it("mainnet targets Base 8453 (SBC 18-dec) + production URLs", () => {
+    expect(RADIUS_MAINNET.chainId).toBe(8453);
+    expect(RADIUS_MAINNET.rpc).toBe("https://mainnet.base.org");
+    expect(RADIUS_MAINNET.sbc).toBe("0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798");
+    expect(RADIUS_MAINNET.sbcDecimals).toBe(18);
+    expect(RADIUS_MAINNET.entryPoint).toBe("0x0000000071727De22E5E9d8BAf0edAc6f37da032");
+    expect(RADIUS_MAINNET.factory).toBe("0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985");
     expect(RADIUS_MAINNET.services.lighthouse).toBe("https://api.superdupersimple.com");
-    // PQ is now the default model for NEW mainnet wallets (F6/F7 proof, 2026-12-10).
-    expect(RADIUS_MAINNET.accountModel).toBe("mldsa87");
-    expect(RADIUS_MAINNET.mldsaFactory).toBe("0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8");
+    expect(RADIUS_MAINNET.services.relay).toBe("https://relay.superdupersimple.com/rpc/base");
+    // Base has no post-quantum precompile — ECDSA only.
+    expect(RADIUS_MAINNET.accountModel).toBe("ecdsa-simple");
+    expect(RADIUS_MAINNET.mldsaFactory).toBeUndefined();
+    expect(RADIUS_MAINNET.mldsaPrecompile).toBeUndefined();
+    expect(RADIUS_MAINNET.legacyGas).toBe(false);
     expect(RADIUS_MAINNET.realMoney).toBe(true);
-    // Precompile is live on mainnet at the same address as testnet (F4, 2026-12-10).
-    expect(RADIUS_MAINNET.mldsaPrecompile).toBe(RADIUS_TESTNET.mldsaPrecompile);
   });
 
-  it("testnet targets Radius 72344 + ML-DSA precompile", () => {
-    expect(RADIUS_TESTNET.chainId).toBe(72344);
-    expect(RADIUS_TESTNET.rpc).toBe("https://rpc.testnet.radiustech.xyz");
-    expect(RADIUS_TESTNET.mldsaPrecompile).toBe("0xeC97cF6eE789a751B948eB92758a7cbA929E8F22");
+  it("testnet targets Base Sepolia 84532 (SBC 6-dec)", () => {
+    expect(RADIUS_TESTNET.chainId).toBe(84532);
+    expect(RADIUS_TESTNET.rpc).toBe("https://sepolia.base.org");
+    expect(RADIUS_TESTNET.sbc).toBe("0xf9FB20B8E097904f0aB7d12e9DbeE88f2dcd0F16");
+    expect(RADIUS_TESTNET.sbcDecimals).toBe(6);
     expect(RADIUS_TESTNET.entryPoint).toBe("0x0000000071727De22E5E9d8BAf0edAc6f37da032");
-    expect(RADIUS_TESTNET.accountModel).toBe("mldsa87");
+    expect(RADIUS_TESTNET.accountModel).toBe("ecdsa-simple");
+    expect(RADIUS_TESTNET.mldsaPrecompile).toBeUndefined();
     expect(RADIUS_TESTNET.realMoney).toBe(false);
   });
 
@@ -99,19 +103,23 @@ describe("networks: profiles are distinct and correct", () => {
     expect(RADIUS_MAINNET.services.lighthouse).not.toContain("-test");
     expect(RADIUS_MAINNET.services.swap).toBe("https://swap.stablecoin.xyz");
     expect(RADIUS_TESTNET.services.settle).toContain("settle-test");
+    // Every relay routes to the Base RPC path (never /rpc/radius).
+    expect(RADIUS_MAINNET.services.relay).toContain("/rpc/base");
+    expect(RADIUS_TESTNET.services.relay).toContain("/rpc/base");
+    expect(RADIUS_MAINNET.services.relay).not.toContain("/rpc/radius");
   });
 
-  it("testnet Base settle targets Sepolia + Brale swap testnet (72344)", () => {
+  it("home-chain tokens: Base Sepolia (6-dec) vs Base mainnet (18-dec) SBC", () => {
     const b = RADIUS_TESTNET.baseSettle;
     expect(b.chainId).toBe(84532);
     expect(b.gasless).toBe(false);
     expect(b.tokens.find((t) => t.symbol === "USDC")?.address.toLowerCase()).toBe(
       "0x036cbd53842c5426634e7929541ec2318f3dcf7e",
     );
-    // Sepolia SBC is 6 decimals (mainnet Base SBC is 18).
     expect(b.tokens.find((t) => t.symbol === "SBC")?.decimals).toBe(6);
     expect(RADIUS_MAINNET.baseSettle.chainId).toBe(8453);
     expect(RADIUS_MAINNET.baseSettle.gasless).toBe(true);
+    expect(RADIUS_MAINNET.baseSettle.tokens.find((t) => t.symbol === "SBC")?.decimals).toBe(18);
   });
 
   it("NETWORKS map is keyed by canonical names", () => {
@@ -126,33 +134,32 @@ describe("networks: labels, badges, helpers", () => {
     expect(servicesFor(RADIUS_TESTNET).lighthouse).toContain("-test");
   });
 
-  it("isRealMoney / isPostQuantum", () => {
+  it("isRealMoney / isPostQuantum (Base = ECDSA only)", () => {
     expect(isRealMoney(RADIUS_MAINNET)).toBe(true);
     expect(isRealMoney(RADIUS_TESTNET)).toBe(false);
-    expect(isPostQuantum(RADIUS_TESTNET)).toBe(true);
-    // Mainnet default model is now PQ (invisible to end users).
-    expect(isPostQuantum(RADIUS_MAINNET)).toBe(true);
+    // Base has no PQ precompile — both networks are ECDSA.
+    expect(isPostQuantum(RADIUS_TESTNET)).toBe(false);
+    expect(isPostQuantum(RADIUS_MAINNET)).toBe(false);
   });
 
-  it("labels and badges call out post-quantum on testnet", () => {
-    expect(networkLabel(RADIUS_TESTNET)).toContain("post-quantum");
-    expect(networkLabel(RADIUS_TESTNET)).toContain("ML-DSA-87");
-    expect(networkBadge(RADIUS_TESTNET)).toBe("[testnet · post-quantum]");
+  it("labels and badges no longer mention post-quantum", () => {
+    expect(networkLabel(RADIUS_TESTNET)).not.toContain("post-quantum");
+    expect(networkBadge(RADIUS_TESTNET)).toBe("[testnet]");
     expect(networkLabel(RADIUS_MAINNET)).toContain("real money");
     expect(networkBadge(RADIUS_MAINNET)).toBe("[mainnet]");
   });
 
-  it("mldsaFactoryFor returns the PQ factory for PQ-default networks", () => {
-    expect(mldsaFactoryFor(RADIUS_MAINNET)).toBe("0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8");
-    expect(mldsaFactoryFor(RADIUS_TESTNET)).toBe(RADIUS_TESTNET.mldsaFactory);
+  it("mldsaFactoryFor returns the ECDSA SimpleAccount factory on Base", () => {
+    expect(mldsaFactoryFor(RADIUS_MAINNET)).toBe("0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985");
+    expect(mldsaFactoryFor(RADIUS_TESTNET)).toBe(RADIUS_TESTNET.factory);
   });
 
-  it("explorer links use the right host per network", () => {
+  it("explorer links use the right Base host per network", () => {
     expect(explorerAddressLink(RADIUS_MAINNET, "0xabc")).toBe(
-      "https://network.radiustech.xyz/address/0xabc",
+      "https://basescan.org/address/0xabc",
     );
     expect(explorerTxLink(RADIUS_TESTNET, "0xdef")).toBe(
-      "https://testnet.radiustech.xyz/tx/0xdef",
+      "https://sepolia.basescan.org/tx/0xdef",
     );
   });
 });

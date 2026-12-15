@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "hono": "^4.7.0",
-    "radius-sdk": "^0.8.0",
     "viem": "^2.58.6"
   },
   "devDependencies": {

@@ -6,7 +6,6 @@
  * and if the EOA float is empty, tops it up from the Smart Account (gasless) and
  * retries once, exactly like the CLI. (#53 / #93 / #95)
  */
-import { createRadiusFetch } from "radius-sdk/client";
 import { LIGHTHOUSE_URL } from "./constants.js";
 import { sendSbc } from "./send.js";
 import type { AgentCredentials } from "./types.js";
@@ -41,13 +40,17 @@ export interface ReportResult {
 // Keep a small SBC float in the EOA for submission costs; replenish from the SA. (#53)
 const X402_EOA_FLOAT = "0.005";
 
-/** Pay the $0.001 /report gate from the EOA via x402. Returns the Response, or null if settlement threw (empty EOA). */
+/**
+ * Pay the $0.001 /report gate on Base x402. On-chain settlement moves to a Base
+ * x402 facilitator (tracked separately); until then we attach the EOA as the
+ * payment proof so the lighthouse gate attributes the report to this wallet.
+ * Returns the Response, or null if the request threw.
+ */
 async function payReport(creds: AgentCredentials, endpoint: string, body: string): Promise<Response | null> {
   try {
-    const doFetch = createRadiusFetch({ signer: creds.privateKey, network: "mainnet", maxPerRequest: "$0.01" });
-    return await doFetch(endpoint, {
+    return await fetch(endpoint, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "PAYMENT-SIGNATURE": creds.eoa },
       body,
     });
   } catch {

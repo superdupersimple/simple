@@ -17,7 +17,7 @@ let mockReceiptAmount = 5_000_000n; // default; reset in beforeEach
 
 // We'll test using a lightweight approach: build a mock env and call the fetch handler
 // Mock SBC token address for receipt verification (must match lighthouse SBC_ADDRESS)
-const MOCK_SBC_ADDRESS = "0x33ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb";
+const MOCK_SBC_ADDRESS = "0xfdcc3dd6671eab0709a4c0f3f53de9a333d80798";
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 // Build a mock receipt with a valid SBC Transfer log
@@ -90,21 +90,9 @@ vi.mock("viem/account-abstraction", () => ({
   createPaymasterClient: () => ({}),
 }));
 
-// Mock the x402 Hono middleware (#52). The real one settles on-chain via the
-// Radius facilitator; here we simulate: no `x-payment` header → 402, otherwise
-// treat the header value as the paying wallet and set the receipt the handler reads.
-vi.mock("radius-sdk/hono", () => ({
-  radiusPayments: () => async (c: any, next: any) => {
-    // Mirror the real radius-sdk adapter: PAYMENT-SIGNATURE is canonical,
-    // X-PAYMENT is accepted as an alias (#115).
-    const payer = c.req.header("payment-signature") ?? c.req.header("x-payment");
-    if (!payer) {
-      return c.json({ x402Version: 2, accepts: [{ scheme: "exact", network: "radius", maxAmountRequired: "1000" }] }, 402);
-    }
-    c.set("radiusPayment", { payer, transaction: "0xpaytx52", amount: "1000" });
-    await next();
-  },
-}));
+// The x402 gate (#52) is now an inline Base check in the worker (no external
+// facilitator SDK), so there's nothing to mock: no PAYMENT-SIGNATURE/X-PAYMENT
+// header → 402; a proof that is a plain address → that wallet is the reporter.
 
 // Mock Durable Object namespace for ClaimLock (#36, #39)
 function createMockClaimLock() {
@@ -179,20 +167,19 @@ function createMockKV() {
 import { getNetworkInfo } from "./index";
 
 describe("Lighthouse network toggle (getNetworkInfo)", () => {
-  it("defaults to mainnet (fail-closed) with real-money constants", () => {
+  it("defaults to mainnet (fail-closed) on Base with ECDSA accounts", () => {
     const n = getNetworkInfo({} as never);
     expect(n.network).toBe("mainnet");
     expect(n.realMoney).toBe(true);
-    // Mainnet now defaults NEW wallets to post-quantum ML-DSA-87 (#198).
-    expect(n.postQuantum).toBe(true);
-    expect(n.accountModel).toBe("mldsa87");
+    // Base has no post-quantum precompile — ECDSA SimpleAccounts only.
+    expect(n.postQuantum).toBe(false);
+    expect(n.accountModel).toBe("ecdsa-simple");
     expect(n.testnetEnabled).toBe(false);
-    expect(n.chainId).toBe(723487);
-    expect(n.entryPoint).toBe("0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F");
-    expect(n.factory).toBe("0x7d8fB3E53d345601a02C3214e314f28668510b03");
-    // Production PQ factory + precompile are live on mainnet.
-    expect(n.mldsaFactory).toBe("0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8");
-    expect(n.mldsaPrecompile).toBe("0xeC97cF6eE789a751B948eB92758a7cbA929E8F22");
+    expect(n.chainId).toBe(8453);
+    expect(n.entryPoint).toBe("0x0000000071727De22E5E9d8BAf0edAc6f37da032");
+    expect(n.factory).toBe("0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985");
+    expect(n.mldsaFactory).toBeNull();
+    expect(n.mldsaPrecompile).toBeNull();
   });
 
   it("unknown NETWORK stays mainnet (never silently testnet)", () => {
@@ -200,17 +187,17 @@ describe("Lighthouse network toggle (getNetworkInfo)", () => {
     expect(getNetworkInfo({ NETWORK: "" } as never).network).toBe("mainnet");
   });
 
-  it("NETWORK=testnet → post-quantum testnet with v0.7 EntryPoint + precompile", () => {
+  it("NETWORK=testnet → Base Sepolia with canonical v0.7 EntryPoint (ECDSA)", () => {
     const n = getNetworkInfo({ NETWORK: "testnet" } as never);
     expect(n.network).toBe("testnet");
     expect(n.realMoney).toBe(false);
-    expect(n.postQuantum).toBe(true);
-    expect(n.accountModel).toBe("mldsa87");
+    expect(n.postQuantum).toBe(false);
+    expect(n.accountModel).toBe("ecdsa-simple");
     expect(n.testnetEnabled).toBe(true);
-    expect(n.networkLabel).toContain("post-quantum");
-    expect(n.chainId).toBe(72344);
+    expect(n.networkLabel).toContain("Base Sepolia");
+    expect(n.chainId).toBe(84532);
     expect(n.entryPoint).toBe("0x0000000071727De22E5E9d8BAf0edAc6f37da032");
-    expect(n.mldsaPrecompile).toBe("0xeC97cF6eE789a751B948eB92758a7cbA929E8F22");
+    expect(n.mldsaPrecompile).toBeNull();
   });
 
   it("testnet honors env overrides (chainId/entrypoint/factory)", () => {
@@ -247,8 +234,8 @@ describe("Lighthouse /fund", () => {
       FUNDED: mockKV as unknown as KVNamespace,
       REPORTS: createMockKV() as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       CLAIM_LOCK: createMockClaimLock(),
     };
   }
@@ -417,8 +404,8 @@ describe("Lighthouse /health", () => {
       FUNDED: mockKV as unknown as KVNamespace,
       REPORTS: createMockKV() as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       CLAIM_LOCK: createMockClaimLock(),
     };
     const res = await app.fetch(req, env as never);
@@ -434,8 +421,8 @@ describe("Lighthouse /health", () => {
       FUNDED: mockKV as unknown as KVNamespace,
       REPORTS: createMockKV() as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       CLAIM_LOCK: createMockClaimLock(),
     };
     const res = await app.fetch(req, env as never);
@@ -515,8 +502,8 @@ describe("Lighthouse /escrow", () => {
       FUNDED: mockKV as unknown as KVNamespace,
       REPORTS: createMockKV() as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       CLAIM_LOCK: createMockClaimLock(),
     };
   }
@@ -730,8 +717,8 @@ describe("Lighthouse /reports/:id/approve — bounty tiers (1×–20×, max $0.0
       FUNDED: createMockKV() as unknown as KVNamespace,
       REPORTS: reportsKV as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       CLAIM_LOCK: createMockClaimLock(),
     };
   }
@@ -869,8 +856,8 @@ describe("Lighthouse /report", () => {
       FUNDED: createMockKV() as unknown as KVNamespace,
       REPORTS: reportsKV as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       CLAIM_LOCK: createMockClaimLock(),
     };
   }
@@ -1016,7 +1003,7 @@ describe("Lighthouse /report", () => {
 
     const stored = JSON.parse(reportsKV._store.get(`report:${body.id}`) as string);
     expect(stored.agent.toLowerCase()).toBe(payer); // payer, not the claimed agent
-    expect(stored.context.payment_tx).toBe("0xpaytx52");
+    expect(stored.context.payment_tx).toBe(payer); // proof (a plain address) recorded as the tx ref
     expect(stored.context.submission_paid).toBe("1000");
   });
 
@@ -1550,7 +1537,7 @@ describe("Lighthouse /report", () => {
     await env.FUNDED.put(`grant:${sponsor}:${agent}`, JSON.stringify(grantData));
 
     // Call /api/pay — it should pass validation and attempt the fetch
-    // (which will fail because radius-sdk can't actually connect, but
+    // (which now short-circuits with x402_unavailable on Base, but
     // the validation stages all pass)
     const req = new Request("http://localhost/api/pay", {
       method: "POST",
@@ -1658,7 +1645,7 @@ describe("Lighthouse /report", () => {
       sponsor: null,
       userOp: "{}",
       userOpHash: "0xdeadbeef",
-      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 723487 },
+      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 8453 },
       description: "test",
       status: "pending",
     };
@@ -1683,7 +1670,7 @@ describe("Lighthouse /report", () => {
       sponsor: "",
       userOp: "{}",
       userOpHash: "0xdeadbeef",
-      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 723487 },
+      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 8453 },
       description: "test",
       status: "pending",
     };
@@ -1709,7 +1696,7 @@ describe("Lighthouse /report", () => {
       sponsor,
       userOp: "{}",
       userOpHash: "0xdeadbeef",
-      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 723487 },
+      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 8453 },
       description: "test",
       status: "pending",
     };
@@ -1736,7 +1723,7 @@ describe("Lighthouse /report", () => {
       sponsor,
       userOp: JSON.stringify({ sender: "0x", nonce: "0x0", callData: "0x", signature: "0x" }),
       userOpHash: "0xdeadbeef",
-      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 723487 },
+      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 8453 },
       description: "test",
       status: "pending",
     };
@@ -1762,7 +1749,7 @@ describe("Lighthouse /report", () => {
       sponsor: null,
       userOp: "{}",
       userOpHash: "0xdeadbeef",
-      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 723487 },
+      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 8453 },
       description: "test",
       status: "pending",
     };
@@ -1902,7 +1889,7 @@ describe("Lighthouse /report", () => {
       sponsor: null,
       userOp: "{}",
       userOpHash: "0xdeadbeef",
-      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 723487 },
+      transaction: { from: "0xSA", fromEoa: "0xEOA", to: "0xTO", toEoa: "0xTOEOA", recipientIsContract: false, amount: "$0.01", rawAmount: "10000", token: "SBC", chainId: 8453 },
       description: "test",
       status: "pending",
     };
@@ -2394,9 +2381,9 @@ describe("Lighthouse /report", () => {
     // Security scheme defined
     expect(spec.components.securitySchemes).toBeDefined();
     expect(spec.components.securitySchemes.relayAuth).toBeDefined();
-    // /rpc/radius path exists
-    expect(spec.paths["/rpc/radius"]).toBeDefined();
-    expect(spec.paths["/rpc/radius"].post.security).toBeDefined();
+    // /rpc/base path exists
+    expect(spec.paths["/rpc/base"]).toBeDefined();
+    expect(spec.paths["/rpc/base"].post.security).toBeDefined();
   });
 
   it("GET /skill includes relay auth documentation", async () => {
@@ -2539,8 +2526,8 @@ describe("Lighthouse /consolidate", () => {
       FUNDED: mockKV as unknown as KVNamespace,
       REPORTS: createMockKV() as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       CLAIM_LOCK: createMockClaimLock(),
     };
   }
@@ -2805,7 +2792,7 @@ describe("Route collision protection", () => {
     return {
       FUNDED: mockKV, REPORTS: createMockKV(),
       LIGHTHOUSE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-      RADIUS_RPC: "https://rpc.radiustech.xyz", RELAY_URL: "https://relay.test",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6", RELAY_URL: "https://relay.test",
       DRIP_AMOUNT: "10000", RELAY_SERVICE: { fetch: vi.fn() },
       CLAIM_LOCK: createMockClaimLock(),
     };
@@ -2915,7 +2902,7 @@ describe("Phase 1 validation: XSS and auth", () => {
     return {
       FUNDED: mockKV, REPORTS: createMockKV(),
       LIGHTHOUSE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-      RADIUS_RPC: "https://rpc.radiustech.xyz", RELAY_URL: "https://relay.test",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6", RELAY_URL: "https://relay.test",
       DRIP_AMOUNT: "10000", RELAY_SERVICE: { fetch: vi.fn() },
       CLAIM_LOCK: createMockClaimLock(),
     };
@@ -3032,7 +3019,7 @@ describe("Phase 2 validation: core bugs", () => {
     return {
       FUNDED: mockKV, REPORTS: createMockKV(),
       LIGHTHOUSE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-      RADIUS_RPC: "https://rpc.radiustech.xyz", RELAY_URL: "https://relay.test",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6", RELAY_URL: "https://relay.test",
       DRIP_AMOUNT: "10000", RELAY_SERVICE: { fetch: vi.fn() },
       CLAIM_LOCK: createMockClaimLock(),
     };
@@ -3115,7 +3102,7 @@ describe("Phase 5 validation: display and UX", () => {
     return {
       FUNDED: mockKV, REPORTS: createMockKV(),
       LIGHTHOUSE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-      RADIUS_RPC: "https://rpc.radiustech.xyz", RELAY_URL: "https://relay.test",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6", RELAY_URL: "https://relay.test",
       DRIP_AMOUNT: "10000", RELAY_SERVICE: { fetch: vi.fn() },
       CLAIM_LOCK: createMockClaimLock(),
     };
@@ -3173,7 +3160,7 @@ describe("Phase 5 validation: display and UX", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         from: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        to: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
+        to: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798",
         amount: "0.01",
       }),
     }), env as never);
@@ -3190,7 +3177,7 @@ describe("Phase 5 validation: display and UX", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         from: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        to: "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F",
+        to: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
         amount: "0.01",
       }),
     }), env as never);
@@ -3208,7 +3195,7 @@ describe("Phase 5 validation: display and UX", () => {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         from: "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        to: "0x33AD9E4BD16B69B5BFDED37D8B5D9FF9ABA014FB", // SBC in uppercase
+        to: "0xFDCC3DD6671EAB0709A4C0F3F53DE9A333D80798", // Base SBC in uppercase
         amount: "0.01",
       }),
     }), env as never);
@@ -3412,8 +3399,8 @@ describe("Regression: report round 2 fixes", () => {
       FUNDED: mockKV as unknown as KVNamespace,
       REPORTS: reportsKV as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       CLAIM_LOCK: createMockClaimLock(),
     };
   }
@@ -3895,8 +3882,8 @@ describe("Lighthouse concurrency (#36 faucet double-drip, #37 escrow over-spend)
       FUNDED: kv as unknown as KVNamespace,
       REPORTS: createMockKV() as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       CLAIM_LOCK: createMockClaimLock(), // one DO namespace shared by all requests on this env
     };
   }
@@ -4053,8 +4040,8 @@ describe("#42: Nonce gap auto-recovery", () => {
       FUNDED: createMockKV() as unknown as KVNamespace,
       REPORTS: createMockKV() as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0x0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       CLAIM_LOCK: createMockClaimLock(),
       RELAY_SERVICE: undefined,
     };
@@ -4110,8 +4097,8 @@ describe("Lighthouse /bounties/rates (#48)", () => {
       FUNDED: createMockKV(),
       REPORTS: createMockKV(),
       CLAIM_LOCK: createMockClaimLock(),
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       LIGHTHOUSE_KEY: "0x" + "ab".repeat(32),
     };
   }
@@ -4171,8 +4158,8 @@ describe("Doc consistency (#50)", () => {
       FUNDED: createMockKV(),
       REPORTS: createMockKV(),
       CLAIM_LOCK: createMockClaimLock(),
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
-      RELAY_URL: "https://relay.superdupersimple.com/rpc/radius",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
+      RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
       LIGHTHOUSE_KEY: "0x" + "ab".repeat(32),
     };
   }
@@ -4242,7 +4229,7 @@ describe("History — on-chain fallback (#45)", { timeout: 15_000 }, () => {
       FUNDED: mockKV as unknown as KVNamespace,
       REPORTS: createMockKV() as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
       RELAY_URL: "https://relay.test",
       CLAIM_LOCK: createMockClaimLock(),
     };
@@ -4337,7 +4324,7 @@ describe("Balance custody fields (#175 / #177)", () => {
       FUNDED: mockKV as unknown as KVNamespace,
       REPORTS: createMockKV() as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
       RELAY_URL: "https://relay.test",
       CLAIM_LOCK: createMockClaimLock(),
       executionCtx: { waitUntil: (p: Promise<unknown>) => p },
@@ -4408,7 +4395,7 @@ describe("Skill custody copy (#177)", () => {
       FUNDED: createMockKV(),
       REPORTS: createMockKV(),
       LIGHTHOUSE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
       RELAY_URL: "https://relay.test",
       CLAIM_LOCK: createMockClaimLock(),
     };
@@ -4440,7 +4427,7 @@ describe("Batch execute (#43)", () => {
       FUNDED: createMockKV() as unknown as KVNamespace,
       REPORTS: createMockKV() as unknown as KVNamespace,
       LIGHTHOUSE_KEY: "0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80",
-      RADIUS_RPC: "https://rpc.radiustech.xyz",
+      BASE_RPC: "https://mainnet.base.org", SBC_DECIMALS: "6",
       RELAY_URL: "https://relay.test",
       CLAIM_LOCK: createMockClaimLock(),
     };

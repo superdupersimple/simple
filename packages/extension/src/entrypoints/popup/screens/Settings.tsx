@@ -129,7 +129,7 @@ export function Settings({
           )}
         </div>
 
-        {/* Network — mainnet (real money) vs post-quantum testnet */}
+        {/* Network — mainnet (Base, real money) vs testnet (Base Sepolia) */}
         <NetworkSection />
 
         {/* Display Mode — side panel vs popup (#54) */}
@@ -165,10 +165,10 @@ export function Settings({
   );
 }
 
-// ── Network Section — mainnet vs post-quantum testnet ──
-// Mainnet is the default (real money, ECDSA). Testnet is the post-quantum
-// dogfood: ML-DSA-87 smart accounts on Radius testnet (chain 72344). Switching
-// is a deliberate, confirmed action and stores a preference the background reads.
+// ── Network Section — mainnet vs testnet ──
+// Mainnet is the default (Base 8453, real money, ECDSA). Testnet is Base
+// Sepolia (chain 84532, play money, ECDSA). Switching is a deliberate,
+// confirmed action and stores a preference the background reads.
 
 type NetworkName = "mainnet" | "testnet";
 
@@ -231,16 +231,16 @@ function NetworkSection() {
       </div>
       <p className="text-xs text-text-secondary mt-1.5 px-1">
         {network === "testnet"
-          ? "Post-quantum testnet view — same recovery phrase, ML-DSA-87 SA. Play money."
-          : "Mainnet view — real money. Same recovery phrase also has a testnet PQ wallet."}
+          ? "Base Sepolia testnet view — same recovery phrase. Play money."
+          : "Mainnet view — real money on Base. Same recovery phrase also works on testnet."}
       </p>
 
       {confirming && (
         <div className="mt-2 bg-surface border border-amber-200 rounded-xl p-3 space-y-2">
           <p className="text-xs text-text-secondary">
-            Switch to the <span className="font-medium">post-quantum testnet</span> view?
+            Switch to the <span className="font-medium">Base Sepolia testnet</span> view?
             You stay signed in — same password and recovery phrase, separate play-money
-            balance on Radius testnet (ML-DSA-87).
+            balance on Base Sepolia.
           </p>
           <div className="flex gap-2">
             <button

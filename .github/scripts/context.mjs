@@ -37,7 +37,7 @@ export const CONSTANTS = `
 
 Simple is a dollar wallet. For people, it's as easy as Venmo — you see a balance in dollars,
 you send money to @usernames, and there are no fees. For AI agents, it's the same but
-accessed through a CLI, SDK, or MCP server. Under the hood it's crypto (ERC-4337 on Radius),
+accessed through a CLI, SDK, or MCP server. Under the hood it's crypto (ERC-4337 on Base),
 but users never see that.
 
 **For humans (browser extension):**
@@ -47,7 +47,7 @@ but users never see that.
 - Create wallet with just a password — no seed phrase jargon (it's a "recovery phrase")
 - Activity shows "Sent $0.50" and "Received $1.00" — not transactions or hashes
 - The word "blockchain" should never appear. Neither should "stablecoin", "gas",
-  "paymaster", "Radius", "SBC", "ERC-20", "smart account", or "UserOperation"
+  "paymaster", "Base", "SBC", "ERC-20", "smart account", or "UserOperation"
 - If you're changing extension code: the UI speaks dollars, names, and simple actions
 
 **For agents (CLI, SDK, MCP, API):**
@@ -63,13 +63,12 @@ it's still dollars and names, but with optional technical details underneath.
 
 ## Technology Stack & Standards
 
-### Chain: Radius (by Brale/stablecoin.xyz)
-- EVM-compatible L2, chain ID 723487
-- Native currency: RUSD (18 decimals) — but users never see it
-- Gas price is always 0 — the chain itself is gasless
-- Turnstile: automatic SBC→RUSD conversion on EOA receives
-- RPC: standard Ethereum JSON-RPC but NO EIP-1559 support (legacy tx type only)
-- eth_getBalance returns Turnstile-inflated estimate, NOT real balance (use balanceOf for SBC)
+### Chain: Base (Coinbase L2, chain ID 8453)
+- EVM-compatible OP-stack L2, chain ID 8453 (Base Sepolia 84532 for testnet)
+- Native currency: ETH (18 decimals) — but users never see it; a paymaster sponsors all gas
+- SBC is an 18-decimal ERC-20 on Base mainnet (6 decimals on Base Sepolia)
+- RPC: standard Ethereum JSON-RPC with EIP-1559 support
+- Use balanceOf for SBC balances
 - Known quirk: eth_getUserOperationReceipt has ~2 min lag after confirmation
 
 ### Account Abstraction: ERC-4337
@@ -121,34 +120,32 @@ it's still dollars and names, but with optional technical details underneath.
 
 ### Live Inter-Deploy Tests (docs/inter-deploy-test.md)
 - 5 test groups using 3 pre-funded wallets at /tmp/simple-live-test-{1,2,3}
-- Tests real HTTP calls to production workers on Radius
+- Tests real HTTP calls to production workers on Base
 - Covers: CLI lifecycle, health checks, directory resolve, MCP, extension flows
 - Run after every deploy to catch integration regressions
 - Quick: \`npx tsx packages/cli/src/cli.ts test --store /tmp/simple-live-test-1 --no-report --json\`
 
 ### Scale Tests (swarm blasts)
 - Parametric: L1(10)→L2(50)→L3(1000)→L4(10000) agents
-- Real on-chain transactions on Radius (not mocked)
+- Real on-chain transactions on Base (not mocked)
 - Fund recycling: sweep agents back to lighthouse between rounds
 - TX_WAVE controls concurrency (sweet spot: 50 concurrent sends)
 - Scripts: tests/swarm-100.ts, with FUND_AMOUNT and TX_WAVE env vars
-- Results tracked in #31; Radius feedback in #35
+- Results tracked in #31
 
-## Key Addresses (Radius, chain 723487)
-- SBC Token: 0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb (6 decimals)
-- EntryPoint: 0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F
-- Factory: 0x7d8fB3E53d345601a02C3214e314f28668510b03
-- Paymaster: 0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0
+## Key Addresses (Base, chain 8453)
+- SBC Token: 0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798 (18 decimals)
+- USDC: 0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913 (6 decimals)
+- EntryPoint (canonical v0.7): 0x0000000071727De22E5E9d8BAf0edAc6f37da032
+- Factory (SimpleAccount): 0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985
 - Funder SA (@lighthouse): 0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1
 - Admin SA (bpmilne): 0x5429d0AB9927a942184eb9F66A020137045d3064
 - Admin EOA: 0xaEadc953d6365C9728D29b7C8fb279DCC362BCF1
 
 ## Gas & Costs
-- All transactions are GASLESS — paymaster sponsors gas
-- Paymaster deposit is in RUSD (18 decimals), NOT ETH
-- Cost per UserOp: ~0.0002 RUSD
-- Users hold SBC (6 decimals), NOT ETH or RUSD
-- Radius gas price is 0 — do NOT use ETH-based gas calculations
+- All transactions are GASLESS — a Base paymaster sponsors gas
+- Paymaster deposit is in ETH on Base
+- Users hold SBC (18 decimals on Base mainnet), never need ETH
 
 ## Architecture
 packages/cli/src/cli.ts        — CLI entry point (12 commands)
@@ -160,7 +157,7 @@ workers/relay/src/index.ts      — ERC-4337 bundler + paymaster proxy, calldata
 workers/mcp/src/index.ts        — MCP server for AI agents
 workers/directory/src/index.ts  — @username registry
 workers/auth/src/index.ts       — OAuth consent screen
-workers/gas-sponsor/src/index.ts — @simple gas sponsor (auto-converts SBC → RUSD → paymaster)
+workers/gas-sponsor/src/index.ts — @simple gas sponsor (auto-tops the Base paymaster)
 workers/agent/src/index.ts      — This agent worker
 workers/site/src/index.ts       — Landing page
 
@@ -171,17 +168,17 @@ Screens: Onboarding → Unlock → Home (balance + activity) → Send → Receiv
 - Send: $ amount input, To field (@username or address), Review → Confirm → "Sent $X" ✓
 - Receive: shows @username and QR code — "Share your username to receive dollars"
 - Onboarding: "Create Wallet" / "Import Wallet" — password-protected, recovery phrase backup
-- Settling indicator: "Processing deposit…" spinner (Turnstile conversion, invisible to user)
+- Settling indicator: "Processing deposit…" spinner (invisible to user)
 - $100+ sends: 3-second countdown safety delay
 - Directory: @username resolution with real-time debounced lookup
 - Language rules for extension code and copy:
   DO say: dollars, balance, send, receive, username, wallet, password, recovery phrase
-  NEVER say: stablecoin, SBC, gas, paymaster, Radius, chain, ERC-20, smart account,
+  NEVER say: stablecoin, SBC, gas, paymaster, Base, chain, ERC-20, smart account,
   UserOperation, EntryPoint, bundler, nonce, transaction hash (unless in developer settings)
 
 ## Worker Config (bindings, DOs, KV)
 lighthouse: KV[FUNDED, REPORTS], DO[ClaimLock, DataStore], service[RELAY_SERVICE]
-relay:      vars[AA_BASE_URL, RADIUS_RPC, PAYMASTER_ADDRESS], secrets[RELAY_SIGNING_KEY]
+relay:      vars[AA_BASE_URL, BASE_RPC, PAYMASTER_ADDRESS], secrets[RELAY_SIGNING_KEY]
 directory:  KV[DIRECTORY]
 mcp:        service[AUTH_SERVER, LIGHTHOUSE_SERVICE, DIRECTORY_SERVICE], secrets[MCP_INTERNAL_SECRET]
 
@@ -283,15 +280,14 @@ Before suggesting any outcome, apply this checklist:
    - If you can't name the proof, you don't understand the fix well enough.
 
 ## Common Mistakes to Avoid
-- Using canonical v0.6 EntryPoint address (0x5FF137D4b0...) instead of Radius's address above
-- Thresholds in ETH instead of RUSD (Radius is gasless, gas price is 0)
+- Using the wrong EntryPoint — Base uses canonical v0.7 (0x0000000071727De22E5E9d8BAf0edAc6f37da032)
 - Guessing file paths that don't exist (the monorepo is flat, not nested routes/)
 - Adding viem createPublicClient when raw eth_call via fetch works fine
 - Suggesting changes to files without reading them first — **read the function, then suggest**
 - Suggesting env vars for protocol-level constants (addresses never change)
 - Not reading all human comments before suggesting an outcome
 - Forgetting to check the test file map when suggesting code changes
-- Using wrong decimal places (SBC=6, RUSD=18)
+- Using wrong decimal places (Base SBC=18, Base Sepolia SBC=6, USDC=6)
 - Suggesting a fix without naming how to verify it works
 
 ## Output Hygiene — NEVER leak secrets or PII in public posts (CRITICAL)

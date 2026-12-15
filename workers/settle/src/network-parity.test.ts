@@ -33,15 +33,15 @@ describe("settle: testnet parity (no mainnet_only)", () => {
     expect(body.baseChainId).toBe(8453);
   });
 
-  it("POST /prepare does not return mainnet_only on testnet", async () => {
+  it("POST /prepare is fail-closed (Radius disabled)", async () => {
     const res = await app.request("/prepare", { method: "POST", body: "{}" }, testnetEnv);
-    const body = (await res.json()) as { reason?: string };
-    expect(body.reason).not.toBe("mainnet_only");
-    // Without a from address we get a validation error, not a network gate.
-    expect(body.reason).toBe("missing_from");
+    expect(res.status).toBe(410);
+    const body = (await res.json()) as { ok: boolean; reason?: string };
+    expect(body.ok).toBe(false);
+    expect(body.reason).toBe("radius_disabled");
   });
 
-  it("POST /prepare on testnet requires radiusAddress", async () => {
+  it("POST /prepare is disabled regardless of payload", async () => {
     const res = await app.request(
       "/prepare",
       {
@@ -51,9 +51,9 @@ describe("settle: testnet parity (no mainnet_only)", () => {
       },
       testnetEnv,
     );
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(410);
     const body = (await res.json()) as { reason: string };
-    expect(body.reason).toBe("radius_address_required");
+    expect(body.reason).toBe("radius_disabled");
   });
 
   it("GET /check does not return mainnet_only on testnet", async () => {

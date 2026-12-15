@@ -14,15 +14,14 @@ vi.mock("viem", async (importOriginal) => {
   };
 });
 
-// Mock permissionless accounts to avoid real RPC calls
+const MOCK_BASE_SA = "0x5dd7fa2901db94b083bfea8a73389d045cece70f";
+
+// Mock permissionless accounts to avoid real RPC calls. The home (Base)
+// SimpleAccount is derived with no explicit address, so return a fixed SA.
 vi.mock("permissionless/accounts", () => ({
-  toSimpleSmartAccount: vi.fn(async (opts: { address: string }) => ({
-    address: opts.address,
+  toSimpleSmartAccount: vi.fn(async (opts: { address?: string }) => ({
+    address: opts.address ?? MOCK_BASE_SA,
     type: "simple",
-  })),
-  toKernelSmartAccount: vi.fn(async () => ({
-    address: "0x5dd7fa2901db94b083bfea8a73389d045cece70f",
-    type: "kernel",
   })),
 }));
 
@@ -36,10 +35,20 @@ describe("accounts", () => {
     mockReadContract.mockResolvedValue(mockRadiusSa);
   });
 
-  it("deriveAddresses queries the custom factory for Radius SA address", async () => {
+  it("deriveAddresses sets home = base = Base SimpleAccount", async () => {
     const { deriveAddresses } = await import("./accounts");
     const addrs = await deriveAddresses(testPk);
 
+    expect(addrs.home).toBe(MOCK_BASE_SA);
+    expect(addrs.base).toBe(MOCK_BASE_SA);
+    expect(addrs.eoa).toBe(testOwner.address);
+  });
+
+  it("deriveAddresses still derives the legacy Radius SA (evacuation)", async () => {
+    const { deriveAddresses } = await import("./accounts");
+    const addrs = await deriveAddresses(testPk);
+
+    // Best-effort Radius SA via the custom factory getAddress(owner, 0).
     expect(mockReadContract).toHaveBeenCalledWith({
       address: CHAINS.radius.simpleAccountFactory,
       abi: expect.any(Array),
@@ -47,19 +56,33 @@ describe("accounts", () => {
       args: [testOwner.address, 0n],
     });
     expect(addrs.radius).toBe(mockRadiusSa);
-    expect(addrs.eoa).toBe(testOwner.address);
   });
 
-  it("deriveAddresses returns all three address types", async () => {
+  it("deriveAddresses returns all address types as hex", async () => {
     const { deriveAddresses } = await import("./accounts");
     const addrs = await deriveAddresses(testPk);
 
+    expect(addrs.home).toMatch(/^0x[0-9a-f]{40}$/i);
     expect(addrs.radius).toMatch(/^0x[0-9a-f]{40}$/i);
     expect(addrs.base).toMatch(/^0x[0-9a-f]{40}$/i);
     expect(addrs.eoa).toMatch(/^0x[0-9a-f]{40}$/i);
   });
 
-  it("getRadiusAccount uses custom factory and explicit address", async () => {
+  it("getHomeAccount builds a Base SimpleAccount via the permissionless factory", async () => {
+    const { getHomeAccount } = await import("./accounts");
+    const { toSimpleSmartAccount } = await import("permissionless/accounts");
+
+    const acct = await getHomeAccount(testPk);
+    expect(acct.address).toBe(MOCK_BASE_SA);
+    expect(toSimpleSmartAccount).toHaveBeenCalledWith(
+      expect.objectContaining({
+        factoryAddress: CHAINS.base.simpleAccountFactory,
+        entryPoint: { address: CHAINS.base.entryPoint, version: "0.7" },
+      }),
+    );
+  });
+
+  it("getRadiusAccount (evacuation only) uses the Radius custom factory + explicit address", async () => {
     const { getRadiusAccount } = await import("./accounts");
     const { toSimpleSmartAccount } = await import("permissionless/accounts");
 
@@ -78,13 +101,5 @@ describe("accounts", () => {
         address: mockRadiusSa,
       }),
     );
-  });
-
-  it("uses salt 0 for factory address query", async () => {
-    const { deriveAddresses } = await import("./accounts");
-    await deriveAddresses(testPk);
-
-    const call = mockReadContract.mock.calls[0][0];
-    expect(call.args[1]).toBe(0n);
   });
 });

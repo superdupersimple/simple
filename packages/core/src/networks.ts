@@ -1,17 +1,20 @@
 /**
- * Central network configuration for Simple on Radius.
+ * Central network configuration for Simple on Base.
  *
  * Two networks share one codebase and the same provider shape:
- *   - **mainnet** (default): Radius chain 723487, ECDSA SimpleAccounts, the
- *     production `*.superdupersimple.com` stack. This is what every existing
- *     user is on; nothing here changes their behavior.
- *   - **testnet**: Radius chain 72344, post-quantum ML-DSA-87 smart accounts
- *     (validated by the Radius precompile), the `*-test.superdupersimple.com`
- *     stack. Opt-in only.
+ *   - **mainnet** (default): Base chain 8453, ECDSA SimpleAccounts, the
+ *     production `*.superdupersimple.com` stack. SBC on Base (18 decimals) is
+ *     the single display balance.
+ *   - **testnet**: Base Sepolia chain 84532, ECDSA SimpleAccounts, the
+ *     `*-test.superdupersimple.com` stack. Opt-in only.
  *
  * This is the single source of truth for chain ids, contract addresses, and
  * service URLs. Clients must never hardcode a lighthouse/relay URL — always go
  * through `servicesFor(net)`.
+ *
+ * Radius has been removed as a home chain (it is being decommissioned). Nothing
+ * routes to Radius; see `radius-block.ts`. The type/export names retain their
+ * historical spelling (`RadiusNetwork`, `RADIUS_MAINNET`) pending a rename.
  *
  * SAFETY: `resolveNetwork()` is fail-closed to **mainnet**. Testnet must be
  * requested explicitly (CLI `--network testnet`, `SIMPLE_NETWORK=testnet`, a
@@ -103,29 +106,25 @@ export interface RadiusNetwork {
 
 export const RADIUS_MAINNET: RadiusNetwork = {
   name: "mainnet",
-  chainId: 723487,
-  chainIdHex: "0xb0a1f",
-  rpc: "https://rpc.radiustech.xyz",
-  explorer: "https://network.radiustech.xyz",
-  sbc: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
-  sbcDecimals: 6,
-  entryPoint: "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F",
-  // Legacy ECDSA SimpleAccount factory — existing ECDSA wallets keep resolving here.
-  factory: "0x7d8fB3E53d345601a02C3214e314f28668510b03",
-  // Production ML-DSA-87 factory bound to the custom EntryPoint above.
-  // Deployed 2026-12-10, tx 0x425e6428fd3472fd9733173e49e33e9f61f9679e6b831c9cf3ca5a4867c12020.
-  mldsaFactory: "0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8",
-  paymaster: "0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0",
-  // Same address as testnet — live accept/reject as of 2026-12-10 (F4).
-  mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
-  // PQ is the default for NEW Radius mainnet wallets. Existing ECDSA wallets
-  // keep working (resolved per-wallet via `factory`); Base stays ECDSA.
-  accountModel: "mldsa87",
-  legacyGas: true,
+  chainId: 8453,
+  chainIdHex: "0x2105",
+  rpc: "https://mainnet.base.org",
+  explorer: "https://basescan.org",
+  sbc: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798",
+  sbcDecimals: 18,
+  entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+  // Canonical permissionless SimpleAccount factory on Base.
+  factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
+  // Post-quantum (ML-DSA-87) is not available on Base — there is no precompile.
+  mldsaFactory: undefined,
+  paymaster: undefined,
+  mldsaPrecompile: undefined,
+  accountModel: "ecdsa-simple",
+  legacyGas: false,
   realMoney: true,
   services: {
     lighthouse: "https://api.superdupersimple.com",
-    relay: "https://relay.superdupersimple.com/rpc/radius",
+    relay: "https://relay.superdupersimple.com/rpc/base",
     directory: "https://directory.superdupersimple.com",
     mcp: "https://mcp.superdupersimple.com",
     auth: "https://auth.superdupersimple.com",
@@ -166,35 +165,31 @@ export const RADIUS_MAINNET: RadiusNetwork = {
 
 export const RADIUS_TESTNET: RadiusNetwork = {
   name: "testnet",
-  chainId: 72344,
-  chainIdHex: "0x11a98",
-  rpc: "https://rpc.testnet.radiustech.xyz",
-  explorer: "https://testnet.radiustech.xyz",
-  // SBC shares its address on Radius testnet per the Dec 9 testing overview.
-  sbc: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
+  chainId: 84532,
+  chainIdHex: "0x14a34",
+  rpc: "https://sepolia.base.org",
+  explorer: "https://sepolia.basescan.org",
+  sbc: "0xf9FB20B8E097904f0aB7d12e9DbeE88f2dcd0F16",
+  // 6 decimals on Base Sepolia (unlike 18-decimal Base mainnet SBC).
   sbcDecimals: 6,
-  // Canonical ERC-4337 EntryPoint v0.7 (deployed on Radius testnet).
   entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
-  // Deployed 2026-12-09 via Anvil0 on Radius testnet (dogfood deployer).
-  // Proven: CLI onboard → fund → ML-DSA handleOps send (see docs/radius-mldsa87-findings.md F2).
-  factory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
-  mldsaFactory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
+  factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
+  mldsaFactory: undefined,
   paymaster: undefined,
-  // Radius ML-DSA-87 (FIPS 204) verification precompile, empty context.
-  mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
-  accountModel: "mldsa87",
-  legacyGas: true,
+  mldsaPrecompile: undefined,
+  accountModel: "ecdsa-simple",
+  legacyGas: false,
   realMoney: false,
   services: {
     lighthouse: "https://api-test.superdupersimple.com",
-    relay: "https://relay-test.superdupersimple.com/rpc/radius",
+    relay: "https://relay-test.superdupersimple.com/rpc/base",
     directory: "https://directory-test.superdupersimple.com",
     mcp: "https://mcp-test.superdupersimple.com",
     auth: "https://auth-test.superdupersimple.com",
     site: "https://superdupersimple.com",
     settle: "https://settle-test.superdupersimple.com",
-    // Brale swap testnet (Base Sepolia ↔ Radius 72344). Not on swap.stablecoin.xyz.
-    // Source of truth: GET …/api/instructions · docs.stablecoin.xyz/swap/agents
+    // Brale swap testnet (Base Sepolia). Source of truth:
+    // GET …/api/instructions · docs.stablecoin.xyz/swap/agents
     swap: "https://better-intents-ui-testnet.stablecoinxyz.workers.dev",
   },
   baseSettle: {
@@ -204,9 +199,8 @@ export const RADIUS_TESTNET: RadiusNetwork = {
     explorer: "https://sepolia.basescan.org",
     entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
     saFactory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
-    // Brale /api/config reports gasless:false on testnet — AA sponsorship for
-    // Base Sepolia UserOps is not guaranteed; settle still builds the same
-    // sponsored path and surfaces paymaster errors if AA rejects.
+    // Brale /api/config reports gasless:false on Base Sepolia — AA sponsorship
+    // is not guaranteed; the same-chain swap surfaces paymaster errors if AA rejects.
     gasless: false,
     tokens: [
       {
@@ -218,7 +212,6 @@ export const RADIUS_TESTNET: RadiusNetwork = {
       },
       {
         symbol: "SBC",
-        // 6 decimals on Base Sepolia (unlike 18-decimal Base mainnet SBC).
         address: "0xf9FB20B8E097904f0aB7d12e9DbeE88f2dcd0F16",
         decimals: 6,
         permitName: "Stable Coin",
@@ -301,21 +294,14 @@ export function mldsaFactoryFor(net: RadiusNetwork): `0x${string}` | undefined {
   return net.accountModel === "mldsa87" ? net.mldsaFactory ?? net.factory : net.factory;
 }
 
-/**
- * Human label for a network. Decoupled from `name`: the post-quantum call-out
- * is reserved for the testnet dogfood (play money). Mainnet stays deliberately
- * quiet about the signing scheme — PQ is invisible to end users there, who see
- * one real-money SA. Keyed off `realMoney` so a PQ mainnet never self-labels.
- */
+/** Human label for a network. */
 export function networkLabel(net: RadiusNetwork): string {
-  return net.realMoney
-    ? "mainnet (real money)"
-    : "testnet (post-quantum · ML-DSA-87)";
+  return net.realMoney ? "mainnet (real money)" : "testnet (Base Sepolia)";
 }
 
-/** Compact badge token, e.g. `[mainnet]` / `[testnet · post-quantum]`. */
+/** Compact badge token, e.g. `[mainnet]` / `[testnet]`. */
 export function networkBadge(net: RadiusNetwork): string {
-  return net.realMoney ? "[mainnet]" : "[testnet · post-quantum]";
+  return net.realMoney ? "[mainnet]" : "[testnet]";
 }
 
 /** Explorer deep-link to an address page. */

@@ -63,14 +63,14 @@ describe("send", () => {
     expect(mockSendUserOperation).toHaveBeenCalledOnce();
     const callArgs = mockSendUserOperation.mock.calls[0][0];
 
-    // Should target the SBC contract on Radius
-    expect(callArgs.calls[0].to).toBe(CHAINS.radius.sbc.address);
+    // Should target the SBC contract on Base (the home chain)
+    expect(callArgs.calls[0].to).toBe(CHAINS.base.sbc.address);
 
-    // The data should be an ERC-20 transfer
+    // The data should be an ERC-20 transfer at Base SBC decimals (18)
     const expected = encodeFunctionData({
       abi: erc20Abi,
       functionName: "transfer",
-      args: [TEST_RECIPIENT, parseUnits("1.50", 6)],
+      args: [TEST_RECIPIENT, parseUnits("1.50", CHAINS.base.sbc.decimals)],
     });
     expect(callArgs.calls[0].data).toBe(expected);
     expect(callArgs.calls[0].value).toBe(0n);
@@ -110,7 +110,7 @@ describe("send", () => {
     expect(callArgs.paymasterPostOpGasLimit).toBeLessThanOrEqual(30_000n);
   });
 
-  it("parses dollar amounts with 6-decimal precision (SBC)", async () => {
+  it("parses dollar amounts with 18-decimal precision (SBC on Base)", async () => {
     const { sendSbc } = await import("./send");
     await sendSbc(TEST_PK, TEST_RECIPIENT, "0.50", "https://relay.example.com");
 
@@ -118,7 +118,7 @@ describe("send", () => {
     const expected = encodeFunctionData({
       abi: erc20Abi,
       functionName: "transfer",
-      args: [TEST_RECIPIENT, 500_000n], // 0.50 * 10^6
+      args: [TEST_RECIPIENT, 500_000_000_000_000_000n], // 0.50 * 10^18
     });
     expect(callArgs.calls[0].data).toBe(expected);
   });

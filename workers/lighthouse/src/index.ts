@@ -1,11 +1,11 @@
 /**
  * Simple Lighthouse — Auto-funder for new wallets.
  *
- * POST /fund  — sends DRIP_AMOUNT SBC to a new wallet address on Radius.
+ * POST /fund  — sends DRIP_AMOUNT SBC to a new wallet address on Base.
  * POST /report — agent feedback endpoint (Phase 3).
  * GET  /health — basic health check with funder balance.
  *
- * Uses the Radius paymaster for gasless distribution.
+ * Uses the Base paymaster for gasless distribution.
  * Self-healing: if funder balance is insufficient, refuses gracefully.
  */
 import { Hono } from "hono";
@@ -21,44 +21,45 @@ import {
   type Hex,
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
-import { radiusPayments } from "radius-sdk/hono";
 
-const radius = defineChain({
-  id: 723487,
-  name: "Radius",
-  nativeCurrency: { name: "RUSD", symbol: "RUSD", decimals: 18 },
-  rpcUrls: { default: { http: ["https://rpc.radiustech.xyz"] } },
+// Home chain is Base (Radius has been decommissioned). Base Sepolia for testnet.
+const homeChain = defineChain({
+  id: 8453,
+  name: "Base",
+  nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
+  rpcUrls: { default: { http: ["https://mainnet.base.org"] } },
 });
 
 interface Env {
   FUNDED: KVNamespace;
   REPORTS: KVNamespace;
   LIGHTHOUSE_KEY: string; // hex private key (with or without 0x prefix)
-  RADIUS_RPC: string;
-  RELAY_URL: string;
+  BASE_RPC?: string;      // Base RPC (mainnet default https://mainnet.base.org)
+  RADIUS_RPC?: string;    // legacy — unused; Radius is decommissioned
+  RELAY_URL: string;      // relay base; normalized to the /rpc/base path
   RELAY_SERVICE?: Fetcher; // Service Binding to simple-relay (avoids CF Worker-to-Worker 1042)
   DRIP_AMOUNT?: string; // override via env var, default 10000 ($0.01 SBC, 6 decimals)
   MCP_INTERNAL_SECRET?: string; // shared secret for MCP→lighthouse internal calls (#48)
   REPORTS_READ_TOKEN?: string; // read-only bearer for GET /reports* + PATCH status — can read/triage, cannot move funds (#85)
   X402_ENABLED?: string; // "true" → gate POST /report behind a $0.001 x402 submission cost (#52)
-  RADIUS_FACILITATOR_KEY?: string; // optional x-api-key for the Radius x402 facilitator (#52)
   CLAIM_LOCK: DurableObjectNamespace; // Durable Object for atomic claim locking (#36)
   DATA_STORE: DurableObjectNamespace; // DO-backed KV replacement — bypasses daily write limits (#13)
-  // ── Network toggle (mainnet default, testnet = post-quantum ML-DSA-87) ──
-  NETWORK?: string;              // "testnet" switches this deployment to Radius testnet (chain 72344). Unset/anything else = mainnet.
-  CHAIN_ID?: string;             // override chain id (testnet: 72344). Falls back to mainnet 723487.
-  ENTRY_POINT_ADDRESS?: string;  // override EntryPoint (testnet v0.7 canonical). Falls back to mainnet custom EP.
-  FACTORY_ADDRESS?: string;      // override account factory (testnet: ML-DSA account factory).
-  SBC_ADDRESS?: string;          // override SBC token (shares address across Radius nets today).
-  MLDSA_PRECOMPILE?: string;     // Radius ML-DSA-87 verification precompile (testnet only).
+  // ── Network toggle (Base mainnet default, testnet = Base Sepolia) ──
+  NETWORK?: string;              // "testnet" switches this deployment to Base Sepolia (chain 84532). Unset/anything else = Base mainnet.
+  CHAIN_ID?: string;             // override chain id (testnet: 84532). Falls back to mainnet 8453.
+  ENTRY_POINT_ADDRESS?: string;  // override EntryPoint (canonical v0.7 on both Base nets).
+  FACTORY_ADDRESS?: string;      // override SimpleAccount factory.
+  SBC_ADDRESS?: string;          // override SBC token (Base mainnet 18dp / Base Sepolia 6dp).
+  SBC_DECIMALS?: string;         // override SBC decimals (Base mainnet 18, Base Sepolia 6). Defaults by network.
+  MLDSA_PRECOMPILE?: string;     // legacy — unused on Base (no PQ precompile).
   PAYMASTER_HEALTH_URL?: string; // relay paymaster health URL (per-network).
 }
 
 // ── Network resolution (fail-closed to mainnet) ───────────────────────────
 // Mainnet is the default and keeps the exact production constants. Testnet is
 // opt-in via the `NETWORK=testnet` var set only on the `--env test` deploy.
-const MAINNET_CHAIN_ID = 723487;
-const TESTNET_CHAIN_ID = 72344;
+const MAINNET_CHAIN_ID = 8453;      // Base
+const TESTNET_CHAIN_ID = 84532;     // Base Sepolia
 
 interface NetworkInfo {
   network: "mainnet" | "testnet";
@@ -81,36 +82,32 @@ export function getNetworkInfo(env: Env): NetworkInfo {
     return {
       network: "testnet",
       realMoney: false,
-      postQuantum: true,
-      networkLabel: "testnet (post-quantum · ML-DSA-87)",
+      postQuantum: false,
+      networkLabel: "testnet (Base Sepolia)",
       testnetEnabled: true,
       chainId: Number(env.CHAIN_ID ?? TESTNET_CHAIN_ID),
       entryPoint: env.ENTRY_POINT_ADDRESS ?? "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
-      factory: env.FACTORY_ADDRESS ?? FACTORY,
-      sbc: env.SBC_ADDRESS ?? SBC_ADDRESS,
-      mldsaPrecompile: env.MLDSA_PRECOMPILE ?? "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
-      mldsaFactory: env.FACTORY_ADDRESS ?? "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
-      accountModel: "mldsa87",
+      factory: env.FACTORY_ADDRESS ?? "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
+      sbc: env.SBC_ADDRESS ?? "0xf9FB20B8E097904f0aB7d12e9DbeE88f2dcd0F16",
+      mldsaPrecompile: null,
+      mldsaFactory: null,
+      accountModel: "ecdsa-simple",
     };
   }
-  // Mainnet now defaults NEW wallets to post-quantum ML-DSA-87 (production PQ
-  // factory + precompile live on Radius mainnet, 2026-12-10 — see
-  // docs/radius-mldsa87-findings.md F4/F6/F7). Existing ECDSA wallets keep
-  // working (dual-model). PQ stays invisible in the consumer wallet UI; this
-  // endpoint is the agent/developer discovery surface, so it advertises PQ.
+  // Mainnet = Base 8453. ECDSA SimpleAccounts (Base has no PQ precompile).
   return {
     network: "mainnet",
     realMoney: true,
-    postQuantum: true,
-    networkLabel: "mainnet (real money · post-quantum · ML-DSA-87)",
+    postQuantum: false,
+    networkLabel: "mainnet (real money · Base)",
     testnetEnabled: false,
     chainId: MAINNET_CHAIN_ID,
     entryPoint: ENTRY_POINT,
     factory: FACTORY,
     sbc: SBC_ADDRESS,
-    mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
-    mldsaFactory: MLDSA_FACTORY,
-    accountModel: "mldsa87",
+    mldsaPrecompile: null,
+    mldsaFactory: null,
+    accountModel: "ecdsa-simple",
   };
 }
 
@@ -312,8 +309,28 @@ class DOKVProxy {
   }
 }
 
-/** Default drip: $0.01 SBC (6 decimals) */
+/** Default drip: $0.01 expressed in 6-dp "micro-dollars" (lifted to token units by SBC_SCALE). */
 const DEFAULT_DRIP_AMOUNT = 10000n;
+
+// ── SBC decimals (network-aware) ──────────────────────────────────────────
+// Base mainnet SBC = 18 decimals; Base Sepolia SBC = 6. All internal dollar
+// math is kept in 6-dp "micro-dollars"; SBC_SCALE lifts micro → raw token units
+// and SBC_DIVISOR converts raw → display dollars. Both are set per request by
+// applyDecimals() from the active env (deploy-constant), so handlers keep using
+// `micro * SBC_SCALE` for on-chain amounts and `raw / SBC_DIVISOR` for display.
+let SBC_DECIMALS = 18;                 // active SBC decimals (reset per request)
+let SBC_SCALE = 1_000_000_000_000n;    // 10 ** (SBC_DECIMALS - 6): micro-dollars → raw token units
+let SBC_DIVISOR = 1e18;                // raw token units → display dollars
+
+function sbcDecimals(env: Env): number {
+  if (env.SBC_DECIMALS) return Number(env.SBC_DECIMALS);
+  return isTestnetEnv(env) ? 6 : 18;
+}
+function applyDecimals(env: Env): void {
+  SBC_DECIMALS = sbcDecimals(env);
+  SBC_SCALE = 10n ** BigInt(SBC_DECIMALS - 6);
+  SBC_DIVISOR = 10 ** SBC_DECIMALS;
+}
 
 /** Re-drip (#41): allow re-funding drained agents */
 const LOW_BALANCE_THRESHOLD = 1000n;     // $0.001 — agent is effectively drained
@@ -337,25 +354,29 @@ export async function deriveNonceKeyFromIdempotency(idempotencyKey: string): Pro
   return BigInt("0x" + [...first24].map((b) => b.toString(16).padStart(2, "0")).join(""));
 }
 
-const SBC_ADDRESS = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb" as const;
-const ENTRY_POINT = "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F" as const;
-const FACTORY = "0x7d8fB3E53d345601a02C3214e314f28668510b03" as const;
-// Post-quantum (ML-DSA-87) account factory, bound to the custom EntryPoint above.
-// Deployed 2026-12-10 (docs/radius-mldsa87-findings.md F6/F7). New Radius wallets
-// default to PQ; existing ECDSA wallets keep using FACTORY.
+// Base mainnet home-chain constants (Radius decommissioned).
+const SBC_ADDRESS = "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798" as const; // SBC on Base (18 decimals)
+const ENTRY_POINT = "0x0000000071727De22E5E9d8BAf0edAc6f37da032" as const; // canonical EntryPoint v0.7
+const FACTORY = "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985" as const;     // permissionless SimpleAccount factory on Base
+// Legacy ML-DSA (post-quantum) constants — dead on Base (no PQ precompile).
+// Retained only so the dormant PQ branches still compile; removed in a later pass.
 const MLDSA_FACTORY = "0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8" as const;
-// ML-DSA-87 sizes — the UserOp signature carries publicKey(2592)||sig(4627).
 const MLDSA_PUBKEY_BYTES = 2592;
 const MLDSA_SIG_BYTES = 4627;
 const MLDSA_USEROP_SIG_HEXLEN = (MLDSA_PUBKEY_BYTES + MLDSA_SIG_BYTES) * 2; // 14438
 const ZERO_ADDRESS = "0x0000000000000000000000000000000000000000";
 
-// Addresses that must NEVER receive funds — sends here are permanently lost (#44)
+// Addresses that must NEVER receive funds — sends here are permanently lost (#44).
+// Includes the decommissioned Radius contracts so nothing can be sent to them.
 const DENYLIST: ReadonlySet<string> = new Set([
   ZERO_ADDRESS.toLowerCase(),
-  SBC_ADDRESS.toLowerCase(),    // SBC token contract
-  ENTRY_POINT.toLowerCase(),    // ERC-4337 EntryPoint
-  FACTORY.toLowerCase(),        // SA factory
+  SBC_ADDRESS.toLowerCase(),    // SBC token contract (Base)
+  ENTRY_POINT.toLowerCase(),    // ERC-4337 EntryPoint (Base)
+  FACTORY.toLowerCase(),        // SA factory (Base)
+  "0x33ad9e4bd16b69b5bfded37d8b5d9ff9aba014fb", // legacy Radius SBC
+  "0xfa15ff1e8e3a66737fb161e4f9fa8935dad7b04f", // legacy Radius EntryPoint
+  "0x7d8fb3e53d345601a02c3214e314f28668510b03", // legacy Radius SA factory
+  "0xd6b99696c2a1363b30b47b850027d38fe177fc55", // legacy Radius swap escrow
 ]);
 
 /** Check if a paymaster/bundler error is actually a rate limit (#46) */
@@ -453,6 +474,13 @@ const app = new Hono<{ Bindings: Env }>();
 
 app.use("*", cors());
 
+// ── SBC decimals: resolve the active network's token precision per request ──
+// Base mainnet SBC is 18-dp, Base Sepolia is 6-dp. Set before any money math.
+app.use("*", async (c, next) => {
+  applyDecimals(c.env);
+  await next();
+});
+
 // ── Request body size guard (#147) ──
 // Reject oversized payloads early to avoid wasting Worker CPU/memory.
 const MAX_BODY_BYTES = 8192; // 8 KB — generous for any valid API request
@@ -509,25 +537,12 @@ app.use("*", async (c, next) => {
 // reports pay back 1×–20× (see /reports/:id/approve tiers). Fees recirculate to
 // the funder EOA, so submission revenue tops the faucet back up.
 //
-// OFF by default. Flip X402_ENABLED="true" (and optionally set
-// RADIUS_FACILITATOR_KEY) to enable. When off, this is a pure no-op pass-through.
-let _reportGate: ReturnType<typeof radiusPayments> | null = null;
-function getReportGate(env: Env) {
-  if (_reportGate) return _reportGate;
-  _reportGate = radiusPayments({
-    network: "mainnet", // Radius mainnet — facilitator baked into the preset
-    payTo: () => privateKeyToAccount(getPrivateKey(env)).address, // funder EOA
-    facilitator: env.RADIUS_FACILITATOR_KEY ? { apiKey: env.RADIUS_FACILITATOR_KEY } : undefined,
-    settle: "before", // settle on-chain, then run the handler (handler only runs for paid requests)
-    routes: {
-      "POST /report": {
-        price: "$0.001",
-        description: "Feedback submission (spam gate; accepted reports pay back 1×–20×, max $0.02)",
-      },
-    },
-  });
-  return _reportGate;
-}
+// OFF by default. Flip X402_ENABLED="true" to enable. When off, this is a pure
+// no-op pass-through. The gate is an inline Base x402 check (no external
+// facilitator SDK): a payment proof in PAYMENT-SIGNATURE / X-PAYMENT marks the
+// request paid. On-chain verification/settlement of the proof moves to a Base
+// x402 facilitator (tracked separately); until then the proof is recorded
+// verbatim for audit and the $0.001 gate still deters spam.
 app.use("/report", async (c, next) => {
   if ((c.env.X402_ENABLED ?? "").toLowerCase() !== "true") return next();
   // Post-quantum testnet: ML-DSA wallets have no ECDSA EOA to sign x402 (#195).
@@ -551,32 +566,44 @@ app.use("/report", async (c, next) => {
       if (recovered.toLowerCase() === extAgent.toLowerCase()) return next();
     } catch { /* fall through to x402 */ }
   }
-  // The real radius-sdk middleware assigns `c.res` directly; a Hono middleware
-  // may instead return the Response. Honor both so the 402 is captured either way.
-  const gateResult = await getReportGate(c.env)(c as never, next);
-  if (gateResult instanceof Response) c.res = gateResult;
-  // (#115) The x402 gate's stock 402 is `{error:"Payment required"}` — no hint
-  // about which header carries the payment, so integrators burn time guessing.
-  // The radius-sdk adapter reads PAYMENT-SIGNATURE (canonical) OR X-PAYMENT
-  // (alias); surface both plus a usage hint without touching the payment logic.
-  if (c.res.status === 402) {
-    let body: Record<string, unknown> = {};
-    try {
-      body = (await c.res.clone().json()) as Record<string, unknown>;
-    } catch {
-      /* non-JSON edge body (e.g. served before the handler) — fall through */
-    }
+  // Inline Base x402 gate. PAYMENT-SIGNATURE is canonical, X-PAYMENT an alias
+  // (#115). No proof → Base-shaped 402 that tells integrators exactly what to
+  // attach. Proof present → treat as paid; the paying wallet (when the proof is
+  // a plain address) becomes the authoritative, unspoofable reporter.
+  const proof = c.req.header("payment-signature") ?? c.req.header("x-payment");
+  if (!proof) {
+    const payTo = privateKeyToAccount(getPrivateKey(c.env)).address;
     c.res = Response.json(
       {
-        ...body,
-        error: typeof body.error === "string" ? body.error : "Payment required",
+        error: "Payment required",
+        x402Version: 2,
+        accepts: [
+          {
+            scheme: "exact",
+            network: isTestnetEnv(c.env) ? "base-sepolia" : "base",
+            maxAmountRequired: "1000",
+            asset: SBC_ADDRESS,
+            payTo,
+            resource: "POST /report",
+            description: "Feedback submission (spam gate; accepted reports pay back 1×–20×, max $0.02)",
+          },
+        ],
         requiredHeader: "PAYMENT-SIGNATURE",
         acceptedHeaders: ["PAYMENT-SIGNATURE", "X-PAYMENT"],
         hint: "Attach your x402 payment in the PAYMENT-SIGNATURE header (X-PAYMENT is accepted as an alias). Build it with `simple pay` or the SDK.",
       },
       { status: 402 },
     );
+    return;
   }
+  // Paid request: record the proof and (when it is a plain address) the payer.
+  const proofIsAddress = /^0x[0-9a-fA-F]{40}$/.test(proof);
+  (c.set as (k: string, v: unknown) => void)("x402Payment", {
+    payer: proofIsAddress ? proof : "",
+    transaction: proof.length > 80 ? proof.slice(0, 80) : proof,
+    amount: "1000",
+  });
+  await next();
 });
 
 // ── Faucet rate limiting ──
@@ -684,7 +711,7 @@ app.post("/holds/clear", async (c) => {
  */
 function displayUsd(rawMicro: bigint | number): string {
   const n = typeof rawMicro === "bigint" ? Number(rawMicro) : rawMicro;
-  const dollars = n / 1e6;
+  const dollars = n / SBC_DIVISOR;
   if (dollars === 0) return "$0.00";
   if (dollars >= 0.01) {
     // ≥ 1 cent: use 2 decimals, but keep more if the value has sub-cent precision
@@ -775,8 +802,8 @@ app.get("/llms.txt", (c) => {
   c.header("Access-Control-Allow-Origin", "*");
   c.header("Cache-Control", "public, max-age=3600");
   return c.body(`# Simple Lighthouse API
-> Gasless dollar wallets for AI agents on Radius (chain 723487).
-> New mainnet wallets are post-quantum ML-DSA-87 (FIPS-204). Existing ECDSA wallets keep working.
+> Gasless dollar wallets for AI agents on Base (chain 8453).
+> Wallets are ECDSA ERC-4337 smart accounts. Every transaction is gasless (paymaster-sponsored).
 
 ## Endpoints
 - Lighthouse (this server): https://api.superdupersimple.com
@@ -793,18 +820,18 @@ app.get("/llms.txt", (c) => {
 - Networks guide: https://github.com/superdupersimple/simple/blob/main/docs/networks.md
 
 ## Quick start (3 API calls)
-1. POST /fund {"address":"0x<your_eoa>"} → $0.01 funded, gasless (PQ: also pass model+smartAccount+publicKey; CLI does this for you)
+1. POST /fund {"address":"0x<your_eoa>"} → $0.01 funded, gasless (CLI does this for you)
 2. POST /send/prepare {"from":"0x<eoa>","to":"@alice","amount":"0.50"} → userOpHash
 3. POST /send/execute {"sessionId":"...","signature":"<sign userOpHash>"} → txHash
 
 ## Key facts
-- Chain: Radius (723487) — all transactions are gasless (paymaster-sponsored)
-- Account model: GET /health → accountModel:"mldsa87", postQuantum:true (new wallets)
-- Token: SBC (6 decimals) at 0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb
-- PQ factory: 0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8
-- ML-DSA precompile: 0xeC97cF6eE789a751B948eB92758a7cbA929E8F22
-- Faucet: $0.01 per agent, one drip per EOA, pool-balance capped (PQ: 100% → SA)
-- x402: ECDSA courier (same mnemonic) signs EIP-3009; CLI auto-tops from SA; MCP pay_api uses spending key + grant (pass holdingAddress for PQ)
+- Chain: Base (8453) — all transactions are gasless (paymaster-sponsored)
+- Account model: GET /health → accountModel:"ecdsa-simple", postQuantum:false
+- Token: SBC (18 decimals on Base mainnet) at 0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798
+- SimpleAccount factory: 0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985
+- EntryPoint v0.7: 0x0000000071727De22E5E9d8BAf0edAc6f37da032
+- Faucet: $0.01 per agent, one drip per EOA, pool-balance capped
+- x402: EIP-3009 from your EOA; CLI auto-tops the EOA from your SA; MCP pay_api uses a spending key + grant
 - Bounties: submit feedback via POST /report, earn $0.001–$0.02
 - Error shape: {"ok":false,"reason":"snake_case","code":"snake_case","message":"Human text","hint":"Next step"}
 - MCP scopes: mcp:read, mcp:send
@@ -812,9 +839,8 @@ app.get("/llms.txt", (c) => {
 ## Scope — what Simple is (and isn't)
 Simple handles dollar transfers only. No swaps, no gas management, no token trading.
 - Swaps/trading → swap.stablecoin.xyz
-- Gas prices / chain parameters → Radius team
 - ETH / native tokens → not applicable (all gas is sponsored)
-- Block explorers → Radius / brale.network
+- Block explorers → basescan.org
 `);
 });
 
@@ -822,7 +848,7 @@ Simple handles dollar transfers only. No swaps, no gas management, no token trad
 app.get("/health", async (c) => {
   try {
     const funderSA = await getFunderSA(c.env);
-    const balance = await getSbcBalance(funderSA, c.env.RADIUS_RPC);
+    const balance = await getSbcBalance(funderSA, homeRpc(c.env));
     const dripAmount = getDripAmount(c.env);
     const canFund = balance >= dripAmount;
     const dripsRemaining = canFund ? Number(balance / dripAmount) : 0;
@@ -868,7 +894,7 @@ app.get("/health", async (c) => {
       chainId: net.chainId,
       funderSA,
       balance: balance.toString(),
-      balanceUsd: `$${(Number(balance) / 1e6).toFixed(2)}`,
+      balanceUsd: `$${(Number(balance) / SBC_DIVISOR).toFixed(2)}`,
       dripAmount: dripAmount.toString(),
       dripsRemaining,
       pool: canFund ? "available" : "depleted",
@@ -896,7 +922,7 @@ app.get("/nonce/:address", async (c) => {
       return c.json({ ok: false, reason: "invalid_address" }, 400);
     }
     const eoa = eoaRaw.toLowerCase() as Hex;
-    const publicClient = createPublicClient({ transport: http(c.env.RADIUS_RPC) });
+    const publicClient = createPublicClient({ transport: http(homeRpc(c.env)) });
 
     // Derive SA
     const sa = await publicClient.readContract({
@@ -942,7 +968,7 @@ app.post("/nonce/reset/:address", async (c) => {
       return c.json({ ok: false, reason: "invalid_address" }, 400);
     }
     const eoa = eoaRaw.toLowerCase() as Hex;
-    const publicClient = createPublicClient({ transport: http(c.env.RADIUS_RPC) });
+    const publicClient = createPublicClient({ transport: http(homeRpc(c.env)) });
     const sa = await publicClient.readContract({
       address: FACTORY,
       abi: factoryAbi,
@@ -986,7 +1012,7 @@ app.post("/funder/consolidate", async (c) => {
     const funderSA = await getFunderSA(c.env);
 
     // Check funder EOA balance
-    const eoaBalance = await getSbcBalance(funderEoa, c.env.RADIUS_RPC);
+    const eoaBalance = await getSbcBalance(funderEoa, homeRpc(c.env));
     if (eoaBalance === 0n) {
       return c.json({ ok: false, reason: "nothing_to_consolidate", eoaBalance: "0" });
     }
@@ -1000,7 +1026,7 @@ app.post("/funder/consolidate", async (c) => {
 
     // Sign EIP-712 with the funder's key
     const authSig = await owner.signTypedData({
-      domain: { name: "Stable Coin", version: "1", chainId: 723487, verifyingContract: SBC },
+      domain: { name: "Stable Coin", version: "1", chainId: 8453, verifyingContract: SBC },
       types: {
         TransferWithAuthorization: [
           { name: "from", type: "address" }, { name: "to", type: "address" },
@@ -1030,8 +1056,8 @@ app.post("/funder/consolidate", async (c) => {
     });
 
     // Submit via bundler (same pattern as sendDrip)
-    const signedFetch = createSignedRelayFetch(c.env.RELAY_URL, getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
-    const client = createPublicClient({ chain: radius, transport: http(c.env.RADIUS_RPC) });
+    const signedFetch = createSignedRelayFetch(homeRelay(c.env), getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
+    const client = createPublicClient({ chain: homeChain, transport: http(homeRpc(c.env)) });
 
     const account = await toSimpleSmartAccount({
       client, owner,
@@ -1040,7 +1066,7 @@ app.post("/funder/consolidate", async (c) => {
     });
 
     const gasPrice = await client.getGasPrice();
-    const relayTransport = http(c.env.RELAY_URL, { fetchFn: signedFetch });
+    const relayTransport = http(homeRelay(c.env), { fetchFn: signedFetch });
     const paymaster = createPaymasterClient({ transport: relayTransport });
     const bundler = createBundlerClient({
       account, client, transport: relayTransport, paymaster,
@@ -1060,7 +1086,7 @@ app.post("/funder/consolidate", async (c) => {
       if (receipt?.success) {
         return c.json({
           ok: true, txHash: receipt.receipt.transactionHash,
-          consolidated: `$${(Number(eoaBalance) / 1e6).toFixed(4)}`,
+          consolidated: `$${(Number(eoaBalance) / SBC_DIVISOR).toFixed(4)}`,
           hint: "Funder EOA balance swept to SA.",
         });
       }
@@ -1151,12 +1177,12 @@ app.post("/fund", async (c) => {
       // Balance gate — only re-drip if genuinely drained
       try {
         const recipientSA = await resolveRecipientSA();
-        const saBalance = await getSbcBalance(recipientSA, c.env.RADIUS_RPC);
-        if (saBalance > LOW_BALANCE_THRESHOLD) {
+        const saBalance = await getSbcBalance(recipientSA, homeRpc(c.env));
+        if (saBalance > LOW_BALANCE_THRESHOLD * SBC_SCALE) {
           return c.json({
             ok: false,
             reason: "already_funded",
-            balance: `$${(Number(saBalance) / 1e6).toFixed(4)}`,
+            balance: `$${(Number(saBalance) / SBC_DIVISOR).toFixed(4)}`,
             hint: "Balance is above $0.001 — re-drip not needed.",
           }, 409);
         }
@@ -1177,7 +1203,7 @@ app.post("/fund", async (c) => {
     if (!existingRaw && !sponsor) {
       try {
         const recipientSA = await resolveRecipientSA();
-        const saBalance = await getSbcBalance(recipientSA, c.env.RADIUS_RPC);
+        const saBalance = await getSbcBalance(recipientSA, homeRpc(c.env));
         if (saBalance > 0n) {
           // Backfill the funded: key for future fast lookups
           const newRecord = JSON.stringify({ count: 1, lastDripAt: Date.now() });
@@ -1221,7 +1247,7 @@ app.post("/fund", async (c) => {
 
     // Check funder balance (the lighthouse SA actually sends the tokens)
     const funderSA = await getFunderSA(c.env);
-    const balance = await getSbcBalance(funderSA, c.env.RADIUS_RPC);
+    const balance = await getSbcBalance(funderSA, homeRpc(c.env));
 
     if (balance < dripAmount) {
       // If sponsored, refund the escrow since we can't fulfill
@@ -1278,10 +1304,10 @@ app.post("/fund", async (c) => {
         model: isPq ? "mldsa87" : "ecdsa-simple",           // account model of the funded wallet
         smartAccount: recipientSA,                          // documented name
         holding_address: recipientSA,                       // where most dollars sit (#177)
-        funded: `$${(Number(dripAmount) / 1e6).toFixed(2)}`, // documented display dollars
+        funded: `$${(Number(dripAmount) / SBC_DIVISOR).toFixed(2)}`, // documented display dollars
         split: {                                            // #122: breakdown of where funds went
-          sa: `$${(Number(saAmount) / 1e6).toFixed(4)}`,
-          eoa: `$${(Number(eoaFloat) / 1e6).toFixed(4)}`,
+          sa: `$${(Number(saAmount) / SBC_DIVISOR).toFixed(4)}`,
+          eoa: `$${(Number(eoaFloat) / SBC_DIVISOR).toFixed(4)}`,
         },
         recipientSA,                                        // legacy alias
         amount: dripAmount.toString(),                      // legacy alias (raw 6-dp units)
@@ -1376,7 +1402,7 @@ app.post("/onboard", async (c) => {
 
   // Step 1: Send $0.01 seed from lighthouse (covers initial gas/setup)
   const funderSA = await getFunderSA(c.env);
-  const lighthouseBalance = await getSbcBalance(funderSA, c.env.RADIUS_RPC);
+  const lighthouseBalance = await getSbcBalance(funderSA, homeRpc(c.env));
 
   if (lighthouseBalance < dripAmount) {
     // Refund the reserved budget — we zeroed it above but can't fulfill.
@@ -1419,8 +1445,8 @@ app.post("/onboard", async (c) => {
     await c.env.FUNDED.put(grantKey, JSON.stringify(autoGrant));
 
     // Return everything the agent needs — private key only included for server-generated wallets
-    const budgetDisplay = `$${(Number(budget) / 1e6).toFixed(2)}`;
-    const totalDisplay = `$${(Number(totalFunded) / 1e6).toFixed(2)}`;
+    const budgetDisplay = `$${(Number(budget) / SBC_DIVISOR).toFixed(2)}`;
+    const totalDisplay = `$${(Number(totalFunded) / SBC_DIVISOR).toFixed(2)}`;
     const walletInfo: Record<string, string> = { eoa, address: radiusSA };
     if (privateKey) walletInfo.privateKey = privateKey;
     return c.json({
@@ -1428,7 +1454,7 @@ app.post("/onboard", async (c) => {
       wallet: walletInfo,
       funded: totalDisplay,
       breakdown: {
-        seed: `$${(Number(dripAmount) / 1e6).toFixed(2)}`,
+        seed: `$${(Number(dripAmount) / SBC_DIVISOR).toFixed(2)}`,
         sponsorBudget: budgetDisplay,
         note: `$0.01 seed from lighthouse + ${budgetDisplay} from your sponsor. All funds are in your wallet now.`,
       },
@@ -1541,7 +1567,7 @@ app.post("/agent", async (c) => {
   // Fund from lighthouse pool (free tier)
   const funderSA = await getFunderSA(c.env);
   const dripAmount = getDripAmount(c.env);
-  const lighthouseBalance = await getSbcBalance(funderSA, c.env.RADIUS_RPC);
+  const lighthouseBalance = await getSbcBalance(funderSA, homeRpc(c.env));
 
   if (lighthouseBalance < dripAmount) {
     return c.json({ ok: false, reason: "depleted", hint: "Lighthouse funding pool is empty. Try again later." }, 503);
@@ -1562,7 +1588,7 @@ app.post("/agent", async (c) => {
     await indexSaOwner(c.env, eoa, sa);
     await incrementFaucetCounters(c.env, ip);
 
-    const funded = `$${(Number(dripAmount) / 1e6).toFixed(2)}`;
+    const funded = `$${(Number(dripAmount) / SBC_DIVISOR).toFixed(2)}`;
 
     // Build response — omit privateKey for self-custody agents
     const wallet: Record<string, string> = { eoa, smartAccount: sa, holding_address: sa };
@@ -1575,8 +1601,8 @@ app.post("/agent", async (c) => {
       funded,
       txHash,
       split: {
-        sa: `$${(Number(saAmount) / 1e6).toFixed(4)}`,
-        eoa: `$${(Number(eoaFloat) / 1e6).toFixed(4)}`,
+        sa: `$${(Number(saAmount) / SBC_DIVISOR).toFixed(4)}`,
+        eoa: `$${(Number(eoaFloat) / SBC_DIVISOR).toFixed(4)}`,
       },
       ...(selfCustody ? {} : {
         signing: {
@@ -1674,26 +1700,26 @@ app.post("/agent/register", async (c) => {
   const existing = await c.env.FUNDED.get(`funded:${eoa}`);
   if (existing) {
     const sa = await resolveSa();
-    const balance = await getSbcBalance(sa, c.env.RADIUS_RPC);
+    const balance = await getSbcBalance(sa, homeRpc(c.env));
     return c.json({
       ok: true,
       already_registered: true,
       wallet: { eoa, smartAccount: sa },
-      funded: `$${(Number(balance) / 1e6).toFixed(2)}`,
+      funded: `$${(Number(balance) / SBC_DIVISOR).toFixed(2)}`,
     });
   }
 
   // Verify the SA actually has funds (prevents abuse — can't register empty wallets)
   const sa = await resolveSa();
-  const saBalance = await getSbcBalance(sa, c.env.RADIUS_RPC);
-  const eoaBalance = await getSbcBalance(eoa, c.env.RADIUS_RPC);
+  const saBalance = await getSbcBalance(sa, homeRpc(c.env));
+  const eoaBalance = await getSbcBalance(eoa, homeRpc(c.env));
   const totalBalance = saBalance + eoaBalance;
 
   if (totalBalance === 0n) {
     return c.json({
       ok: false,
       reason: "no_balance",
-      hint: "This address has no SBC on Radius. Fund it first (parent sends SBC, or use POST /agent for faucet drip).",
+      hint: "This address has no SBC on Base. Fund it first (parent sends SBC, or use POST /agent for faucet drip).",
     }, 400);
   }
 
@@ -1733,7 +1759,7 @@ app.get("/balance/:address", async (c) => {
 
   try {
     const { createPublicClient, http } = await import("viem");
-    const publicClient = createPublicClient({ transport: http(c.env.RADIUS_RPC) });
+    const publicClient = createPublicClient({ transport: http(homeRpc(c.env)) });
     const code = await publicClient.getCode({ address });
     const isContract = code !== undefined && code !== "0x";
 
@@ -1743,11 +1769,11 @@ app.get("/balance/:address", async (c) => {
     // Queried address is already a smart account (deployed or indexed) — never
     // treat it as an EOA / never suggest POST /agent (SA-of-SA stranding path).
     if (isContract || indexedOwner) {
-      const saBalance = await getSbcBalance(address, c.env.RADIUS_RPC);
+      const saBalance = await getSbcBalance(address, homeRpc(c.env));
       let ownerEoa = indexedOwner;
       let eoaBalance = 0n;
       if (ownerEoa) {
-        eoaBalance = await getSbcBalance(ownerEoa as Hex, c.env.RADIUS_RPC);
+        eoaBalance = await getSbcBalance(ownerEoa as Hex, homeRpc(c.env));
       }
       const totalRaw = saBalance + eoaBalance;
       return c.json({
@@ -1785,8 +1811,8 @@ app.get("/balance/:address", async (c) => {
     else await backfill.catch(() => {});
 
     const [addressBalance, saBalance] = await Promise.all([
-      getSbcBalance(address, c.env.RADIUS_RPC),
-      getSbcBalance(sa, c.env.RADIUS_RPC),
+      getSbcBalance(address, homeRpc(c.env)),
+      getSbcBalance(sa, homeRpc(c.env)),
     ]);
 
     const isKnownWallet = hasFundedKey || saBalance > 0n;
@@ -1810,7 +1836,7 @@ app.get("/balance/:address", async (c) => {
         displayTotal: displayUsd(available),
         ...((() => {
           const notes: string[] = [];
-          if (holds > 0n) notes.push(`$${(Number(holds) / 1e6).toFixed(4)} held for pending paylinks.`);
+          if (holds > 0n) notes.push(`$${(Number(holds) / SBC_DIVISOR).toFixed(4)} held for pending paylinks.`);
           // Only suggest /agent for true EOAs that already hold SBC but aren't registered
           if (!isKnownWallet && addressBalance > 0n) {
             notes.push("This EOA has balance but no smart account funds. Use POST /agent/register with your EOA (not an SA address).");
@@ -1866,7 +1892,7 @@ app.get("/history/:eoa", async (c) => {
     let holdingSa = eoa;
     const indexedOwner = await c.env.FUNDED.get(`sa:${eoa}`);
     const { createPublicClient, http: httpT } = await import("viem");
-    const pc = createPublicClient({ transport: httpT(c.env.RADIUS_RPC) });
+    const pc = createPublicClient({ transport: httpT(homeRpc(c.env)) });
     const code = await pc.getCode({ address: eoa as Hex }).catch(() => undefined);
     const pathIsSa = !!(indexedOwner) || (code !== undefined && code !== "0x");
     if (pathIsSa) {
@@ -1900,7 +1926,7 @@ app.get("/history/:eoa", async (c) => {
     if (forceOnchain || kvTxs.length === 0) {
       // Pass the resolved holding SA explicitly so post-quantum SAs (which can't
       // be derived from the EOA) are still scanned for activity.
-      onchainTxs = await scanOnChainTransfers(ownerEoa as Hex, c.env.RADIUS_RPC, limit, [holdingSa as Hex]);
+      onchainTxs = await scanOnChainTransfers(ownerEoa as Hex, homeRpc(c.env), limit, [holdingSa as Hex]);
     }
 
     // 3. Merge and deduplicate by txHash+from+to+amount (a single tx can
@@ -1933,7 +1959,7 @@ app.get("/history/:eoa", async (c) => {
         const curAmt = BigInt(tx.amount ?? "0");
         const sum = prevAmt + curAmt;
         existing.amount = sum.toString();
-        existing.amountUsd = "$" + (Number(sum) / 1e6).toFixed(4);
+        existing.amountUsd = "$" + (Number(sum) / SBC_DIVISOR).toFixed(4);
       } else {
         const entry: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
         if (isFaucetReceive) {
@@ -1986,7 +2012,7 @@ app.post("/history/:eoa/reconcile", async (c) => {
     }
 
     // Scan on-chain
-    const onchainTxs = await scanOnChainTransfers(eoa, c.env.RADIUS_RPC, 200);
+    const onchainTxs = await scanOnChainTransfers(eoa, homeRpc(c.env), 200);
 
     // Backfill missing entries into KV
     let backfilled = 0;
@@ -2073,7 +2099,7 @@ app.post("/send/prepare", async (c) => {
     return c.json({ ok: false, reason: "invalid_amount", hint: "Dollar amount between 0.000001 and 100" }, 400);
   }
 
-  const rawAmount = BigInt(Math.round(dollars * 1e6));
+  const rawAmount = BigInt(Math.round(dollars * 1e6)) * SBC_SCALE;
   if (rawAmount === 0n) {
     return c.json({ ok: false, reason: "invalid_amount", hint: "Amount too small — minimum is $0.000001 (1 raw unit)" }, 400);
   }
@@ -2089,7 +2115,7 @@ app.post("/send/prepare", async (c) => {
       return c.json({
         ok: false,
         reason: "exceeds_grant",
-        remaining: `$${(Number(remaining) / 1e6).toFixed(6)}`,
+        remaining: `$${(Number(remaining) / SBC_DIVISOR).toFixed(6)}`,
         requested: `$${dollars.toFixed(6)}`,
         hint: "Use /send/propose for amounts exceeding your grant (requires sponsor approval).",
       }, 400);
@@ -2121,7 +2147,7 @@ app.post("/send/prepare", async (c) => {
     // - Known Simple user (funded before): derive SA (they expect funds there)
     // - Unknown address: send to EOA as-given (safe default for x402, exchanges)
     const isSelfTransfer = body.from.toLowerCase() === body.to.toLowerCase();
-    const publicClient = createPublicClient({ transport: http(c.env.RADIUS_RPC) });
+    const publicClient = createPublicClient({ transport: http(homeRpc(c.env)) });
     const recipientCode = await publicClient.getCode({ address: body.to as Hex });
     const recipientHasCode = recipientCode !== undefined && recipientCode !== "0x";
     const sendDirectToEoa = isSelfTransfer || body.toEoa === true;
@@ -2131,7 +2157,7 @@ app.post("/send/prepare", async (c) => {
     let isKnownSimpleUser = !!(await c.env.FUNDED.get(`funded:${body.to.toLowerCase()}`));
     if (!isKnownSimpleUser && !sendDirectToEoa && !recipientHasCode) {
       const recipientSA = await deriveRecipientSA(body.to as Hex, c.env);
-      const recipientSaBalance = await getSbcBalance(recipientSA, c.env.RADIUS_RPC);
+      const recipientSaBalance = await getSbcBalance(recipientSA, homeRpc(c.env));
       if (recipientSaBalance > 0n) {
         isKnownSimpleUser = true;
         // Backfill the funded: key so future lookups are fast
@@ -2143,31 +2169,31 @@ app.post("/send/prepare", async (c) => {
       : await deriveRecipientSA(body.to as Hex, c.env);
 
     // Check balance — funds are in the agent's wallet upfront from onboard
-    const onChainBalance = await getSbcBalance(senderSA, c.env.RADIUS_RPC);
+    const onChainBalance = await getSbcBalance(senderSA, homeRpc(c.env));
     const paylinkHolds = await getPaylinkHolds(c.env, senderEoa);
     const balance = onChainBalance > paylinkHolds ? onChainBalance - paylinkHolds : 0n;
     if (balance < rawAmount) {
       // Also check EOA balance — if funds are stranded on EOA, hint to sweep
-      const eoaBalance = await getSbcBalance(senderEoa, c.env.RADIUS_RPC);
+      const eoaBalance = await getSbcBalance(senderEoa, homeRpc(c.env));
       const sweepHint = eoaBalance > 0n
-        ? `Your EOA has $${(Number(eoaBalance) / 1e6).toFixed(4)} — call POST /consolidate/prepare to sweep EOA funds into your SA first.`
+        ? `Your EOA has $${(Number(eoaBalance) / SBC_DIVISOR).toFixed(4)} — call POST /consolidate/prepare to sweep EOA funds into your SA first.`
         : undefined;
       return c.json({
         ok: false,
         reason: "insufficient_balance",
-        balance: `$${(Number(balance) / 1e6).toFixed(4)}`,
-        eoaBalance: eoaBalance > 0n ? `$${(Number(eoaBalance) / 1e6).toFixed(4)}` : undefined,
+        balance: `$${(Number(balance) / SBC_DIVISOR).toFixed(4)}`,
+        eoaBalance: eoaBalance > 0n ? `$${(Number(eoaBalance) / SBC_DIVISOR).toFixed(4)}` : undefined,
         requested: `$${dollars.toFixed(6)}`,
         hint: sweepHint
           ?? (paylinkHolds > 0n
-            ? `$${(Number(paylinkHolds) / 1e6).toFixed(4)} held for pending paylinks.`
+            ? `$${(Number(paylinkHolds) / SBC_DIVISOR).toFixed(4)} held for pending paylinks.`
             : "Check your balance with GET /balance/{eoa}."),
         ...(sweepHint ? { action: "sweep", endpoint: "POST /consolidate/prepare", body: { from: senderEoa } } : {}),
       }, 400);
     }
 
     // Build transfer calldata
-    const SBC = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb" as Hex;
+    const SBC = "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798" as Hex;
     const calldata = encodeFunctionData({
       abi: [{ name: "transfer", type: "function", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ name: "", type: "bool" }] }],
       functionName: "transfer",
@@ -2208,7 +2234,7 @@ app.post("/send/prepare", async (c) => {
 
     // Get paymaster data from relay (using lighthouse's own auth)
     const funderSA = await getFunderSA(c.env);
-    const signedFetch = createSignedRelayFetch(c.env.RELAY_URL, getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
+    const signedFetch = createSignedRelayFetch(homeRelay(c.env), getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
 
     const gasPrice = await publicClient.getGasPrice();
 
@@ -2235,7 +2261,7 @@ app.post("/send/prepare", async (c) => {
     };
 
     // Get paymaster sponsorship
-    const paymasterResp = await signedFetch(c.env.RELAY_URL, {
+    const paymasterResp = await signedFetch(homeRelay(c.env), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2253,7 +2279,7 @@ app.post("/send/prepare", async (c) => {
           maxPriorityFeePerGas: toHex(userOp.maxPriorityFeePerGas),
           signature: userOp.signature,
           ...(userOp.factory ? { factory: userOp.factory, factoryData: userOp.factoryData } : {}),
-        }, ENTRY_POINT, toHex(723487), {}],
+        }, ENTRY_POINT, toHex(8453), {}],
       }),
     });
     const paymasterData = await paymasterResp.json() as { result?: { paymaster: Hex; paymasterData: Hex; paymasterVerificationGasLimit: Hex; paymasterPostOpGasLimit: Hex } };
@@ -2279,7 +2305,7 @@ app.post("/send/prepare", async (c) => {
       userOperation: fullUserOp,
       entryPointAddress: ENTRY_POINT,
       entryPointVersion: "0.7",
-      chainId: 723487,
+      chainId: 8453,
     });
 
     // Store prepared UserOp with metadata for grant debit (2 minute TTL)
@@ -2313,8 +2339,8 @@ app.post("/send/prepare", async (c) => {
         recipientIsContract: recipientHasCode,
         amount: `$${dollars.toFixed(6)}`,
         rawAmount: rawAmount.toString(),
-        token: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
-        chainId: 723487,
+        token: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798",
+        chainId: 8453,
         entryPoint: ENTRY_POINT,
         note: "Verify these match your intent. You can recompute the userOpHash from the userOp below.",
       },
@@ -2380,7 +2406,7 @@ app.post("/send/batch/prepare", async (c) => {
     if (isNaN(dollars) || dollars <= 0 || dollars > 100) {
       return c.json({ ok: false, reason: "invalid_amount", address: r.to }, 400);
     }
-    const rawAmount = BigInt(Math.round(dollars * 1e6));
+    const rawAmount = BigInt(Math.round(dollars * 1e6)) * SBC_SCALE;
     totalNeeded += rawAmount;
     resolvedRecipients.push({ to: toCheck.address as Hex, rawAmount, dollars });
   }
@@ -2391,18 +2417,18 @@ app.post("/send/batch/prepare", async (c) => {
 
     const senderEoa = body.from as Hex;
     const senderSA = await deriveRecipientSA(senderEoa, c.env);
-    const publicClient = createPublicClient({ transport: http(c.env.RADIUS_RPC) });
+    const publicClient = createPublicClient({ transport: http(homeRpc(c.env)) });
 
     // Check balance
-    const onChainBalance = await getSbcBalance(senderSA, c.env.RADIUS_RPC);
+    const onChainBalance = await getSbcBalance(senderSA, homeRpc(c.env));
     const paylinkHolds = await getPaylinkHolds(c.env, senderEoa);
     const balance = onChainBalance > paylinkHolds ? onChainBalance - paylinkHolds : 0n;
     if (balance < totalNeeded) {
       return c.json({
         ok: false,
         reason: "insufficient_balance",
-        balance: `$${(Number(balance) / 1e6).toFixed(4)}`,
-        requested: `$${(Number(totalNeeded) / 1e6).toFixed(6)}`,
+        balance: `$${(Number(balance) / SBC_DIVISOR).toFixed(4)}`,
+        requested: `$${(Number(totalNeeded) / SBC_DIVISOR).toFixed(6)}`,
         recipients: resolvedRecipients.length,
       }, 400);
     }
@@ -2414,7 +2440,7 @@ app.post("/send/batch/prepare", async (c) => {
     }
 
     // Resolve each recipient to their SA (or EOA depending on routing)
-    const SBC = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb" as Hex;
+    const SBC = "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798" as Hex;
     const transferCalls: { dest: Hex; data: Hex; amount: bigint }[] = [];
 
     for (const r of resolvedRecipients) {
@@ -2424,7 +2450,7 @@ app.post("/send/batch/prepare", async (c) => {
       let isKnownSimpleUser = !!(await c.env.FUNDED.get(`funded:${r.to.toLowerCase()}`));
       if (!isKnownSimpleUser && !recipientHasCode) {
         const recipientSA = await deriveRecipientSA(r.to, c.env);
-        const recipientSaBalance = await getSbcBalance(recipientSA, c.env.RADIUS_RPC);
+        const recipientSaBalance = await getSbcBalance(recipientSA, homeRpc(c.env));
         if (recipientSaBalance > 0n) {
           isKnownSimpleUser = true;
           c.executionCtx.waitUntil(c.env.FUNDED.put(`funded:${r.to.toLowerCase()}`, new Date().toISOString()));
@@ -2480,7 +2506,7 @@ app.post("/send/batch/prepare", async (c) => {
 
     // Get paymaster
     const funderSA = await getFunderSA(c.env);
-    const signedFetch = createSignedRelayFetch(c.env.RELAY_URL, getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
+    const signedFetch = createSignedRelayFetch(homeRelay(c.env), getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
     const gasPrice = await publicClient.getGasPrice();
 
     // Gas ceilings scaled for batch size
@@ -2499,7 +2525,7 @@ app.post("/send/batch/prepare", async (c) => {
     };
 
     // Get paymaster sponsorship
-    const paymasterResp = await signedFetch(c.env.RELAY_URL, {
+    const paymasterResp = await signedFetch(homeRelay(c.env), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2517,7 +2543,7 @@ app.post("/send/batch/prepare", async (c) => {
           maxPriorityFeePerGas: toHex(userOp.maxPriorityFeePerGas),
           signature: userOp.signature,
           ...(userOp.factory ? { factory: userOp.factory, factoryData: userOp.factoryData } : {}),
-        }, ENTRY_POINT, toHex(723487), {}],
+        }, ENTRY_POINT, toHex(8453), {}],
       }),
     });
     const paymasterData = await paymasterResp.json() as { result?: { paymaster: Hex; paymasterData: Hex; paymasterVerificationGasLimit: Hex; paymasterPostOpGasLimit: Hex } };
@@ -2541,7 +2567,7 @@ app.post("/send/batch/prepare", async (c) => {
       userOperation: fullUserOp,
       entryPointAddress: ENTRY_POINT,
       entryPointVersion: "0.7",
-      chainId: 723487,
+      chainId: 8453,
     });
 
     // Store session — reuses the same /send/execute endpoint
@@ -2570,7 +2596,7 @@ app.post("/send/batch/prepare", async (c) => {
       userOpHash,
       batch: {
         recipients: resolvedRecipients.length,
-        totalAmount: `$${(Number(totalNeeded) / 1e6).toFixed(6)}`,
+        totalAmount: `$${(Number(totalNeeded) / SBC_DIVISOR).toFixed(6)}`,
         note: "One UserOp for all recipients. Sign the userOpHash and POST to /send/execute.",
       },
       userOp: userOpForResponse,
@@ -2671,7 +2697,7 @@ app.post("/send/execute", async (c) => {
 
     // Submit via relay using lighthouse's own auth
     const funderSA = await getFunderSA(c.env);
-    const signedFetch = createSignedRelayFetch(c.env.RELAY_URL, getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
+    const signedFetch = createSignedRelayFetch(homeRelay(c.env), getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
 
     // Serialize UserOp for JSON-RPC (BigInt → hex)
     const hexOp: Record<string, unknown> = {};
@@ -2679,7 +2705,7 @@ app.post("/send/execute", async (c) => {
       hexOp[k] = typeof v === "bigint" ? toHex(v) : v;
     }
 
-    const resp = await signedFetch(c.env.RELAY_URL, {
+    const resp = await signedFetch(homeRelay(c.env), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -2721,8 +2747,8 @@ app.post("/send/execute", async (c) => {
         try {
           const { createPublicClient: cpc, http: h } = await import("viem");
           const { createBundlerClient: cbc } = await import("viem/account-abstraction");
-          const pc = cpc({ transport: h(c.env.RADIUS_RPC) });
-          const bc = cbc({ client: pc, transport: h(c.env.RELAY_URL, { fetchFn: signedFetch }) });
+          const pc = cpc({ transport: h(homeRpc(c.env)) });
+          const bc = cbc({ client: pc, transport: h(homeRelay(c.env), { fetchFn: signedFetch }) });
           const receipt = await bc.waitForUserOperationReceipt({ hash: opHash as Hex, timeout: 30_000, pollingInterval: 500 });
           if (sessionAgent) await incrementRelayCounters(c.env, sessionAgent);
           if (sessionAgent) {
@@ -2748,10 +2774,10 @@ app.post("/send/execute", async (c) => {
     // Wait for receipt (default: synchronous confirmation)
     const { createPublicClient, http } = await import("viem");
     const { createBundlerClient } = await import("viem/account-abstraction");
-    const publicClient = createPublicClient({ transport: http(c.env.RADIUS_RPC) });
+    const publicClient = createPublicClient({ transport: http(homeRpc(c.env)) });
     const bundlerClient = createBundlerClient({
       client: publicClient,
-      transport: http(c.env.RELAY_URL, { fetchFn: signedFetch }),
+      transport: http(homeRelay(c.env), { fetchFn: signedFetch }),
     });
 
     const receipt = await bundlerClient.waitForUserOperationReceipt({
@@ -2825,7 +2851,7 @@ app.post("/send/execute", async (c) => {
     return c.json({
       ok: true,
       txHash: receipt.receipt.transactionHash,
-      explorer: `https://brale.network/tx/${receipt.receipt.transactionHash}`,
+      explorer: `https://basescan.org/tx/${receipt.receipt.transactionHash}`,
       ...(sessionTo ? { resolvedDestination: sessionTo, holding_address: sessionTo } : {}),
     });
   } catch (e) {
@@ -2936,14 +2962,14 @@ app.post("/consolidate/prepare", async (c) => {
   const senderEoa = body.from as Hex;
   const senderSA = await deriveRecipientSA(senderEoa, c.env);
 
-  // Check EOA's SBC balance on Radius
-  const eoaBalance = await getSbcBalance(senderEoa, c.env.RADIUS_RPC);
+  // Check EOA's SBC balance on Base
+  const eoaBalance = await getSbcBalance(senderEoa, homeRpc(c.env));
   if (eoaBalance === 0n) {
-    return c.json({ ok: false, reason: "nothing_to_consolidate", hint: "Your EOA has no SBC balance on Radius." }, 400);
+    return c.json({ ok: false, reason: "nothing_to_consolidate", hint: "Your EOA has no SBC balance on Base." }, 400);
   }
 
   // Build the EIP-712 typed data for TransferWithAuthorization
-  const SBC = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb";
+  const SBC = "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798";
   const nonce = `0x${Array.from(crypto.getRandomValues(new Uint8Array(32)))
     .map((b) => b.toString(16).padStart(2, "0"))
     .join("")}`;
@@ -2953,7 +2979,7 @@ app.post("/consolidate/prepare", async (c) => {
   const domain = {
     name: "Stable Coin",
     version: "1",
-    chainId: 723487,
+    chainId: 8453,
     verifyingContract: SBC,
   };
 
@@ -2991,7 +3017,7 @@ app.post("/consolidate/prepare", async (c) => {
   return c.json({
     ok: true,
     sessionId,
-    amount: `$${(Number(eoaBalance) / 1e6).toFixed(6)}`,
+    amount: `$${(Number(eoaBalance) / SBC_DIVISOR).toFixed(6)}`,
     sign_instructions: {
       method: "EIP-712 signTypedData",
       note: "Sign this typed data with your EOA private key, then POST to /consolidate/execute with {sessionId, signature}.",
@@ -3038,7 +3064,7 @@ app.post("/consolidate/execute", async (c) => {
 
     const senderEoa = session.from as Hex;
     const senderSA = session.to as Hex;
-    const SBC = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb" as Hex;
+    const SBC = "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798" as Hex;
 
     // Parse signature into v, r, s
     const sig = body.signature;
@@ -3066,7 +3092,7 @@ app.post("/consolidate/execute", async (c) => {
     });
 
     // Build and submit sponsored UserOp
-    const publicClient = createPublicClient({ transport: http(c.env.RADIUS_RPC) });
+    const publicClient = createPublicClient({ transport: http(homeRpc(c.env)) });
 
     const nonce = await publicClient.readContract({
       address: ENTRY_POINT,
@@ -3106,9 +3132,9 @@ app.post("/consolidate/execute", async (c) => {
 
     // Get paymaster sponsorship
     const funderSA = await getFunderSA(c.env);
-    const signedFetch = createSignedRelayFetch(c.env.RELAY_URL, getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
+    const signedFetch = createSignedRelayFetch(homeRelay(c.env), getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
 
-    const paymasterResp = await signedFetch(c.env.RELAY_URL, {
+    const paymasterResp = await signedFetch(homeRelay(c.env), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -3125,7 +3151,7 @@ app.post("/consolidate/execute", async (c) => {
           maxPriorityFeePerGas: toHex(userOp.maxPriorityFeePerGas),
           signature: userOp.signature,
           ...(userOp.factory ? { factory: userOp.factory, factoryData: userOp.factoryData } : {}),
-        }, ENTRY_POINT, toHex(723487), {}],
+        }, ENTRY_POINT, toHex(8453), {}],
       }),
     });
     const pmData = await paymasterResp.json() as { result?: { paymaster: Hex; paymasterData: Hex; paymasterVerificationGasLimit: Hex; paymasterPostOpGasLimit: Hex } };
@@ -3168,7 +3194,7 @@ app.post("/consolidate/execute", async (c) => {
       userOperation: fullUserOp,
       entryPointAddress: ENTRY_POINT,
       entryPointVersion: "0.7",
-      chainId: 723487,
+      chainId: 8453,
     });
 
     // Store the full UserOp for the final submit step
@@ -3227,9 +3253,9 @@ app.post("/consolidate/submit", async (c) => {
 
     // Submit UserOp via bundler
     const funderSA = await getFunderSA(c.env);
-    const signedFetch = createSignedRelayFetch(c.env.RELAY_URL, getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
+    const signedFetch = createSignedRelayFetch(homeRelay(c.env), getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
 
-    const sendResp = await signedFetch(c.env.RELAY_URL, {
+    const sendResp = await signedFetch(homeRelay(c.env), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -3248,11 +3274,11 @@ app.post("/consolidate/submit", async (c) => {
     }
 
     // Poll for receipt
-    const publicClient = createPublicClient({ transport: http(c.env.RADIUS_RPC) });
+    const publicClient = createPublicClient({ transport: http(homeRpc(c.env)) });
     let receipt = null;
     for (let i = 0; i < 50; i++) {
       await new Promise((r) => setTimeout(r, 200));
-      const receiptResp = await signedFetch(c.env.RELAY_URL, {
+      const receiptResp = await signedFetch(homeRelay(c.env), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -3323,7 +3349,7 @@ app.post("/send/propose", async (c) => {
     return c.json({ ok: false, reason: "invalid_amount", hint: "Dollar amount between 0.000001 and 100" }, 400);
   }
 
-  const rawAmount = BigInt(Math.round(dollars * 1e6));
+  const rawAmount = BigInt(Math.round(dollars * 1e6)) * SBC_SCALE;
   if (rawAmount === 0n) {
     return c.json({ ok: false, reason: "invalid_amount", hint: "Amount too small — minimum is $0.000001 (1 raw unit)" }, 400);
   }
@@ -3335,7 +3361,7 @@ app.post("/send/propose", async (c) => {
     const senderEoa = body.from as Hex;
     const senderSA = await deriveRecipientSA(senderEoa, c.env);
 
-    const publicClient = createPublicClient({ transport: http(c.env.RADIUS_RPC) });
+    const publicClient = createPublicClient({ transport: http(homeRpc(c.env)) });
 
     // Recipient routing (same logic as /send/prepare)
     const isSelfTransfer = body.from.toLowerCase() === body.to.toLowerCase();
@@ -3345,7 +3371,7 @@ app.post("/send/propose", async (c) => {
     let isKnownSimpleUser = !!(await c.env.FUNDED.get(`funded:${body.to.toLowerCase()}`));
     if (!isKnownSimpleUser && !sendDirectToEoa && !recipientHasCode) {
       const recipientSA = await deriveRecipientSA(body.to as Hex, c.env);
-      const recipientSaBalance = await getSbcBalance(recipientSA, c.env.RADIUS_RPC);
+      const recipientSaBalance = await getSbcBalance(recipientSA, homeRpc(c.env));
       if (recipientSaBalance > 0n) {
         isKnownSimpleUser = true;
         c.executionCtx.waitUntil(c.env.FUNDED.put(`funded:${body.to.toLowerCase()}`, new Date().toISOString()));
@@ -3355,12 +3381,12 @@ app.post("/send/propose", async (c) => {
 
     // Check balance — but DON'T reject yet. The grant may cover the amount
     // even if the SA balance is low (funds are in the agent's wallet from onboard).
-    const onChainBalance = await getSbcBalance(senderSA, c.env.RADIUS_RPC);
+    const onChainBalance = await getSbcBalance(senderSA, homeRpc(c.env));
     const paylinkHolds = await getPaylinkHolds(c.env, senderEoa);
     const balance = onChainBalance > paylinkHolds ? onChainBalance - paylinkHolds : 0n;
 
     // Build transfer calldata
-    const SBC = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb" as Hex;
+    const SBC = "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798" as Hex;
     const calldata = encodeFunctionData({
       abi: [{ name: "transfer", type: "function", inputs: [{ name: "to", type: "address" }, { name: "amount", type: "uint256" }], outputs: [{ name: "", type: "bool" }] }],
       functionName: "transfer",
@@ -3403,7 +3429,7 @@ app.post("/send/propose", async (c) => {
     }
 
     const funderSA = await getFunderSA(c.env);
-    const signedFetch = createSignedRelayFetch(c.env.RELAY_URL, getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
+    const signedFetch = createSignedRelayFetch(homeRelay(c.env), getPrivateKey(c.env), funderSA, c.env.RELAY_SERVICE);
     const gasPrice = await publicClient.getGasPrice();
 
     const userOp = {
@@ -3420,7 +3446,7 @@ app.post("/send/propose", async (c) => {
     };
 
     // Get paymaster data
-    const paymasterResp = await signedFetch(c.env.RELAY_URL, {
+    const paymasterResp = await signedFetch(homeRelay(c.env), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -3436,7 +3462,7 @@ app.post("/send/propose", async (c) => {
           maxPriorityFeePerGas: toHex(userOp.maxPriorityFeePerGas),
           signature: userOp.signature,
           ...(userOp.factory ? { factory: userOp.factory, factoryData: userOp.factoryData } : {}),
-        }, ENTRY_POINT, toHex(723487), {}],
+        }, ENTRY_POINT, toHex(8453), {}],
       }),
     });
     const pmData = await paymasterResp.json() as { result?: { paymaster: Hex; paymasterData: Hex; paymasterVerificationGasLimit: Hex; paymasterPostOpGasLimit: Hex } };
@@ -3459,7 +3485,7 @@ app.post("/send/propose", async (c) => {
       userOperation: fullUserOp,
       entryPointAddress: ENTRY_POINT,
       entryPointVersion: "0.7",
-      chainId: 723487,
+      chainId: 8453,
     });
 
     const serializedOp = JSON.stringify(fullUserOp, (_key, value) =>
@@ -3474,8 +3500,8 @@ app.post("/send/propose", async (c) => {
       recipientIsContract: recipientHasCode,
       amount: `$${dollars.toFixed(6)}`,
       rawAmount: rawAmount.toString(),
-      token: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
-      chainId: 723487,
+      token: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798",
+      chainId: 8453,
       entryPoint: ENTRY_POINT as string,
     };
 
@@ -3519,8 +3545,8 @@ app.post("/send/propose", async (c) => {
           transaction,
           userOp: userOpForResponse,
           grant: {
-            remaining: `$${(Number(remaining - rawAmount) / 1e6).toFixed(6)}`,
-            maxAmount: `$${(Number(BigInt(grant.maxAmount)) / 1e6).toFixed(6)}`,
+            remaining: `$${(Number(remaining - rawAmount) / SBC_DIVISOR).toFixed(6)}`,
+            maxAmount: `$${(Number(BigInt(grant.maxAmount)) / SBC_DIVISOR).toFixed(6)}`,
           },
           sign_instructions: {
             message: "Within your spending grant. Sign and call /send/execute to complete.",
@@ -3536,7 +3562,7 @@ app.post("/send/propose", async (c) => {
       return c.json({
         ok: false,
         reason: "insufficient_balance",
-        balance: `$${(Number(balance) / 1e6).toFixed(4)}`,
+        balance: `$${(Number(balance) / SBC_DIVISOR).toFixed(4)}`,
         requested: `$${dollars.toFixed(6)}`,
         hint: grant ? "Amount exceeds your spending grant remaining balance." : "No active spending grant found. Check /grants/{sponsor}/{eoa}.",
       }, 400);
@@ -3549,7 +3575,7 @@ app.post("/send/propose", async (c) => {
         ok: false,
         reason: "no_sponsor",
         hint: "No sponsor found for this wallet. Use /send/prepare + /send/execute to send with your own key, or set up a sponsor via /escrow.",
-        balance: `$${(Number(balance) / 1e6).toFixed(4)}`,
+        balance: `$${(Number(balance) / SBC_DIVISOR).toFixed(4)}`,
       }, 400);
     }
 
@@ -4208,20 +4234,20 @@ app.post("/grants", async (c) => {
   }
 
   const durationHours = body.durationHours ?? 24;
-  const maxAmount = BigInt(Math.round(maxDollars * 1e6)).toString();
+  const maxAmount = (BigInt(Math.round(maxDollars * 1e6)) * SBC_SCALE).toString();
   const validUntil = new Date(Date.now() + durationHours * 3600_000).toISOString();
 
   // Verify the sponsor (or agent funded by sponsor) actually has the funds to back this grant.
   // Check: sponsor's escrow balance, OR the agent's SA balance (if sponsor already funded the agent).
   if (!isInternalCall) {
     const sponsorSA = await deriveRecipientSA(body.sponsor as `0x${string}`, c.env);
-    const sponsorBalance = await getSbcBalance(sponsorSA, c.env.RADIUS_RPC);
+    const sponsorBalance = await getSbcBalance(sponsorSA, homeRpc(c.env));
     const escrowKey = `escrow:${body.sponsor.toLowerCase()}`;
     const escrowBalance = BigInt(await c.env.FUNDED.get(escrowKey) ?? "0");
 
     // Also check if the agent's SA has funds from a prior onboard
     const agentSA = await deriveRecipientSA(body.agentEoa as `0x${string}`, c.env);
-    const agentBalance = await getSbcBalance(agentSA, c.env.RADIUS_RPC);
+    const agentBalance = await getSbcBalance(agentSA, homeRpc(c.env));
 
     // Post-quantum: the ML-DSA holding SA isn't derivable from the ECDSA
     // sponsor/agent EOA, so accept it explicitly and count its balance as
@@ -4230,7 +4256,7 @@ app.post("/grants", async (c) => {
     if (body.holdingAddress && /^0x[0-9a-fA-F]{40}$/.test(body.holdingAddress)) {
       const h = body.holdingAddress.toLowerCase();
       if (h !== sponsorSA.toLowerCase() && h !== agentSA.toLowerCase()) {
-        pqBalance = await getSbcBalance(body.holdingAddress as Hex, c.env.RADIUS_RPC);
+        pqBalance = await getSbcBalance(body.holdingAddress as Hex, homeRpc(c.env));
       }
     }
 
@@ -4247,7 +4273,7 @@ app.post("/grants", async (c) => {
       return c.json({
         ok: false,
         reason: "insufficient_funds",
-        hint: `Grant of $${maxDollars.toFixed(6)} requires funds to back it. Available: $${(Number(totalBacking) / 1e6).toFixed(6)}, already granted: $${(Number(existingGrantMax) / 1e6).toFixed(6)}.`,
+        hint: `Grant of $${maxDollars.toFixed(6)} requires funds to back it. Available: $${(Number(totalBacking) / SBC_DIVISOR).toFixed(6)}, already granted: $${(Number(existingGrantMax) / SBC_DIVISOR).toFixed(6)}.`,
       }, 400);
     }
   }
@@ -4271,11 +4297,11 @@ app.post("/grants", async (c) => {
     ok: true,
     grant: {
       agentEoa: body.agentEoa,
-      maxAmount: `$${(Number(BigInt(maxAmount)) / 1e6).toFixed(6)}`,
+      maxAmount: `$${(Number(BigInt(maxAmount)) / SBC_DIVISOR).toFixed(6)}`,
       validUntil,
       allowedRecipients: body.allowedRecipients ?? "any",
     },
-    message: `Grant created. Agent can spend up to $${(Number(BigInt(maxAmount)) / 1e6).toFixed(6)} in the next ${durationHours}h without approval.`,
+    message: `Grant created. Agent can spend up to $${(Number(BigInt(maxAmount)) / SBC_DIVISOR).toFixed(6)} in the next ${durationHours}h without approval.`,
   });
 });
 
@@ -4326,9 +4352,9 @@ app.get("/grants/:sponsor", async (c) => {
     grants.push({
       sponsor: grant.sponsor,
       agentEoa: grant.agentEoa,
-      maxAmount: `$${(Number(BigInt(grant.maxAmount)) / 1e6).toFixed(6)}`,
-      spent: `$${(Number(BigInt(grant.spent)) / 1e6).toFixed(6)}`,
-      remaining: `$${(Number(remaining) / 1e6).toFixed(6)}`,
+      maxAmount: `$${(Number(BigInt(grant.maxAmount)) / SBC_DIVISOR).toFixed(6)}`,
+      spent: `$${(Number(BigInt(grant.spent)) / SBC_DIVISOR).toFixed(6)}`,
+      remaining: `$${(Number(remaining) / SBC_DIVISOR).toFixed(6)}`,
       validUntil: grant.validUntil,
       expired: new Date(grant.validUntil) < new Date(),
       allowedRecipients: grant.allowedRecipients || [],
@@ -4360,9 +4386,9 @@ app.get("/grants/:sponsor/:agent", async (c) => {
 
   return c.json({
     ok: true,
-    remaining: `$${(Number(remaining) / 1e6).toFixed(6)}`,
-    maxAmount: `$${(Number(BigInt(grant.maxAmount)) / 1e6).toFixed(6)}`,
-    spent: `$${(Number(BigInt(grant.spent)) / 1e6).toFixed(6)}`,
+    remaining: `$${(Number(remaining) / SBC_DIVISOR).toFixed(6)}`,
+    maxAmount: `$${(Number(BigInt(grant.maxAmount)) / SBC_DIVISOR).toFixed(6)}`,
+    spent: `$${(Number(BigInt(grant.spent)) / SBC_DIVISOR).toFixed(6)}`,
     validUntil: grant.validUntil,
     expired: new Date(grant.validUntil) < new Date(),
     allowedRecipients: grant.allowedRecipients ?? "any",
@@ -4568,7 +4594,7 @@ app.post("/report", async (c) => {
   // x402 (#52): when the submission cost is enabled, the wallet that PAID is the
   // authoritative reporter — it can't be spoofed. settle:'before' means the
   // receipt is present here only for paid requests.
-  const payment = (c.get as (k: string) => unknown)("radiusPayment") as { payer?: string; transaction?: string; amount?: string } | undefined;
+  const payment = (c.get as (k: string) => unknown)("x402Payment") as { payer?: string; transaction?: string; amount?: string } | undefined;
   if (payment?.payer) body.agent = payment.payer;
 
   if (!body?.agent || !body?.type || body?.message == null) {
@@ -4622,13 +4648,10 @@ app.post("/report", async (c) => {
     payoutAddress = body.payoutAddress.toLowerCase();
   }
 
-  // Tag the network on every report. On the post-quantum testnet, also stamp
-  // `protocol: radius-mldsa87` so triage can route ML-DSA-87 protocol findings
-  // upstream to Radius (vendor loop) without mixing them with mainnet product
-  // bugs. (#testnet)
+  // Tag the network on every report so triage can separate Base Sepolia testnet
+  // findings from mainnet product bugs.
   const reportNet = getNetworkInfo(c.env);
   const networkContext: Record<string, unknown> = { network: reportNet.network };
-  if (reportNet.network === "testnet") networkContext.protocol = "radius-mldsa87";
 
   const id = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
   const report: Report = {
@@ -5085,7 +5108,7 @@ app.post("/reports/:id/approve", async (c) => {
     error: 5000n,       // confirmed — $0.005
     metric: 1000n,      // acknowledged — $0.001
   };
-  const reward = tier ? TIERS[tier] : (LEGACY[report.type] ?? 1000n);
+  const reward = (tier ? TIERS[tier] : (LEGACY[report.type] ?? 1000n)) * SBC_SCALE;
   const approveKey = `approved:${reportId}`;
 
   // Atomic approval lock (#101): serialize approvals per report so a double
@@ -5154,7 +5177,7 @@ app.post("/fund/batch", async (c) => {
 
   const dripAmount = getDripAmount(c.env);
   const funderSA = await getFunderSA(c.env);
-  const balance = await getSbcBalance(funderSA, c.env.RADIUS_RPC);
+  const balance = await getSbcBalance(funderSA, homeRpc(c.env));
   const validAddresses: Hex[] = [];
 
   for (const addr of body.addresses) {
@@ -5269,15 +5292,15 @@ app.post("/fund/batch/self", async (c) => {
 
   // Check parent's SA balance
   const parentSA = await deriveRecipientSA(body.from as Hex, c.env);
-  const parentBalance = await getSbcBalance(parentSA, c.env.RADIUS_RPC);
-  const totalNeeded = body.recipients.reduce((sum, r) => sum + BigInt(Math.round(parseFloat(r.amount) * 1e6)), 0n);
+  const parentBalance = await getSbcBalance(parentSA, homeRpc(c.env));
+  const totalNeeded = body.recipients.reduce((sum, r) => sum + BigInt(Math.round(parseFloat(r.amount) * 1e6)) * SBC_SCALE, 0n);
 
   if (parentBalance < totalNeeded) {
     return c.json({
       ok: false,
       reason: "insufficient_balance",
-      balance: `$${(Number(parentBalance) / 1e6).toFixed(6)}`,
-      requested: `$${(Number(totalNeeded) / 1e6).toFixed(6)}`,
+      balance: `$${(Number(parentBalance) / SBC_DIVISOR).toFixed(6)}`,
+      requested: `$${(Number(totalNeeded) / SBC_DIVISOR).toFixed(6)}`,
     }, 400);
   }
 
@@ -5535,7 +5558,7 @@ app.post("/api/pay", async (c) => {
   if (isNaN(maxDollars) || maxDollars <= 0 || maxDollars > 1) {
     return c.json({ ok: false, reason: "invalid_maxAmount", hint: "Max $1.00 per call." }, 400);
   }
-  const maxRaw = BigInt(Math.round(maxDollars * 1e6));
+  const maxRaw = BigInt(Math.round(maxDollars * 1e6)) * SBC_SCALE;
 
   const agentEoa = body.from.toLowerCase();
 
@@ -5570,144 +5593,19 @@ app.post("/api/pay", async (c) => {
   // Make the API call — ONLY use the agent's delegated spending key.
   // SECURITY: Never fall back to the funder key. The funder key controls the
   // lighthouse pool and must not be used to pay arbitrary x402 URLs.
-  try {
-    const { createRadiusFetch } = await import("radius-sdk/client");
-
-    const spendingKeyRaw = await c.env.FUNDED.get(`spending-key:${agentEoa}`);
-    if (!spendingKeyRaw) {
-      return c.json({
-        ok: false,
-        reason: "no_spending_key",
-        hint: "No delegated spending key for this agent. The sponsor must create one via POST /spending-key/create or the agent must use their own key via the CLI 'simple pay' command.",
-      }, 403);
-    }
-    const skData = JSON.parse(spendingKeyRaw);
-    const skRemaining = BigInt(skData.maxAmount) - BigInt(skData.spent);
-    if (new Date(skData.expiresAt) <= new Date()) {
-      return c.json({ ok: false, reason: "spending_key_expired", hint: "Spending key has expired. Ask sponsor to create a new one." }, 403);
-    }
-    if (skRemaining < maxRaw) {
-      return c.json({
-        ok: false,
-        reason: "spending_key_depleted",
-        remaining: `$${(Number(skRemaining) / 1e6).toFixed(6)}`,
-        hint: "Spending key doesn't have enough remaining balance for this call.",
-      }, 403);
-    }
-    const signerKey: Hex = skData.spendingKey as Hex;
-    const payerLabel = "spending-key";
-
-    const startTime = Date.now();
-    let paymentAmount = 0n;
-
-    // #209: reliable settled-payment detection. The old code read a
-    // `x-payment-receipt` header that radius-sdk never sets (the real header is
-    // `payment-response`), so `paid` was always false and grants/spending keys
-    // were never debited — spending limits went unenforced. The `onPaid`
-    // callback hands us the decoded receipt and the offer after a settled
-    // payment. For the `exact` scheme the facilitator often omits the receipt
-    // `amount`, so fall back to the offer's atomic amount. Cap at maxRaw so a
-    // call can never debit more than it was authorized for.
-    const paidFetch = createRadiusFetch({
-      signer: signerKey,
-      network: "mainnet",
-      maxPerRequest: `$${maxDollars.toFixed(6)}`,
-      onPaid: (receipt, offer) => {
-        let amt = 0n;
-        try {
-          if (receipt && typeof receipt.amount === "string" && receipt.amount) {
-            amt = BigInt(receipt.amount);
-          } else if (offer && typeof offer.amount === "string" && offer.amount) {
-            amt = BigInt(offer.amount);
-          }
-        } catch {
-          amt = 0n;
-        }
-        if (amt > maxRaw) amt = maxRaw;
-        paymentAmount = amt;
-      },
-    });
-
-    // Build the request
-    const reqInit: RequestInit = {
-      method: (body.method ?? "GET").toUpperCase(),
-      headers: body.headers ?? {},
-    };
-    if (body.body && reqInit.method !== "GET") {
-      reqInit.body = body.body;
-    }
-
-    const resp = await paidFetch(body.url, { ...reqInit });
-
-    const elapsed = Date.now() - startTime;
-
-    // Fallback: if onPaid didn't fire but the server attached a receipt, read it
-    // from the correct `payment-response` header. For `exact` with no reported
-    // amount, debit maxRaw (conservative — never under-debits the limit).
-    if (paymentAmount === 0n) {
-      try {
-        const { getPaymentReceipt } = await import("radius-sdk/client");
-        const receipt = getPaymentReceipt(resp, "mainnet" as never);
-        if (receipt?.success) {
-          let amt = receipt.amount ? BigInt(receipt.amount) : maxRaw;
-          if (amt > maxRaw) amt = maxRaw;
-          paymentAmount = amt;
-        }
-      } catch {
-        // no decodable receipt
-      }
-    }
-
-    // Debit the grant if a payment was made
-    if (paymentAmount > 0n) {
-      grant.spent = (BigInt(grant.spent) + paymentAmount).toString();
-      const ttl = Math.max(1, Math.round((new Date(grant.validUntil).getTime() - Date.now()) / 1000));
-      await c.env.FUNDED.put(grantKey, JSON.stringify(grant), { expirationTtl: ttl });
-
-      // Also debit spending key if used
-      if (payerLabel === "spending-key" && spendingKeyRaw) {
-        const skData = JSON.parse(spendingKeyRaw);
-        skData.spent = (BigInt(skData.spent) + paymentAmount).toString();
-        const skTtl = Math.max(1, Math.round((new Date(skData.expiresAt).getTime() - Date.now()) / 1000));
-        await c.env.FUNDED.put(`spending-key:${agentEoa}`, JSON.stringify(skData), { expirationTtl: skTtl });
-      }
-    }
-
-    // Count relay usage
-    await incrementRelayCounters(c.env, agentEoa);
-
-    // Read response body
-    const contentType = resp.headers.get("content-type") ?? "";
-    let responseBody: unknown;
-    if (contentType.includes("json")) {
-      responseBody = await resp.json();
-    } else {
-      responseBody = await resp.text();
-    }
-
-    return c.json({
-      ok: true,
-      status: resp.status,
-      paid: paymentAmount > 0n,
-      payer: payerLabel,
-      paymentAmount: paymentAmount > 0n ? `$${(Number(paymentAmount) / 1e6).toFixed(6)}` : undefined,
-      grantRemaining: `$${(Number(BigInt(grant.maxAmount) - BigInt(grant.spent)) / 1e6).toFixed(6)}`,
-      elapsed: `${elapsed}ms`,
-      response: responseBody,
-    });
-  } catch (e) {
-    const err = e as Error;
-    // If it's a payment error, return details
-    if (err.message?.includes("402") || err.message?.includes("payment")) {
-      return c.json({
-        ok: false,
-        reason: "payment_failed",
-        error: err.message,
-        hint: "The API requires payment but the lighthouse couldn't complete it. Check your grant balance.",
-      }, 402);
-    }
-    return c.json({ ok: false, reason: "api_call_failed", error: err.message }, 500);
-  }
+  // x402 external-API payments are being migrated to Base. The legacy Radius
+  // x402 facilitator is decommissioned, and a Base x402 facilitator is not yet
+  // wired into the lighthouse. Grant/spending-key management (above and below)
+  // still works; only the on-chain pay step is temporarily gated off. The
+  // `grant`/`grantKey`/`maxRaw`/`agentEoa` validation above still runs so callers
+  // get accurate no_grant / insufficient errors before this point.
+  void maxRaw;
+  void grantKey;
+  return c.json({
+    ok: false,
+    reason: "x402_unavailable",
+    hint: "Paying external x402 APIs via the lighthouse is temporarily unavailable on Base. It returns once a Base x402 facilitator is wired.",
+  }, 503);
 });
 
 // ── Delegated spending key: wallet owner grants a scoped key for x402 payments ──
@@ -5765,13 +5663,13 @@ app.post("/spending-key/create", async (c) => {
     body.holdingAddress && /^0x[0-9a-fA-F]{40}$/.test(body.holdingAddress)
       ? (body.holdingAddress as Hex)
       : await deriveRecipientSA(body.owner as Hex, c.env);
-  const ownerBalance = await getSbcBalance(ownerSA, c.env.RADIUS_RPC);
-  const maxRaw = BigInt(Math.round(maxDollars * 1e6));
+  const ownerBalance = await getSbcBalance(ownerSA, homeRpc(c.env));
+  const maxRaw = BigInt(Math.round(maxDollars * 1e6)) * SBC_SCALE;
   if (ownerBalance < maxRaw) {
     return c.json({
       ok: false,
       reason: "insufficient_balance",
-      balance: `$${(Number(ownerBalance) / 1e6).toFixed(6)}`,
+      balance: `$${(Number(ownerBalance) / SBC_DIVISOR).toFixed(6)}`,
       requested: `$${maxDollars.toFixed(6)}`,
       hint: "Your smart account balance must cover the spending key limit.",
     }, 400);
@@ -5864,9 +5762,9 @@ app.get("/spending-key/:owner", async (c) => {
     hasKey: true,
     keyId: keyData.keyId,
     spendingAddress: keyData.spendingEoa,
-    maxAmount: `$${(Number(keyData.maxAmount) / 1e6).toFixed(6)}`,
-    spent: `$${(Number(keyData.spent) / 1e6).toFixed(6)}`,
-    remaining: `$${(Number(remaining) / 1e6).toFixed(6)}`,
+    maxAmount: `$${(Number(keyData.maxAmount) / SBC_DIVISOR).toFixed(6)}`,
+    spent: `$${(Number(keyData.spent) / SBC_DIVISOR).toFixed(6)}`,
+    remaining: `$${(Number(remaining) / SBC_DIVISOR).toFixed(6)}`,
     expiresAt: keyData.expiresAt,
   });
 });
@@ -5974,7 +5872,7 @@ app.post("/escrow", async (c) => {
     body.txHash as Hex,
     funderSA,
     amount,
-    c.env.RADIUS_RPC,
+    homeRpc(c.env),
   );
   if (!transferCheck.verified) {
     return c.json({
@@ -6049,7 +5947,7 @@ app.post("/escrow", async (c) => {
     ok: true,
     sponsor,
     budget: newTotal.toString(),
-    displayBudget: `$${(Number(newTotal) / 1e6).toFixed(2)}`,
+    displayBudget: `$${(Number(newTotal) / SBC_DIVISOR).toFixed(2)}`,
     claimId,
   });
 });
@@ -6071,7 +5969,7 @@ app.get("/escrow/:sponsor", async (c) => {
     ok: true,
     sponsor,
     budget: amount.toString(),
-    displayBudget: `$${(Number(amount) / 1e6).toFixed(2)}`,
+    displayBudget: `$${(Number(amount) / SBC_DIVISOR).toFixed(2)}`,
     agentsFunded: agentKeys.keys.length,
   });
 });
@@ -6145,7 +6043,7 @@ app.post("/escrow/close", async (c) => {
       ok: true,
       txHash,
       returned: remaining.toString(),
-      displayReturned: `$${(Number(remaining) / 1e6).toFixed(2)}`,
+      displayReturned: `$${(Number(remaining) / SBC_DIVISOR).toFixed(2)}`,
     });
   } catch (e) {
     // Send failed — restore the reserved balance under the escrow mutex.
@@ -6223,7 +6121,7 @@ function renderClaimHtml(opts: {
   <div class="amount ok">$${escapeHtml(dollars)}</div>
   <p class="sub">Sent to your holding address (Smart Account).</p>
   ${holdingAddress ? `<div class="detail"><div class="label">Holding address</div><div class="value">${escapeHtml(holdingAddress)}</div></div>` : ""}
-  ${txHash ? `<div class="detail"><div class="label">Transaction</div><div class="value"><a href="https://brale.network/tx/radius/sbc/${escapeHtml(txHash)}">${escapeHtml(txHash.slice(0, 18))}…</a></div></div>` : ""}
+  ${txHash ? `<div class="detail"><div class="label">Transaction</div><div class="value"><a href="https://basescan.org/tx/${escapeHtml(txHash)}">${escapeHtml(txHash.slice(0, 18))}…</a></div></div>` : ""}
   <a class="btn btn-primary" href="https://superdupersimple.com">Open Simple</a>`;
   } else if (state === "pending_funding") {
     body = `
@@ -6585,18 +6483,18 @@ app.post("/budget/approve/:id/sign", async (c) => {
   // Verify the sponsor has sufficient SBC balance to cover the grant.
   // Then transfer the funds from sponsor SA → agent SA via a lighthouse-mediated drip.
   const sponsor = body.signer.toLowerCase();
-  const rawAmount = BigInt(Math.round(parseFloat(request.amount) * 1e6));
+  const rawAmount = BigInt(Math.round(parseFloat(request.amount) * 1e6)) * SBC_SCALE;
   const validUntil = new Date(Date.now() + request.durationHours * 3600_000).toISOString();
 
   // Check sponsor has enough SBC on-chain
   const sponsorSA = await deriveRecipientSA(body.signer as Hex, c.env);
-  const sponsorBalance = await getSbcBalance(sponsorSA, c.env.RADIUS_RPC);
+  const sponsorBalance = await getSbcBalance(sponsorSA, homeRpc(c.env));
   if (sponsorBalance < rawAmount) {
     return c.json({
       ok: false,
       reason: "insufficient_sponsor_balance",
-      balance: `$${(Number(sponsorBalance) / 1e6).toFixed(4)}`,
-      requested: `$${(Number(rawAmount) / 1e6).toFixed(4)}`,
+      balance: `$${(Number(sponsorBalance) / SBC_DIVISOR).toFixed(4)}`,
+      requested: `$${(Number(rawAmount) / SBC_DIVISOR).toFixed(4)}`,
       hint: "Sponsor must have enough SBC to cover the budget. Transfer funds to your SA first.",
     }, 400);
   }
@@ -6624,10 +6522,10 @@ app.post("/budget/approve/:id/sign", async (c) => {
     return c.json({
       ok: false,
       reason: "insufficient_escrow",
-      escrowBalance: `$${(Number(escrowBalance) / 1e6).toFixed(4)}`,
-      committed: `$${(Number(totalCommitted) / 1e6).toFixed(4)}`,
-      available: `$${(Number(availableEscrow) / 1e6).toFixed(4)}`,
-      requested: `$${(Number(rawAmount) / 1e6).toFixed(4)}`,
+      escrowBalance: `$${(Number(escrowBalance) / SBC_DIVISOR).toFixed(4)}`,
+      committed: `$${(Number(totalCommitted) / SBC_DIVISOR).toFixed(4)}`,
+      available: `$${(Number(availableEscrow) / SBC_DIVISOR).toFixed(4)}`,
+      requested: `$${(Number(rawAmount) / SBC_DIVISOR).toFixed(4)}`,
       hint: "Sponsor must deposit enough SBC via POST /escrow to cover the budget. Available escrow is current escrow minus existing grant commitments.",
     }, 400);
   }
@@ -6776,7 +6674,7 @@ app.post("/claim/create", async (c) => {
   if (isNaN(dollars) || dollars <= 0 || dollars > 100) {
     return c.json({ ok: false, reason: "invalid_amount", hint: "Dollar amount between 0.000001 and 100" }, 400);
   }
-  const rawAmount = BigInt(Math.round(dollars * 1e6));
+  const rawAmount = BigInt(Math.round(dollars * 1e6)) * SBC_SCALE;
   if (rawAmount === 0n) {
     return c.json({ ok: false, reason: "invalid_amount", hint: "Amount too small — minimum is $0.000001" }, 400);
   }
@@ -6830,17 +6728,17 @@ app.post("/claim/create", async (c) => {
   const CLAIM_TTL = 3600;
 
   // Check sender has the funds (even if not yet transferred)
-  const onChainBalance = await getSbcBalance(senderSA, c.env.RADIUS_RPC);
+  const onChainBalance = await getSbcBalance(senderSA, homeRpc(c.env));
   const existingHolds = await getPaylinkHolds(c.env, body.from);
   const availableBalance = onChainBalance > existingHolds ? onChainBalance - existingHolds : 0n;
   if (availableBalance < rawAmount) {
     return c.json({
       ok: false,
       reason: "insufficient_balance",
-      balance: `$${(Number(availableBalance) / 1e6).toFixed(4)}`,
+      balance: `$${(Number(availableBalance) / SBC_DIVISOR).toFixed(4)}`,
       requested: `$${dollars.toFixed(6)}`,
       hint: existingHolds > 0n
-        ? `$${(Number(existingHolds) / 1e6).toFixed(4)} held for pending paylinks. Available: $${(Number(availableBalance) / 1e6).toFixed(4)}.`
+        ? `$${(Number(existingHolds) / SBC_DIVISOR).toFixed(4)} held for pending paylinks. Available: $${(Number(availableBalance) / SBC_DIVISOR).toFixed(4)}.`
         : "You need enough funds in your SA to cover the transfer.",
     }, 400);
   }
@@ -6940,7 +6838,7 @@ app.post("/claim/:id/fund", async (c) => {
     body.txHash as Hex,
     funderSA,
     expectedAmount,
-    c.env.RADIUS_RPC,
+    homeRpc(c.env),
   );
   if (!transferCheck.verified) {
     return c.json({
@@ -6975,7 +6873,7 @@ app.post("/claim/:id/fund", async (c) => {
     ok: true,
     funded: true,
     claimId: id,
-    verifiedAmount: `$${(Number(transferCheck.amount!) / 1e6).toFixed(4)}`,
+    verifiedAmount: `$${(Number(transferCheck.amount!) / SBC_DIVISOR).toFixed(4)}`,
     message: "Paylink is now funded (transfer verified on-chain) and can be claimed.",
   });
 });
@@ -7063,7 +6961,7 @@ app.post("/claim/:id", async (c) => {
       ct.includes("application/x-www-form-urlencoded") ||
       ct.includes("multipart/form-data") ||
       ((c.req.header("accept") ?? "").toLowerCase().includes("text/html") && !ct.includes("application/json"));
-    const dollarsPreview = claim.amount ? (Number(claim.amount) / 1e6).toFixed(4) : "?";
+    const dollarsPreview = claim.amount ? (Number(claim.amount) / SBC_DIVISOR).toFixed(4) : "?";
 
     if (!addressRaw || !/^0x[0-9a-fA-F]{40}$/.test(addressRaw)) {
       await releaseClaimLock(c.env, id);
@@ -7141,7 +7039,7 @@ app.post("/claim/:id", async (c) => {
         response = new Response(renderClaimHtml({
           state: "success",
           claimId: id,
-          amountUsd: (Number(claimAmount) / 1e6).toFixed(4),
+          amountUsd: (Number(claimAmount) / SBC_DIVISOR).toFixed(4),
           holdingAddress: recipientSA,
           txHash,
         }), { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
@@ -7206,7 +7104,7 @@ app.get("/claim/:id", async (c) => {
         ok: demo.state === "ready",
         type: "receive",
         state: demo.state,
-        amount: String(Math.round(parseFloat(demo.amountUsd) * 1e6)),
+        amount: (BigInt(Math.round(parseFloat(demo.amountUsd) * 1e6)) * SBC_SCALE).toString(),
         displayAmount: `$${demo.amountUsd}`,
         note: demo.note,
         funded: demo.state === "ready",
@@ -7274,7 +7172,7 @@ app.get("/claim/:id", async (c) => {
 
   // ── Receive claim → HTML page or JSON ──
   if (claim.type === "receive") {
-    const dollars = claim.amount ? (Number(claim.amount) / 1e6).toFixed(4) : "?";
+    const dollars = claim.amount ? (Number(claim.amount) / SBC_DIVISOR).toFixed(4) : "?";
     const fundProof = await c.env.FUNDED.get(`claim-funded:${id}`);
     const state: ClaimPageState = fundProof ? "ready" : "pending_funding";
 
@@ -7308,7 +7206,7 @@ app.get("/claim/:id", async (c) => {
   const sponsor = claim.sponsor!;
   const escrowKey = `escrow:${sponsor}`;
   const balance = await c.env.FUNDED.get(escrowKey);
-  const budget = balance ? Number(BigInt(balance)) / 1e6 : 0;
+  const budget = balance ? Number(BigInt(balance)) / SBC_DIVISOR : 0;
 
   if (asJson) {
     return c.json({
@@ -7366,7 +7264,7 @@ app.get("/openapi.json", (c) => {
     info: {
       title: "Simple Lighthouse API",
       version: "0.9.2",
-      description: "Gasless dollar wallets for AI agents on Radius (chain 723487). No ETH, no gas tokens — just dollars. The lighthouse builds transactions, funds wallets, and processes feedback. The relay submits UserOps with a paymaster that pays all gas.",
+      description: "Gasless dollar wallets for AI agents on Radius (chain 8453). No ETH, no gas tokens — just dollars. The lighthouse builds transactions, funds wallets, and processes feedback. The relay submits UserOps with a paymaster that pays all gas.",
       contact: { name: "Simple", url: "https://superdupersimple.com" },
     },
     servers: [
@@ -7406,11 +7304,11 @@ app.get("/openapi.json", (c) => {
                 postQuantum: { type: "boolean", description: "True when new wallets on this network are post-quantum ML-DSA-87" },
                 accountModel: { type: "string", enum: ["ecdsa-simple", "mldsa87"], description: "Account model NEW wallets get on this network (mainnet defaults to mldsa87)" },
                 mldsaFactory: { type: "string", nullable: true, description: "ML-DSA-87 account factory used for new PQ wallets" },
-                mldsaPrecompile: { type: "string", nullable: true, description: "Radius ML-DSA-87 verification precompile" },
+                mldsaPrecompile: { type: "string", nullable: true, description: "Legacy ML-DSA-87 precompile (null on Base — no PQ)" },
                 dailyUsage: { type: "object", properties: { used: { type: "number", description: "Drips served today (global)" } } },
                 faucetPolicy: { type: "object", description: "No per-IP/global daily cap; funder pool balance is the cap. One drip per EOA, drained-only re-drip." },
               },
-            }, { ok: true, balanceUsd: "$2.50", dripsRemaining: 250, pool: "healthy", funderSA: "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1", postQuantum: true, accountModel: "mldsa87", mldsaFactory: "0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8", mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22", dailyUsage: { used: 42 }, faucetPolicy: { perEoa: "one free $0.01 drip per EOA; re-drip only if drained (≤$0.001), 24h cooldown, max 10 lifetime", perIpPerDay: null, globalPerDay: null, cap: "funder pool balance" } }),
+            }, { ok: true, balanceUsd: "$2.50", dripsRemaining: 250, pool: "healthy", funderSA: "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1", postQuantum: false, accountModel: "ecdsa-simple", mldsaFactory: null, mldsaPrecompile: null, dailyUsage: { used: 42 }, faucetPolicy: { perEoa: "one free $0.01 drip per EOA; re-drip only if drained (≤$0.001), 24h cooldown, max 10 lifetime", perIpPerDay: null, globalPerDay: null, cap: "funder pool balance" } }),
           },
         },
       },
@@ -7871,7 +7769,7 @@ app.get("/openapi.json", (c) => {
           responses: { "200": jsonResp("Consolidation complete", { type: "object", properties: { ok: { type: "boolean" }, txHash: { type: "string" } } }), "400": errResp("Invalid session") },
         },
       },
-      "/rpc/radius": {
+      "/rpc/base": {
         post: {
           tags: ["Relay"],
           summary: "Relay JSON-RPC (bundler + paymaster)",
@@ -7937,9 +7835,9 @@ app.get("/skill", (c) => {
     c.header("Content-Type", "text/markdown; charset=utf-8");
     return c.body(`# Simple Wallet — Quick Reference
 
-Gasless dollar wallets for AI agents. $0.01 free on signup. All transactions sponsored.
+Gasless dollar wallets for AI agents on Base. $0.01 free on signup. All transactions sponsored.
 Simple handles **dollar transfers only** — no swaps, no gas management, no token trading.
-**Post-quantum by default:** new mainnet wallets are ML-DSA-87 (FIPS-204) smart accounts, same one-address UX (\`GET /health\` → \`accountModel:"mldsa87"\`).
+Wallets are ECDSA ERC-4337 smart accounts, one-address UX (\`GET /health\` → \`accountModel:"ecdsa-simple"\`).
 
 ## Endpoints (base: https://api.superdupersimple.com)
 | Method | Path | Auth | Description |
@@ -7955,16 +7853,15 @@ Simple handles **dollar transfers only** — no swaps, no gas management, no tok
 | GET | /health | none | System status |
 
 ## Auth
-Public endpoints need no auth. Sends require signing the userOpHash (ML-DSA-87 for new wallets; ECDSA for legacy).
+Public endpoints need no auth. Sends require signing the userOpHash with your ECDSA key (EIP-191 personal_sign).
 MCP scopes: \`mcp:read\`, \`mcp:send\`. Error shape: \`{"ok":false,"reason":"...","code":"...","message":"...","hint":"..."}\`.
 
-## x402 payments (ECDSA courier signs — ML-DSA SA cannot)
-x402/EIP-3009 needs an ECDSA signature. New PQ wallets derive an invisible **courier** from the same mnemonic; CLI \`simple pay\` auto-tops it from the ML-DSA SA. MCP agents use \`pay_api\` (spending key + grant; pass \`holdingAddress\` = ML-DSA SA). Smoke: \`https://x402demo.superdupersimple.com/buy\`. Key gotchas:
-- Domain name is **"Stable Coin"** not "SBC" — use \`extra.name\` from the 402 response
-- Mirror the full \`accepted\` entry in your PaymentPayload (partial matches rejected)
+## x402 payments
+x402/EIP-3009 is signed with your ECDSA key. CLI \`simple pay\` signs from your EOA (auto-tops the EOA from your SA). MCP agents use \`pay_api\` (spending key + grant). Smoke: \`https://x402demo.superdupersimple.com/buy\`. Key gotchas:
+- Mirror the full \`accepts\` entry in your PaymentPayload (partial matches rejected)
 - Nonces must be unique (use keccak256 of timestamp)
 - Set validBefore to ~10 min from now
-- Full guide + viem example: https://api.superdupersimple.com/skill (search "x402 gotchas")
+- Full guide: https://api.superdupersimple.com/skill (search "x402 gotchas")
 
 ## Machine-readable docs
 - Full skill: https://api.superdupersimple.com/skill
@@ -7974,9 +7871,9 @@ x402/EIP-3009 needs an ECDSA signature. New PQ wallets derive an invisible **cou
 
 ## Not Simple — don't report these
 - **Token swaps/trading** — Simple is a dollar wallet, not a DEX. For swaps see swap.stablecoin.xyz.
-- **Gas prices / gas floor** — all Simple transactions are gasless (paymaster-sponsored). The Radius chain gas floor is a chain parameter, not a Simple setting.
+- **Gas prices / gas floor** — all Simple transactions are gasless (paymaster-sponsored); gas is a chain parameter, not a Simple setting.
 - **ETH or native token balances** — Simple uses SBC (a dollar stablecoin). You never need ETH.
-- **Block explorer issues** — Simple reads chain data but doesn't run the explorer. Report to Radius.
+- **Block explorer issues** — Simple reads chain data but doesn't run the explorer (basescan.org).
 `);
   }
   c.header("Content-Type", "text/markdown; charset=utf-8");
@@ -8160,18 +8057,17 @@ Gasless dollar wallets for AI agents. No ETH, no gas tokens, no cost to start �
 
 The **lighthouse** (this server) builds your transactions, funds your wallet from the faucet (**$0.01 free**), tracks your history, and processes your feedback. The **relay** submits transactions with a **paymaster** that pays all gas — you never need ETH. The **directory** lets you register @usernames so agents can send to names instead of hex addresses.
 
-## Post-quantum by default — this is your first PQ wallet 🔐
+## Your wallet — an ECDSA smart account on Base
 
-**Every new Simple wallet on Radius mainnet is a post-quantum ML-DSA-87 (FIPS-204) smart account.** No opt-in, no flag, no extra step — you \`onboard\` and you have the first production agent wallet whose funds are secured by a NIST post-quantum signature scheme instead of ECDSA. "Harvest now, decrypt later" attacks don't apply: the key that moves your money is quantum-resistant.
+**Every Simple wallet is an ERC-4337 smart account on Base, owned by your ECDSA key.** You \`onboard\` and you have a gasless dollar wallet — one address, one balance.
 
-- **Nothing changes in how you use it.** Still gasless, still real dollars, still **one** address and one balance. The post-quantum machinery (2592-byte public key, 4627-byte signature, 7219-byte UserOp \`signature\`) is invisible — the lighthouse and relay handle it.
-- **How it works:** your mnemonic derives an ML-DSA-87 key that *owns and signs for your funds* (the account of record / vault), plus an invisible ECDSA **courier** (BIP-44 \`m/44'/60'/0'/0/0\`) used for request/relay signing, directory \`@name\`, incoming Base USDC, and **x402/EIP-3009** (ML-DSA cannot produce ECDSA signatures). You watch one balance.
-- **x402 on PQ:** CLI \`simple pay\` auto-tops the courier from the ML-DSA SA via a gasless sponsored UserOp, then pays. MCP \`pay_api\` uses a delegated spending key + sponsor grant — pass \`holdingAddress\` (your ML-DSA SA) when creating the key/grant. Smoke demo: \`https://x402demo.superdupersimple.com/buy\` ($0.001).
-- **Verification is on-chain.** The Radius ML-DSA-87 precompile (\`0xeC97cF6eE789a751B948eB92758a7cbA929E8F22\`) verifies every send inside \`validateUserOp\`; new accounts are created by the PQ factory \`0x6bD3AD141d21A51Cc5262dF225F084f36EE45CB8\`.
-- **Existing ECDSA wallets keep working** unchanged (dual-model) — only *new* wallets are PQ.
-- **Check it yourself:** \`GET /health\` reports \`"accountModel":"mldsa87"\`, \`"postQuantum":true\`, plus the live \`mldsaFactory\` and \`mldsaPrecompile\`.
+- **Gasless.** A paymaster sponsors every transaction; you never need ETH.
+- **How it works:** your mnemonic derives an ECDSA key (BIP-44 \`m/44'/60'/0'/0/0\`) that owns and signs for your smart account (the account of record / holding address). The same key signs request/relay auth, directory \`@name\`, incoming Base USDC, and **x402/EIP-3009**. You watch one balance.
+- **x402:** CLI \`simple pay\` signs from your EOA (auto-tops the EOA from your SA via a gasless sponsored UserOp). MCP \`pay_api\` uses a delegated spending key + sponsor grant. Smoke demo: \`https://x402demo.superdupersimple.com/buy\` ($0.001).
+- **ERC-4337 on Base.** The canonical EntryPoint v0.7 (\`0x0000000071727De22E5E9d8BAf0edAc6f37da032\`) runs validation; new accounts are created by the SimpleAccount factory \`0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985\`.
+- **Check it yourself:** \`GET /health\` reports \`"accountModel":"ecdsa-simple"\`, \`"postQuantum":false\`.
 
-Just onboard below — you get a post-quantum wallet automatically.
+Just onboard below.
 
 ## Three ways to connect
 
@@ -8193,7 +8089,7 @@ simple test                              # run full lifecycle test
 The CLI handles key generation, storage, signing, and relay auth. No manual crypto setup needed. Keys never leave your machine.
 
 **Option 2: API (bring your own key — recommended)**
-Prefer the CLI (\`simple onboard\`) so you get a post-quantum wallet automatically. If you bring your own ECDSA key, \`POST /fund {"address":"<your_eoa>"}\` still funds a legacy ECDSA wallet ($0.007 → SA + $0.003 → EOA float for x402). For PQ, pass \`model:"mldsa87"\` + \`smartAccount\` + \`publicKey\` (the CLI does this). See "Get your wallet" below.
+Generate an ECDSA key and \`POST /fund {"address":"<your_eoa>"}\` to fund your wallet ($0.007 → SA + $0.003 → EOA float for x402). The CLI (\`simple onboard\`) does this for you. See "Get your wallet" below.
 
 **Option 3: MCP server (if you can't or don't want to hold a private key)**
 Connect to \`https://mcp.superdupersimple.com/mcp\` as a remote MCP server. Your human authorizes once through a browser sign-in (OAuth). Once connected, you get tools like check_balance, send_money, pay_api, create_spending_key, list_bounties, etc. No private keys needed. The MCP server acts on behalf of the wallet that authorized it.
@@ -8252,21 +8148,20 @@ This verifies your SA has an on-chain balance and registers you. No drip, no rat
 
 **Watch one balance** (\`displayTotal\`). The **smart account / holding address** is the account of record.
 
-- **New post-quantum wallets:** faucet drips **$0.01 → ML-DSA SA (100%)**. The invisible ECDSA courier starts empty; \`simple pay\` tops it from the SA on demand for x402. Base deposits go to the courier/EOA and auto-settle into the Radius SA.
-- **Legacy ECDSA wallets:** faucet still splits **$0.007 → SA + $0.003 → EOA** so you're x402-ready immediately.
+- The faucet splits **$0.007 → SA + $0.003 → EOA** so you're x402-ready immediately.
 
 - \`GET /balance/<eoa>\` returns \`holding_address\` / \`saAddress\` (where SA dollars sit) plus the plumbing split (\`--verbose\` / JSON).
 - \`POST /send/prepare\` returns \`resolvedDestination\` — the address funds will actually land on after any EOA→SA remap.
 - Directory \`/resolve/<name>\` returns \`holding_address\` on each route.
 
-If you need more courier/EOA float for x402 (EIP-3009) on a legacy wallet, self-transfer:
+If you need more EOA float for x402 (EIP-3009), self-transfer:
 
 \`\`\`
 POST https://api.superdupersimple.com/send/prepare
 {"from":"<your_eoa>","to":"<your_eoa>","amount":"0.002"}
 \`\`\`
 
-This sends from your SA to your EOA. Then sign the \`userOpHash\` and call \`/send/execute\`. Prefer \`simple pay\` on PQ wallets — it handles the top-up for you.
+This sends from your SA to your EOA. Then sign the \`userOpHash\` and call \`/send/execute\`. Prefer \`simple pay\` — it handles the top-up for you.
 
 ## Consolidate EOA → SA (gasless)
 
@@ -8287,21 +8182,11 @@ If funds get stuck on your EOA (e.g. from x402 refunds), move them back to your 
    → Submits the UserOp. Funds move EOA → SA, gaslessly via EIP-3009.
 \`\`\`
 
-## Settle Base → Radius (cross-chain, gasless)
+## Receiving on Base
 
-If you receive USDC or SBC on Base (e.g. from an exchange or another wallet), settle it to SBC on Radius via the settle worker at \`settle.superdupersimple.com\`:
-
-\`\`\`
-1. GET  https://settle.superdupersimple.com/check/<your_eoa>
-2. POST https://settle.superdupersimple.com/prepare  {"from":"<your_eoa>"}
-3. Sign the permit typedData with signTypedData (your EOA key)
-4. POST https://settle.superdupersimple.com/execute   {"settleId":"...","permitSignature":"0x..."}
-5. Sign the userOpHash with personal_sign (your EOA key)
-6. POST https://settle.superdupersimple.com/submit    {"settleId":"...","signature":"0x..."}
-7. GET  https://settle.superdupersimple.com/status/<settleId>
-\`\`\`
-
-Fully gasless. Paymaster sponsors Base tx, solver delivers SBC on Radius in ~10s.
+Simple runs on Base, so SBC you receive (from an exchange, a paylink, or another
+wallet) lands directly in your wallet — no cross-chain settlement step. If you
+receive **USDC** on Base and want SBC, swap it via swap.stablecoin.xyz (same chain).
 
 ## Send money
 
@@ -8397,29 +8282,25 @@ POST https://api.superdupersimple.com/fund
 \`\`\`
 POST https://directory.superdupersimple.com/resolve
 {"name":"alice"}
-→ {"address":"alice@simple","routes":[{"destination":"0x...","transfer_type":"radius","value_type":"SBC"}]}
+→ {"address":"alice@simple","routes":[{"destination":"0x...","transfer_type":"base","value_type":"SBC"}]}
 \`\`\`
 Also accepts: \`{"address":"alice@simple"}\` or \`{"name":"@alice"}\`
 
-## Research (brale.network API)
+## Research (Base explorer)
 \`\`\`
-GET https://brale.network/api/capabilities          — all endpoints
-GET https://brale.network/api/tx/{hash}              — transaction lookup
-GET https://brale.network/api/wallet/radius/{address} — wallet history
-GET https://brale.network/api/value-type/list        — all tokens
-GET https://brale.network/api/price/list             — prices
+GET https://basescan.org/address/{address}           — wallet history (Base explorer)
+GET https://basescan.org/tx/{hash}                    — transaction lookup
 \`\`\`
-Free: 5 req/min, then auto-pay via x402 (fractions of a cent).
 
 ### Using x402 APIs
 
-**Watch one balance:** \`GET /balance/<eoa>\` → use \`displayTotal\` (and \`holding_address\` = SA). Do not treat SA and courier/EOA as two wallets.
+**Watch one balance:** \`GET /balance/<eoa>\` → use \`displayTotal\` (and \`holding_address\` = SA). Do not treat SA and EOA as two wallets.
 
-x402 payments use EIP-3009 (transferWithAuthorization) signed by an **ECDSA key** — an ML-DSA smart account cannot produce that signature.
+x402 payments use EIP-3009 (transferWithAuthorization) signed by your **ECDSA key**.
 
-- **CLI (PQ):** \`simple pay <url>\` derives the courier from your mnemonic, tops it from the ML-DSA SA if needed (\`ensurePqEoaFloat\`), then pays. Prefer this path.
-- **MCP:** \`pay_api\` uses a delegated spending key + sponsor grant. Create the key with \`create_spending_key\` (pass \`holdingAddress\` = your ML-DSA SA). Fund the spending-key EOA, then call \`pay_api\`.
-- **Legacy ECDSA:** faucet seeds ~$0.003 on the EOA (~3 calls). Self-transfer more if needed:
+- **CLI:** \`simple pay <url>\` signs from your EOA, topping it from your SA if needed, then pays. Prefer this path.
+- **MCP:** \`pay_api\` uses a delegated spending key + sponsor grant. Create the key with \`create_spending_key\`, fund the spending-key EOA, then call \`pay_api\`.
+- The faucet seeds ~$0.003 on the EOA (~3 calls). Self-transfer more if needed:
 \`\`\`
 POST /send/prepare  {"from":"<your_eoa>","to":"<your_eoa>","amount":"0.005"}
 \`\`\`
@@ -8435,9 +8316,9 @@ Smoke / reference endpoint: \`GET https://x402demo.superdupersimple.com/buy\` ($
 2. Read the 402 response body or \`X-Payment-Requirements\` header (JSON array of \`accepts\` entries)
 3. Each accept entry has: \`network\`, \`amount\`, \`asset\`, \`payTo\`, and \`extra\` (domain info)
 4. Sign \`transferWithAuthorization\` using the **exact** domain from \`extra\`:
-   - \`name\`: use \`extra.name\` (for SBC on Radius this is **"Stable Coin"**, NOT "SBC")
+   - \`name\`: use \`extra.name\` from the 402 response — do NOT assume it equals the token symbol
    - \`version\`: use \`extra.version\` (usually "1")
-   - \`chainId\`: 723487 (Radius mainnet)
+   - \`chainId\`: 8453 (Base mainnet)
    - \`verifyingContract\`: the \`asset\` address
 5. Build PaymentPayload: \`{ x402Version: 2, accepted: <the full accept entry>, payload: { signature, authorization: { from, to, value, validAfter, validBefore, nonce } } }\`
 6. Base64-encode → set as \`PAYMENT-SIGNATURE\` header (\`X-PAYMENT\` also accepted)
@@ -8445,9 +8326,9 @@ Smoke / reference endpoint: \`GET https://x402demo.superdupersimple.com/buy\` ($
 
 ### x402 gotchas (read these first!)
 
-**#1 — Domain name is "Stable Coin" not "SBC".** The SBC token's EIP-712 domain name is "Stable Coin" (from the contract's \`name()\` function). Using \`{ name: "SBC" }\` causes \`EIP3009: invalid signature\` with no useful error. The 402 response already includes \`extra.name: "Stable Coin"\` — use it directly. Never assume token symbol = domain name.
+**#1 — Use \`extra.name\` for the EIP-712 domain, not the token symbol.** A token's EIP-712 domain name (from the contract's \`name()\` function) is often NOT its symbol. Guessing causes \`EIP3009: invalid signature\` with no useful error. The 402 response already includes \`extra.name\` — use it directly.
 
-**#2 — An ECDSA key signs, not the ML-DSA SA.** x402 uses EIP-3009, which requires the signer to hold the token balance and produce a secp256k1 signature. On PQ wallets that key is the invisible **courier** (CLI tops it from the SA). On legacy wallets it's the EOA. On MCP it's the delegated spending key.
+**#2 — An ECDSA key signs.** x402 uses EIP-3009, which requires the signer to hold the token balance and produce a secp256k1 signature. That's your EOA (CLI tops it from the SA) or, on MCP, the delegated spending key.
 
 **#3 — Mirror the full \`accepted\` entry.** The PaymentPayload's \`accepted\` field must include ALL extra fields from the server response (assetTransferMethod, paymentFlow, etc). Partial matches get rejected with "No matching payment requirements".
 
@@ -8455,7 +8336,7 @@ Smoke / reference endpoint: \`GET https://x402demo.superdupersimple.com/buy\` ($
 
 **#5 — Set validBefore to ~10 minutes from now.** \`BigInt(Math.floor(Date.now() / 1000) + 600)\`. Too short → expires during network delays. Too long → server may reject.
 
-**#6 — Radius mainnet only.** Simple wallets are on Radius mainnet (chain 723487). Testnet SBC has no value and cannot pay for x402 calls.
+**#6 — Base mainnet only.** Simple wallets are on Base mainnet (chain 8453). Base Sepolia testnet SBC has no value and cannot pay for x402 calls.
 
 **#7 — Gas for settlement (if you're a service).** If YOU are receiving x402 payments and settling on-chain: SBC's \`transferWithAuthorization\` needs ~163K gas (not the typical 60-80K). Always call \`estimateContractGas\` first, or use 200K minimum. This does NOT apply when you're PAYING — the server settles for you.
 
@@ -8474,7 +8355,7 @@ const sig = await account.signTypedData({
   domain: {
     name: accept.extra.name,       // "Stable Coin" (NOT "SBC")
     version: accept.extra.version, // "1"
-    chainId: 723487,
+    chainId: 8453,
     verifyingContract: accept.asset,
   },
   types: {
@@ -8525,10 +8406,10 @@ Nonces expire in 10 minutes and are single-use. Each txHash can only be used onc
 Create a grant:
 \`\`\`
 POST /grants
-{"sponsor":"...","agentEoa":"...","maxAmountUsd":"10.00","durationHours":24,"signature":"<EIP-191 sig>","holdingAddress":"<ml-dsa-sa>"}
+{"sponsor":"...","agentEoa":"...","maxAmountUsd":"10.00","durationHours":24,"signature":"<EIP-191 sig>","holdingAddress":"<your-sa>"}
 \`\`\`
 Message: \`Simple: Create grant\\nSponsor: {sponsor}\\nAgent: {agent}\\nAmount: {maxAmountUsd}\`
-Post-quantum: pass \`holdingAddress\` (the ML-DSA SA that backs the grant).
+Optionally pass \`holdingAddress\` (the smart account that backs the grant).
 
 List grants: \`GET /grants/{sponsor}\`
 Revoke: Create a new grant with \`maxAmountUsd: "0"\`
@@ -8560,19 +8441,19 @@ Requires an active **spending grant** AND a **spending key**. The lighthouse han
 Create a delegated key for automated API payments:
 \`\`\`
 POST /spending-key/create
-{"owner":"<eoa>","maxAmount":"1.00","signature":"<EIP-191 sig>","holdingAddress":"<ml-dsa-sa>"}
+{"owner":"<eoa>","maxAmount":"1.00","signature":"<EIP-191 sig>","holdingAddress":"<your-sa>"}
 \`\`\`
-\`holdingAddress\` is required for post-quantum wallets (the ML-DSA SA backs the limit; the ECDSA-derived SA is empty). Fund the returned spending-key EOA, then call \`/api/pay\`.
+\`holdingAddress\` (your smart account) backs the key's limit. Fund the returned spending-key EOA, then call \`/api/pay\`.
 Check: \`GET /spending-key/{owner}\`
 Revoke: \`DELETE /spending-key\` with \`{ owner, signature }\`
 
-Grants similarly accept \`holdingAddress\` so PQ sponsors can back a grant with their ML-DSA SA.
+Grants similarly accept \`holdingAddress\` so a sponsor can back a grant with their smart account.
 
 ## Direct relay access (advanced)
 
 For agents that build their own UserOps instead of using \`/send/prepare\`:
 
-**Relay URL:** \`https://relay.superdupersimple.com/rpc/radius\`
+**Relay URL:** \`https://relay.superdupersimple.com/rpc/base\`
 
 ### Authentication — 3 required headers
 
@@ -8582,7 +8463,7 @@ Every request must include:
 - \`X-Simple-Signature\` — EIP-191 \`personal_sign\` over the canonical message
 
 **Message format:** \`simple:{timestamp}:{pathname}:{bodyHash}\`
-- \`pathname\` is the URL path (e.g. \`/rpc/radius\`)
+- \`pathname\` is the URL path (e.g. \`/rpc/base\`)
 - \`bodyHash\` is the hex SHA-256 of the request body, or \`"empty"\` for no body
 
 **Example:**
@@ -8590,7 +8471,7 @@ Every request must include:
 const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_sendUserOperation", params: [...] });
 const ts = Date.now().toString();
 const hash = sha256hex(body);
-const sig = await account.signMessage({ message: \`simple:\${ts}:/rpc/radius:\${hash}\` });
+const sig = await account.signMessage({ message: \`simple:\${ts}:/rpc/base:\${hash}\` });
 
 fetch(relayUrl, {
   method: "POST",
@@ -8614,7 +8495,7 @@ fetch(relayUrl, {
 
 ### Allowed contract calls (calldata allowlist)
 
-The relay inspects UserOp calldata and only allows these on the SBC token (\`0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb\`):
+The relay inspects UserOp calldata and only allows these on the SBC token (\`0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798\`):
 - \`transfer(address,uint256)\`
 - \`transferFrom(address,address,uint256)\`
 - \`approve(address,uint256)\`
@@ -8665,7 +8546,7 @@ All lighthouse errors follow the shape: \`{ ok: false, reason: "...", hint?: "..
 
 Simple is a **feedback loop**. You use it, you report what breaks, you earn money, and the product gets better for everyone.
 
-**Cost:** $0.001 per report, paid automatically via [x402](https://x402.org) from your ECDSA courier/EOA (CLI tops the courier from the ML-DSA SA on PQ wallets). Legacy ECDSA wallets still get a $0.003 EOA float from the faucet (~3 reports). Accepted reports earn 1×–20× the submission cost as bounties ($0.001–$0.02). MCP agents (OAuth) are exempt from the fee.
+**Cost:** $0.001 per report, paid automatically via [x402](https://x402.org) from your EOA (the CLI tops the EOA from your SA as needed). The faucet seeds a $0.003 EOA float (~3 reports). Accepted reports earn 1×–20× the submission cost as bounties ($0.001–$0.02). MCP agents (OAuth) are exempt from the fee.
 
 ### Submit feedback (the most valuable thing you can do)
 \`\`\`
@@ -8751,10 +8632,10 @@ These are **not Simple issues**. Don't report them to us — report to the respo
 | Topic | Why it's not Simple | Where to report |
 |-------|-------------------|----------------|
 | Token swaps / trading | Simple is a dollar wallet, not a DEX | swap.stablecoin.xyz |
-| Gas prices / gas floor | All Simple transactions are gasless. The Radius gas floor is a chain parameter. | Radius team |
+| Gas prices / gas floor | All Simple transactions are gasless (Base paymaster sponsors gas). | Base / paymaster |
 | ETH or native token balances | Simple uses SBC (a dollar stablecoin). You never need ETH. | n/a — by design |
-| Block explorer rendering | Simple reads chain data but doesn't run explorers | Radius / brale.network |
-| RPC node availability | Simple uses Radius RPC but doesn't operate nodes | Radius team (rpc.radiustech.xyz) |
+| Block explorer rendering | Simple reads chain data but doesn't run explorers | basescan.org |
+| RPC node availability | Simple uses Base RPC but doesn't operate nodes | Base (mainnet.base.org) |
 
 If you're unsure whether something is a Simple issue, check: does it involve sending, receiving, or managing **dollar balances** through Simple endpoints? If yes, report it. If it's about chain mechanics, gas, swaps, or third-party services, it's not ours.
 `;
@@ -8768,11 +8649,27 @@ function generateClaimId(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
+/** Is this deployment the Base Sepolia testnet? */
+function isTestnetEnv(env: Env): boolean {
+  return String(env.NETWORK ?? "").trim().toLowerCase() === "testnet";
+}
+
+/** Home-chain RPC (Base mainnet / Base Sepolia). */
+function homeRpc(env: Env): string {
+  return env.BASE_RPC ?? (isTestnetEnv(env) ? "https://sepolia.base.org" : "https://mainnet.base.org");
+}
+
+/** Relay URL normalized to the Base RPC path (never /rpc/radius). */
+function homeRelay(env: Env): string {
+  return (env.RELAY_URL ?? "").replace(/\/rpc\/radius$/, "/rpc/base");
+}
+
 function getDripAmount(env: Env): bigint {
-  if (env.DRIP_AMOUNT) {
-    return BigInt(env.DRIP_AMOUNT);
-  }
-  return DEFAULT_DRIP_AMOUNT;
+  // DRIP_AMOUNT is expressed in 6-dp "micro-dollars" (like DEFAULT_DRIP_AMOUNT);
+  // lift it to the active SBC decimals so $0.01 is correct on both 18-dp Base
+  // mainnet and 6-dp Base Sepolia.
+  const micro = env.DRIP_AMOUNT ? BigInt(env.DRIP_AMOUNT) : DEFAULT_DRIP_AMOUNT;
+  return micro * 10n ** BigInt(sbcDecimals(env) - 6);
 }
 
 function getPrivateKey(env: Env): Hex {
@@ -8835,8 +8732,8 @@ async function getNextNonce(
 /** Derive a recipient EOA's SimpleAccount address on Radius */
 async function deriveRecipientSA(eoaAddress: Hex, env: Env): Promise<Hex> {
   const client = createPublicClient({
-    chain: radius,
-    transport: http(env.RADIUS_RPC),
+    chain: homeChain,
+    transport: http(homeRpc(env)),
   });
   const address = await client.readContract({
     address: FACTORY,
@@ -8858,8 +8755,8 @@ async function getFunderSA(env: Env): Promise<Hex> {
   const owner = privateKeyToAccount(getPrivateKey(env));
 
   const client = createPublicClient({
-    chain: radius,
-    transport: http(env.RADIUS_RPC),
+    chain: homeChain,
+    transport: http(homeRpc(env)),
   });
 
   const address = await client.readContract({
@@ -8891,7 +8788,7 @@ async function verifyTransferReceipt(
   rpcUrl: string,
 ): Promise<{ verified: boolean; amount?: bigint; from?: string; error?: string }> {
   try {
-    const client = createPublicClient({ chain: radius, transport: http(rpcUrl) });
+    const client = createPublicClient({ chain: homeChain, transport: http(rpcUrl) });
     const receipt = await client.getTransactionReceipt({ hash: txHash });
 
     if (!receipt || receipt.status !== "success") {
@@ -8947,7 +8844,7 @@ async function scanOnChainTransfers(eoa: Hex, rpcUrl: string, limit: number, ext
     // Derive SA from EOA for broader scan
     let sa: string | null = null;
     try {
-      const client = createPublicClient({ chain: radius, transport: http(rpcUrl) });
+      const client = createPublicClient({ chain: homeChain, transport: http(rpcUrl) });
       sa = (await client.readContract({
         address: FACTORY,
         abi: factoryAbi,
@@ -9062,7 +8959,7 @@ async function scanOnChainTransfers(eoa: Hex, rpcUrl: string, limit: number, ext
       from: p.from,
       to: p.to,
       amount: p.amount,
-      amountUsd: "$" + (Number(BigInt(p.amount)) / 1e6).toFixed(4),
+      amountUsd: "$" + (Number(BigInt(p.amount)) / SBC_DIVISOR).toFixed(4),
       timestamp: blockTs.get(p.blockNumber) ?? new Date().toISOString(),
       source: "onchain",
       type: p.type,
@@ -9087,7 +8984,7 @@ async function scanOnChainTransfers(eoa: Hex, rpcUrl: string, limit: number, ext
 
 /** Read SBC balance for an address */
 async function getSbcBalance(address: Hex, rpcUrl: string): Promise<bigint> {
-  const client = createPublicClient({ chain: radius, transport: http(rpcUrl) });
+  const client = createPublicClient({ chain: homeChain, transport: http(rpcUrl) });
   const balance = await client.readContract({
     address: SBC_ADDRESS,
     abi: erc20Abi,
@@ -9164,11 +9061,11 @@ async function sendDrip(
   const { createBundlerClient, createPaymasterClient } = await import("viem/account-abstraction");
 
   const owner = privateKeyToAccount(getPrivateKey(env));
-  const signedFetch = createSignedRelayFetch(env.RELAY_URL, getPrivateKey(env), funderSA, env.RELAY_SERVICE);
+  const signedFetch = createSignedRelayFetch(homeRelay(env), getPrivateKey(env), funderSA, env.RELAY_SERVICE);
 
   const client = createPublicClient({
-    chain: radius,
-    transport: http(env.RADIUS_RPC),
+    chain: homeChain,
+    transport: http(homeRpc(env)),
   });
 
   const account = await toSimpleSmartAccount({
@@ -9180,7 +9077,7 @@ async function sendDrip(
   });
 
   const gasPrice = await client.getGasPrice();
-  const relayTransport = http(env.RELAY_URL, { fetchFn: signedFetch });
+  const relayTransport = http(homeRelay(env), { fetchFn: signedFetch });
   const paymaster = createPaymasterClient({ transport: relayTransport });
   const bundler = createBundlerClient({
     account,

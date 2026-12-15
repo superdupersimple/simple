@@ -15,7 +15,10 @@ export const radius = defineChain({
 export const CHAINS = {
   radius: {
     chain: radius,
-    isHome: true,
+    // Radius is no longer the home chain. It is retained only so the one-way
+    // evacuation tooling (Radius SBC -> Base) can still derive legacy accounts
+    // and read historical balances. Nothing routes TO Radius (see radius-block).
+    isHome: false,
     sbc: {
       address: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb" as const,
       decimals: 6,
@@ -32,7 +35,7 @@ export const CHAINS = {
   },
   base: {
     chain: base,
-    isHome: false,
+    isHome: true,
     sbc: {
       address: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798" as const,
       decimals: 18,
@@ -42,14 +45,18 @@ export const CHAINS = {
       decimals: 6,
     },
     entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032" as const,
-    accountType: "kernel" as const,
+    // The account of record on Base is a SimpleAccount (canonical EntryPoint
+    // v0.7, permissionless factory). SBC on Base is the single display balance.
+    simpleAccountFactory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985" as const,
+    accountType: "simple" as const,
     legacyGas: false,
   },
 } as const;
 
 export type ChainKey = keyof typeof CHAINS;
 
-export const HOME_CHAIN = CHAINS.radius;
+/** Home chain = Base. The displayed dollar balance is SBC on Base. */
+export const HOME_CHAIN = CHAINS.base;
 
 // Supported receive assets per chain (what users can send to the wallet)
 export const RECEIVE_ASSETS = {

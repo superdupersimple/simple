@@ -15,7 +15,6 @@
     "dev": "pnpm --filter extension dev",
     "build": "pnpm --filter extension build",
     "test": "vitest",
-    "e2e:testnet": "tsx scripts/e2e-testnet.mjs",
     "prepare": "husky",
     "verify:formal": "bash verification/check.sh"
   },
@@ -24,7 +23,5 @@
     "viem": "^2.55.0",
     "vitest": "^5.1.1"
   },
-  "dependencies": {
-    "radius-sdk": "^0.8.0"
-  }
+  "dependencies": {}
 }

@@ -48,7 +48,7 @@ export interface BudgetDeps {
   fetch: typeof globalThis.fetch;
   /** Lighthouse base URL */
   lighthouseUrl: string;
-  /** Relay URL for Radius chain */
+  /** Relay URL for the Base chain */
   relayUrl: string;
 }
 

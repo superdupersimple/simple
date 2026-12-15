@@ -13,21 +13,9 @@
 import { parseArgs } from "node:util";
 import { LIGHTHOUSE_URL, DIRECTORY_URL } from "@s-i-m-p-l-e/agent";
 import { privateKeyToAccount } from "viem/accounts";
-import { encodeFunctionData, erc20Abi, getAddress } from "viem";
 import { resolveStore, loadCredentials } from "../store.js";
-import { loadPqWallet } from "../pq-store.js";
-import { resolveCliNetwork } from "../network.js";
-import {
-  walletFromPqKeys,
-  sendPqSbc,
-  pqSendSponsored,
-  deriveAuthKey,
-  resolveTestnetSubmitterKey,
-  RADIUS_MAINNET,
-  RADIUS_TESTNET,
-} from "../pq/index.js";
 import { onboard } from "./onboard.js";
-import type { Hex, Address } from "viem";
+import type { Hex } from "viem";
 
 interface StepResult {
   step: number;
@@ -80,42 +68,35 @@ export async function test(args: string[]): Promise<void> {
   const json = !!values.json;
   const noReport = !!values["no-report"];
 
-  const net = resolveCliNetwork(args);
   const results: StepResult[] = [];
   let creds = loadCredentials(store);
-  let pq = loadPqWallet(store);
 
   if (!json) {
     console.log("🧪 Simple Agent Lifecycle Test\n");
     console.log("─".repeat(60));
   }
 
-  // Step 1: Onboard. Mainnet now onboards a post-quantum (ML-DSA-87) wallet by
-  // default; the lifecycle supports both models (PQ SA or ECDSA EOA).
+  // Step 1: Onboard — generates an ECDSA SimpleAccount wallet on Base.
   let t0 = Date.now();
-  if (!creds && !pq) {
+  if (!creds) {
     if (!json) console.log("\n1️⃣  Onboard — generating wallet...");
     // Run onboard as a sub-step: in --json mode onboard's succeed() would
     // process.exit(0) and kill the whole test after step 1 (#84). exit:false
     // keeps it silent and non-exiting so steps 2–8 run.
     await onboard(args, { exit: false });
     creds = loadCredentials(store);
-    pq = loadPqWallet(store);
   } else if (!json) {
     console.log("\n1️⃣  Onboard — wallet exists");
   }
 
-  // Unified identity: a post-quantum wallet is identified by its ML-DSA SA; an
-  // ECDSA wallet by its EOA. `agentAddr` is what the lighthouse keys on.
-  const model: "mldsa87" | "ecdsa" = pq ? "mldsa87" : "ecdsa";
-  const agentAddr = pq ? pq.smartAccount : creds?.eoa;
+  // The lighthouse keys on the wallet's EOA.
+  const model = "ecdsa";
+  const agentAddr = creds?.eoa;
   results.push({
     step: 1,
     name: "Onboard",
     ok: !!agentAddr,
-    detail: agentAddr
-      ? (pq ? `SA: ${agentAddr.slice(0, 12)}... (PQ)` : `EOA: ${agentAddr.slice(0, 12)}...`)
-      : "failed",
+    detail: agentAddr ? `EOA: ${agentAddr.slice(0, 12)}...` : "failed",
     ms: Date.now() - t0,
   });
 
@@ -170,61 +151,34 @@ export async function test(args: string[]): Promise<void> {
   }
 
   // Step 4: Send ($0.001 to lighthouse funder — safe recipient).
-  // PQ wallets sign the ML-DSA userOp (gasless sponsored on mainnet; self
-  // handleOps on testnet). ECDSA wallets use /send/prepare → sign → /send/execute.
+  // ECDSA wallets use /send/prepare → sign → /send/execute.
   const FUNDER_SA = "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1";
   t0 = Date.now();
   if (!json) console.log("\n4️⃣  Send $0.001...");
   let sendTx: string | null = null;
   try {
-    if (pq) {
-      const radiusNet = net.name === "testnet" ? RADIUS_TESTNET : RADIUS_MAINNET;
-      const wallet = await walletFromPqKeys(pq.publicKeyHex, pq.secretKeyHex, { net: radiusNet });
-      const amountRaw = 1000n; // $0.001
-      if (radiusNet.realMoney) {
-        if (!pq.mnemonic) throw new Error("PQ wallet missing recovery phrase");
-        const authKey = deriveAuthKey(pq.mnemonic).privateKey;
-        const result = await pqSendSponsored({
-          net: radiusNet,
-          signer: { smartAccount: wallet.smartAccount, publicKey: wallet.publicKey, secretKey: wallet.secretKey },
-          authKey,
-          calls: [{
-            to: getAddress(radiusNet.sbc) as Address,
-            data: encodeFunctionData({ abi: erc20Abi, functionName: "transfer", args: [getAddress(FUNDER_SA), amountRaw] }),
-          }],
-        });
-        sendTx = result.txHash ?? result.userOpHash;
-      } else {
-        const submitterKey = await resolveTestnetSubmitterKey();
-        const result = await sendPqSbc({ wallet, to: getAddress(FUNDER_SA) as Address, amountRaw, submitterKey, net: radiusNet });
-        sendTx = result.txHash;
-      }
-      if (!json) console.log(`   ✅ ${sendTx?.slice(0, 18)} (ML-DSA-87)`);
-      results.push({ step: 4, name: "Send", ok: !!sendTx, detail: sendTx?.slice(0, 18) ?? "no tx", ms: Date.now() - t0 });
-    } else {
-      // Use /send/prepare → sign → /send/execute (self-custody 2-step)
-      const prepRes = await fetch(`${LIGHTHOUSE_URL}/send/prepare`, {
+    // Use /send/prepare → sign → /send/execute (self-custody 2-step)
+    const prepRes = await fetch(`${LIGHTHOUSE_URL}/send/prepare`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ from: creds!.eoa, to: FUNDER_SA, amount: "0.001" }),
+    });
+    const prep = (await prepRes.json()) as { ok: boolean; sessionId?: string; userOpHash?: string; reason?: string };
+    if (prep.ok && prep.userOpHash) {
+      const account = privateKeyToAccount(creds!.privateKey as Hex);
+      const sig = await account.signMessage({ message: { raw: prep.userOpHash as Hex } });
+      const execRes = await fetch(`${LIGHTHOUSE_URL}/send/execute`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ from: creds!.eoa, to: FUNDER_SA, amount: "0.001" }),
+        body: JSON.stringify({ sessionId: prep.sessionId, signature: sig }),
       });
-      const prep = (await prepRes.json()) as { ok: boolean; sessionId?: string; userOpHash?: string; reason?: string };
-      if (prep.ok && prep.userOpHash) {
-        const account = privateKeyToAccount(creds!.privateKey as Hex);
-        const sig = await account.signMessage({ message: { raw: prep.userOpHash as Hex } });
-        const execRes = await fetch(`${LIGHTHOUSE_URL}/send/execute`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ sessionId: prep.sessionId, signature: sig }),
-        });
-        const exec = (await execRes.json()) as { ok: boolean; txHash?: string; reason?: string };
-        sendTx = exec.txHash ?? null;
-        if (!json) console.log(`   ${exec.ok ? "✅" : "❌"} ${sendTx?.slice(0, 18) ?? exec.reason ?? ""}`);
-        results.push({ step: 4, name: "Send", ok: exec.ok, detail: sendTx?.slice(0, 18) ?? "no tx", ms: Date.now() - t0 });
-      } else {
-        if (!json) console.log(`   ❌ ${prep.reason ?? "prepare failed"}`);
-        results.push({ step: 4, name: "Send", ok: false, detail: prep.reason ?? "failed", ms: Date.now() - t0 });
-      }
+      const exec = (await execRes.json()) as { ok: boolean; txHash?: string; reason?: string };
+      sendTx = exec.txHash ?? null;
+      if (!json) console.log(`   ${exec.ok ? "✅" : "❌"} ${sendTx?.slice(0, 18) ?? exec.reason ?? ""}`);
+      results.push({ step: 4, name: "Send", ok: exec.ok, detail: sendTx?.slice(0, 18) ?? "no tx", ms: Date.now() - t0 });
+    } else {
+      if (!json) console.log(`   ❌ ${prep.reason ?? "prepare failed"}`);
+      results.push({ step: 4, name: "Send", ok: false, detail: prep.reason ?? "failed", ms: Date.now() - t0 });
     }
   } catch (e) {
     results.push({ step: 4, name: "Send", ok: false, detail: (e as Error).message.slice(0, 40), ms: Date.now() - t0 });
@@ -282,17 +236,7 @@ export async function test(args: string[]): Promise<void> {
     try {
       const passed = results.filter((r) => r.ok).length;
       const total = results.length;
-      // PQ wallets have no ECDSA EOA to pay x402 — prove identity with an
-      // auth-key signature of the canonical message (free report path).
       const reportHeaders: Record<string, string> = { "Content-Type": "application/json" };
-      if (pq && net.realMoney && pq.mnemonic) {
-        try {
-          const auth = deriveAuthKey(pq.mnemonic);
-          const acct = privateKeyToAccount(auth.privateKey);
-          reportHeaders["X-Simple-Report-Sig"] = await acct.signMessage({ message: "Simple: Submit feedback" });
-          reportHeaders["X-Simple-Address"] = auth.address;
-        } catch { /* fall through — server may 402 (still treated as a pass) */ }
-      }
       const res = await fetch(`${LIGHTHOUSE_URL}/report`, {
         method: "POST",
         headers: reportHeaders,

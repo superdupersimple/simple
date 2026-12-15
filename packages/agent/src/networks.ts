@@ -5,12 +5,13 @@
  * on the workspace `@simple/core`). Mirrors `@simple/core`'s networks module so
  * agents get the same mainnet/testnet shape.
  *
- * - **mainnet** (default): Radius 723487, ECDSA SimpleAccounts, production
- *   `*.superdupersimple.com`. Existing behavior — unchanged.
- * - **testnet**: Radius 72344, post-quantum ML-DSA-87 smart accounts, the
+ * - **mainnet** (default): Base 8453, ECDSA SimpleAccounts, production
+ *   `*.superdupersimple.com`. SBC on Base (18 decimals) is the balance.
+ * - **testnet**: Base Sepolia 84532, ECDSA SimpleAccounts, the
  *   `*-test.superdupersimple.com` stack. Opt-in.
  *
- * Fail-closed to mainnet: unknown tokens never select testnet.
+ * Radius has been removed (it is being decommissioned). Fail-closed to mainnet:
+ * unknown tokens never select testnet.
  */
 import type { Hex } from "viem";
 
@@ -35,14 +36,14 @@ export interface AgentNetwork {
 
 export const MAINNET: AgentNetwork = {
   name: "mainnet",
-  chainId: 723487,
-  rpc: "https://rpc.radiustech.xyz",
-  relay: "https://relay.superdupersimple.com/rpc/radius",
+  chainId: 8453,
+  rpc: "https://mainnet.base.org",
+  relay: "https://relay.superdupersimple.com/rpc/base",
   lighthouse: "https://api.superdupersimple.com",
   directory: "https://directory.superdupersimple.com",
-  sbc: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
-  entryPoint: "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F",
-  factory: "0x7d8fB3E53d345601a02C3214e314f28668510b03",
+  sbc: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798",
+  entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
+  factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
   accountModel: "ecdsa-simple",
   realMoney: true,
   x402Network: "mainnet",
@@ -50,16 +51,15 @@ export const MAINNET: AgentNetwork = {
 
 export const TESTNET: AgentNetwork = {
   name: "testnet",
-  chainId: 72344,
-  rpc: "https://rpc.testnet.radiustech.xyz",
-  relay: "https://relay-test.superdupersimple.com/rpc/radius",
+  chainId: 84532,
+  rpc: "https://sepolia.base.org",
+  relay: "https://relay-test.superdupersimple.com/rpc/base",
   lighthouse: "https://api-test.superdupersimple.com",
   directory: "https://directory-test.superdupersimple.com",
-  sbc: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
+  sbc: "0xf9FB20B8E097904f0aB7d12e9DbeE88f2dcd0F16",
   entryPoint: "0x0000000071727De22E5E9d8BAf0edAc6f37da032",
-  factory: "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5",
-  mldsaPrecompile: "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22",
-  accountModel: "mldsa87",
+  factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985",
+  accountModel: "ecdsa-simple",
   realMoney: false,
   x402Network: "testnet",
 };
@@ -97,11 +97,9 @@ export function isPostQuantum(net: AgentNetwork): boolean {
 }
 
 export function networkLabel(net: AgentNetwork): string {
-  return net.name === "testnet"
-    ? "testnet (post-quantum · ML-DSA-87)"
-    : "mainnet (real money)";
+  return net.name === "testnet" ? "testnet (Base Sepolia)" : "mainnet (real money)";
 }
 
 export function networkBadge(net: AgentNetwork): string {
-  return net.name === "testnet" ? "[testnet · post-quantum]" : "[mainnet]";
+  return net.name === "testnet" ? "[testnet]" : "[mainnet]";
 }

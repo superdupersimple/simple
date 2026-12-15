@@ -29,13 +29,12 @@ binding = "RELAY_SERVICE"
 service = "simple-relay"
 
 [vars]
-RADIUS_RPC = "https://rpc.radiustech.xyz"
-RELAY_URL = "https://relay.superdupersimple.com/rpc/radius"
+# NOTE: settlement to Radius is decommissioned — this worker returns 410
+# (radius_disabled). Config retained only until the worker is removed.
+BASE_RPC = "https://mainnet.base.org"
+RELAY_URL = "https://relay.superdupersimple.com/rpc/base"
 
-# ── Testnet settle — `wrangler deploy --env test` ──
-# Base Sepolia → Radius 72344 via Brale swap testnet
-# (better-intents-ui-testnet.stablecoinxyz.workers.dev). NETWORK=testnet selects
-# Sepolia tokens + that swap host. Clients must pass radiusAddress (PQ SA).
+# ── Testnet settle (decommissioned) — `wrangler deploy --env test` ──
 [env.test]
 name = "simple-settle-test"
 routes = [
@@ -57,5 +56,5 @@ service = "simple-relay-test"
 
 [env.test.vars]
 NETWORK = "testnet"
-RADIUS_RPC = "https://rpc.testnet.radiustech.xyz"
-RELAY_URL = "https://relay-test.superdupersimple.com/rpc/radius"
+BASE_RPC = "https://sepolia.base.org"
+RELAY_URL = "https://relay-test.superdupersimple.com/rpc/base"
