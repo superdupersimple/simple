@@ -36,11 +36,8 @@ importers:
 
   packages/cli:
     dependencies:
-      '@noble/post-quantum':
-        specifier: ^0.4.1
-        version: 0.4.1
       '@s-i-m-p-l-e/agent':
-        specifier: workspace:*
+        specifier: workspace:^
         version: link:../agent
       '@x402/core':
         specifier: ^2.32.0

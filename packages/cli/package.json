@@ -1,6 +1,6 @@
 {
   "name": "@s-i-m-p-l-e/cli",
-  "version": "0.9.20",
+  "version": "0.9.21",
   "description": "CLI for Simple — gasless dollar wallets for AI agents on Base",
   "repository": {
     "type": "git",
@@ -32,8 +32,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@noble/post-quantum": "^0.4.1",
-    "@s-i-m-p-l-e/agent": "workspace:*",
+    "@s-i-m-p-l-e/agent": "workspace:^",
     "@x402/core": "^2.32.0",
     "@x402/evm": "^2.32.0",
     "permissionless": "^0.3.7",

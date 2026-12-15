@@ -1,6 +1,6 @@
 {
   "name": "@s-i-m-p-l-e/agent",
-  "version": "0.9.2",
+  "version": "0.9.3",
   "description": "SDK for AI agents using Simple wallets on Base",
   "repository": {
     "type": "git",

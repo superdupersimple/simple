@@ -14,7 +14,8 @@
   "scripts": {
     "dev": "pnpm --filter extension dev",
     "build": "pnpm --filter extension build",
-    "test": "vitest",
+    "test": "pnpm --filter @s-i-m-p-l-e/agent build && vitest",
+    "build:agent": "pnpm --filter @s-i-m-p-l-e/agent build",
     "prepare": "husky",
     "verify:formal": "bash verification/check.sh"
   },
