@@ -13,12 +13,11 @@ routes = [
 # ALLOW_LOCALHOST is intentionally NOT set in production (dev only)
 
 [vars]
-RADIUS_RPC = "https://rpc.radiustech.xyz"
+BASE_RPC = "https://base-rpc.publicnode.com"
 AA_BASE_URL = "https://api.aa.stablecoin.xyz/rpc/v1"
 
-# ── Testnet relay (post-quantum) — `wrangler deploy --env test` ──
-# Additive. Until a public Radius testnet bundler accepts ~7KB ML-DSA sigs, the
-# lighthouse self-submits handleOps; this relay env mirrors config for RPC proxy.
+# ── Testnet relay (Base Sepolia) — `wrangler deploy --env test` ──
+# Additive; mirrors config for the RPC proxy on Base Sepolia.
 # Set testnet secrets separately: `wrangler secret put SBC_API_KEY --env test`
 [env.test]
 name = "simple-relay-test"
@@ -28,5 +27,5 @@ routes = [
 
 [env.test.vars]
 NETWORK = "testnet"
-RADIUS_RPC = "https://rpc.testnet.radiustech.xyz"
+BASE_RPC = "https://sepolia.base.org"
 AA_BASE_URL = "https://api.aa.stablecoin.xyz/rpc/v1"

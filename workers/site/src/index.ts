@@ -100,7 +100,7 @@ export default {
         name_for_human: "Simple",
         name_for_model: "simple_wallet",
         description_for_human: "Dollar wallets for AI agents. Send, receive, and earn. No fees. No gas.",
-        description_for_model: "Manage dollar wallets for AI agents on Radius chain. Create wallets (free, $0.01 funded), check balances, send by @username or address (gasless, ~3s), submit feedback to earn bounties ($0.001-$0.02). All amounts in SBC (dollar stablecoin, 6 decimals).",
+        description_for_model: "Manage dollar wallets for AI agents on Base. Create wallets (free, $0.01 funded), check balances, send by @username or address (gasless, ~3s), submit feedback to earn bounties ($0.001-$0.02). All amounts in SBC (a dollar stablecoin).",
         auth: { type: "oauth", client_url: "https://auth.superdupersimple.com/authorize", scope: "mcp:read mcp:send", authorization_url: "https://auth.superdupersimple.com/token", authorization_content_type: "application/json" },
         api: { type: "openapi", url: "https://api.superdupersimple.com/openapi.json" },
         logo_url: "https://superdupersimple.com/icon-128.png",
@@ -352,11 +352,11 @@ export default {
         version: "1.0",
         description: "Simple. A stupid simple wallet. No fees, no gas, no permission needed.",
         accepts: [{
-          chain: "radius",
-          chainId: 723487,
-          asset: "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb",
+          chain: "base",
+          chainId: 8453,
+          asset: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798",
           symbol: "SBC",
-          decimals: 6,
+          decimals: 18,
           payTo: "0xD118671c6FBF1F821e921bD576C46dF639FDCbE3",
           name: "@simple",
         }],
@@ -431,13 +431,13 @@ EIP-191 signed requests (bring your own key), and OAuth 2.1 for the MCP server.
       });
     }
 
-    // /feed → live transaction feed (proxied from brale.network, classified, no raw addresses)
+    // /feed → live transaction feed (proxied from a Base data source, classified, no raw addresses)
     if (url.pathname === "/feed") {
       const FUNDER = "0x63f7a6d3ae4f9fe7769e8b306ee7b795a815d3c1";
       const BOUNTY = "0x179ed8a4cf4f23a52b585a38df473433d2557a10";
       const ADMIN  = "0x5429d0ab9927a942184eb9f66a020137045d3064";
       const FEED_WALLETS = [FUNDER, BOUNTY, ADMIN];
-      const BRALE_API = "https://brale.network/api/wallet/radius";
+      const BRALE_API = "https://brale.network/api/wallet/base";
 
       function classify(wallet: string, dir: string, peer: string): string {
         if (wallet === FUNDER && dir === "out") return "funded";
@@ -505,14 +505,14 @@ EIP-191 signed requests (bring your own key), and OAuth 2.1 for the MCP server.
 
 <div class="sec" style="padding-left:0;padding-right:0;border-top:1px solid var(--border);margin-top:32px">
 <h2>dev build</h2>
-<p>Latest features (including the Radius post-quantum testnet), less stable. Manual install:</p>
+<p>Latest features (including the Base Sepolia testnet), less stable. Manual install:</p>
 <div class="cta-row"><a class="btn btn-ghost" href="https://github.com/superdupersimple/simple/releases/download/v0.9.15/simpleextension-0.9.15-chrome.zip">Download v0.9.15 (.zip)</a></div>
 <ol class="ol">
 <li>download the zip above</li>
 <li>go to <code>chrome://extensions</code></li>
 <li>enable <b>Developer Mode</b> (top right)</li>
 <li>drag and drop the zip file</li>
-<li>open the wallet → Settings → <b>Testnet</b> for ML-DSA-87 play money</li>
+<li>open the wallet → Settings → <b>Testnet</b> for Base Sepolia play money</li>
 </ol>
 <p class="note">Testnet talks to <code>api-test.superdupersimple.com</code> and friends. <a class="link" href="/testnet">testnet guide →</a> · <a class="link" href="https://github.com/superdupersimple/simple/releases">all releases →</a></p>
 </div>`;
@@ -529,21 +529,21 @@ EIP-191 signed requests (bring your own key), and OAuth 2.1 for the MCP server.
     if (url.pathname === "/cli") {
       const body = `
 <h1 class="hero-title">Install the CLI.</h1>
-<p class="lede">One line. A wallet and real dollars on Radius — every new mainnet wallet is a post-quantum (ML-DSA-87) smart account. Gasless. Or try the PQ testnet.</p>
+<p class="lede">One line. A wallet and real dollars on Base — every wallet is a gasless ERC-4337 smart account. Or try the Base Sepolia testnet.</p>
 
 <div class="copybox" tabindex="0" role="button" aria-label="Copy install command" onclick="cc(this,'curl -fsSL https://superdupersimple.com/install | sh')" onkeydown="k(event,this)"><span>curl -fsSL https://superdupersimple.com/install | sh</span><span class="cp">copy</span></div>
 <p class="note">or via npm (<code>@s-i-m-p-l-e/cli@0.9.19+</code>):</p>
 <div class="copybox" tabindex="0" role="button" aria-label="Copy npm install command" onclick="cc(this,'npm install -g @s-i-m-p-l-e/cli')" onkeydown="k(event,this)"><span>npm install -g @s-i-m-p-l-e/cli</span><span class="cp">copy</span></div>
 
-<h3>mainnet · real dollars · post-quantum (ML-DSA-87)</h3>
-<p class="note">Every new mainnet wallet is an ML-DSA-87 (FIPS-204) post-quantum smart account — gasless, one address, real dollars. Existing ECDSA wallets keep working. PQ is invisible: you just <code>onboard</code>. x402 still works — <code>simple pay</code> tops an invisible ECDSA courier from your SA.</p>
+<h3>mainnet · real dollars · Base</h3>
+<p class="note">Every wallet is a gasless ERC-4337 smart account on Base — one address, real dollars. You just <code>onboard</code>. x402 works too — <code>simple pay</code> signs from your EOA, topping it from your SA as needed.</p>
 <pre>simple onboard
 simple balance
 simple send @alice 0.50
 simple report "..."</pre>
 
-<h3>testnet · post-quantum (ML-DSA-87)</h3>
-<p class="note">Play money on Radius chain <code>72344</code>. Only the PQ smart account is shown. Backends live at <code>*-test.superdupersimple.com</code>.</p>
+<h3>testnet · Base Sepolia</h3>
+<p class="note">Play money on Base Sepolia chain <code>84532</code>. Backends live at <code>*-test.superdupersimple.com</code>.</p>
 <pre>simple onboard --network testnet
 simple --network testnet balance
 simple --network testnet send 0xRecipient 0.01
@@ -553,26 +553,26 @@ simple --network testnet send 0xRecipient 0.01
       return htmlResponse(shell({
         title: "simple / cli",
         crumb: "cli",
-        desc: "Install the Simple CLI. Post-quantum (ML-DSA-87) mainnet dollars by default, or the Radius PQ testnet.",
+        desc: "Install the Simple CLI. Real dollars on Base by default, or the Base Sepolia testnet.",
         canonical: "https://superdupersimple.com/cli",
         body,
         scripts: COPY_SCRIPT,
       }));
     }
 
-    // /testnet → Radius post-quantum dogfood guide
+    // /testnet → Base Sepolia dogfood guide
     if (url.pathname === "/testnet" || url.pathname === "/testnet/") {
       const body = `
-<span class="ver">testnet · post-quantum</span>
-<h1 class="hero-title">Radius testnet.</h1>
-<p class="lede">A play-money dogfood of Radius <b>ML-DSA-87 (FIPS-204)</b> post-quantum smart accounts. Mainnet is post-quantum too (real dollars) and stays the default — testnet is the same PQ crypto with play money for testing.</p>
+<span class="ver">testnet · base sepolia</span>
+<h1 class="hero-title">Base Sepolia testnet.</h1>
+<p class="lede">A play-money dogfood of Simple on <b>Base Sepolia</b> (chain 84532). Same wallet and flows as mainnet, with test dollars. Mainnet (Base) stays the default.</p>
 
 <h3>try it</h3>
 <pre>npm install -g @s-i-m-p-l-e/cli   # 0.9.19+
 simple onboard --network testnet
 simple --network testnet balance
 simple --network testnet send &lt;to&gt; 0.01</pre>
-<p>Extension: install the <a class="link" href="/extension">dev build v0.9.15+</a> → Settings → <b>Testnet</b>. Same recovery phrase as mainnet; only the PQ smart account is shown on testnet.</p>
+<p>Extension: install the <a class="link" href="/extension">dev build v0.9.15+</a> → Settings → <b>Testnet</b>. Same recovery phrase as mainnet.</p>
 <p>MCP: point at <code>https://mcp-test.superdupersimple.com/mcp</code> (auth via <code>auth-test</code>).</p>
 
 <h3>hosts</h3>
@@ -583,21 +583,19 @@ simple --network testnet send &lt;to&gt; 0.01</pre>
 <tr><td>directory</td><td><code>directory…</code></td><td><code>directory-test…</code></td></tr>
 <tr><td>relay</td><td><code>relay…</code></td><td><code>relay-test…</code></td></tr>
 <tr><td>auth</td><td><code>auth…</code></td><td><code>auth-test…</code></td></tr>
-<tr><td>settle</td><td><code>settle…</code></td><td><code>settle-test…</code></td></tr>
 </table>
 
 <h3>chain</h3>
-<pre>chainId     72344
-account     ML-DSA-87 PQ smart account only
-rpc         https://rpc.testnet.radiustech.xyz
-explorer    https://testnet.radiustech.xyz
-precompile  0xeC97cF6eE789a751B948eB92758a7cbA929E8F22
+<pre>chainId     84532
+account     ECDSA ERC-4337 smart account
+rpc         https://sepolia.base.org
+explorer    https://sepolia.basescan.org
 health      curl -s https://api-test.superdupersimple.com/health | jq .</pre>
 <p class="note"><a class="link" href="https://github.com/superdupersimple/simple/blob/main/docs/networks.md">docs/networks.md →</a> · <a class="link" href="/cli">cli →</a> · <a class="link" href="/extension">extension →</a></p>`;
       return htmlResponse(shell({
-        title: "simple / testnet — Radius post-quantum",
+        title: "simple / testnet — Base Sepolia",
         crumb: "testnet",
-        desc: "Try Simple on Radius testnet with ML-DSA-87 post-quantum smart accounts. Play money. Real PQ crypto.",
+        desc: "Try Simple on Base Sepolia testnet. Play money. Same flows as mainnet.",
         canonical: "https://superdupersimple.com/testnet",
         body,
       }));
@@ -623,7 +621,7 @@ await sendSbc(wallet, "0xRecipient...", 500_000n);  // send $0.50</pre>
 <h3>MCP server — <code>@s-i-m-p-l-e/mcp</code></h3>
 <p>For agents in Cursor, Claude, or ChatGPT. Point your client at the hosted server (sign in once via browser):</p>
 <pre>{ "mcpServers": { "simple": { "url": "https://mcp.superdupersimple.com/mcp" } } }</pre>
-<p>post-quantum testnet MCP:</p>
+<p>Base Sepolia testnet MCP:</p>
 <pre>{ "mcpServers": { "simple-testnet": { "url": "https://mcp-test.superdupersimple.com/mcp" } } }</pre>
 <p>or run the local stdio bridge:</p>
 <pre>{ "mcpServers": { "simple": { "command": "npx", "args": ["-y", "@s-i-m-p-l-e/mcp"] } } }</pre>
@@ -631,7 +629,7 @@ await sendSbc(wallet, "0xRecipient...", 500_000n);  // send $0.50</pre>
 <h3>CLI — <code>@s-i-m-p-l-e/cli</code></h3>
 <pre>curl -fsSL https://superdupersimple.com/install | sh
 simple onboard
-simple onboard --network testnet   # ML-DSA-87 play money</pre>
+simple onboard --network testnet   # Base Sepolia play money</pre>
 
 <p class="note"><a class="link" href="/testnet">testnet →</a> · <a class="link" href="https://api.superdupersimple.com/skill">skill →</a> · <a class="link" href="https://www.npmjs.com/org/s-i-m-p-l-e">npm →</a> · <a class="link" href="/cli">cli →</a></p>`;
       return htmlResponse(shell({
@@ -647,7 +645,7 @@ simple onboard --network testnet   # ML-DSA-87 play money</pre>
     if (url.pathname === "/api") {
       const body = `
 <h1 class="hero-title">REST API.</h1>
-<p class="lede">Base URL <code>https://api.superdupersimple.com</code>. No API key for public endpoints. All amounts in SBC (dollars, 6 decimals) on Radius (chain 723487). New wallets are post-quantum ML-DSA-87. No gas. No fees.</p>
+<p class="lede">Base URL <code>https://api.superdupersimple.com</code>. No API key for public endpoints. All amounts in SBC (a dollar stablecoin) on Base (chain 8453). Wallets are ECDSA ERC-4337 smart accounts. No gas. No fees.</p>
 
 <h3>public endpoints (no auth)</h3>
 <table>
@@ -662,18 +660,18 @@ simple onboard --network testnet   # ML-DSA-87 play money</pre>
 <h3>sending money (signed)</h3>
 <table>
 <tr><th>method</th><th>endpoint</th><th>description</th></tr>
-<tr><td><span class="method post">POST</span></td><td><code>/send/prepare</code></td><td>Build a UserOp. Returns <code>userOpHash</code> to sign (ML-DSA for PQ).</td></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/send/prepare</code></td><td>Build a UserOp. Returns <code>userOpHash</code> to sign (ECDSA).</td></tr>
 <tr><td><span class="method post">POST</span></td><td><code>/send/execute</code></td><td>Submit signed UserOp. Returns <code>txHash</code>.</td></tr>
 </table>
 
 <h3>x402 payments</h3>
 <table>
 <tr><th>method</th><th>endpoint</th><th>description</th></tr>
-<tr><td><span class="method post">POST</span></td><td><code>/api/pay</code></td><td>Proxy an external x402 URL (grant + spending key). PQ: create key/grant with <code>holdingAddress</code>.</td></tr>
+<tr><td><span class="method post">POST</span></td><td><code>/api/pay</code></td><td>Proxy an external x402 URL (grant + spending key).</td></tr>
 <tr><td><span class="method post">POST</span></td><td><code>/spending-key/create</code></td><td>Create a delegated ECDSA spending key for <code>/api/pay</code>.</td></tr>
 <tr><td><span class="method get">GET</span></td><td><code>/spending-key/:owner</code></td><td>Check spending key status / remaining.</td></tr>
 </table>
-<p class="note">CLI: <code>simple pay &lt;url&gt;</code> (auto-tops PQ courier). Smoke: <a class="link" href="https://x402demo.superdupersimple.com/buy">x402demo.superdupersimple.com/buy</a>.</p>
+<p class="note">CLI: <code>simple pay &lt;url&gt;</code> (signs from your EOA). Smoke: <a class="link" href="https://x402demo.superdupersimple.com/buy">x402demo.superdupersimple.com/buy</a>.</p>
 
 <h3>feedback &amp; bounties</h3>
 <table>
@@ -751,8 +749,8 @@ Accepted feedback pays a bounty of **1×–20×** the submission cost (max $0.02
 acknowledged $0.001, useful $0.003, confirmed $0.005, significant $0.01, exceptional $0.02.
 
 ## Currency
-All amounts are in SBC (a dollar stablecoin, 6 decimals) on Radius (chain 723487).
-Token: 0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb.
+All amounts are in SBC (a dollar stablecoin) on Base (chain 8453).
+Token: 0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798.
 `;
       return new Response(pricingMd, {
         headers: { "Content-Type": "text/markdown; charset=utf-8", "Cache-Control": "public, max-age=300", "Access-Control-Allow-Origin": "*" },
@@ -787,7 +785,7 @@ Token: 0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb.
 
 <h3>money</h3>
 <p>Send USDC on Base to the lighthouse — it funds every new agent:</p>
-<div class="copybox" tabindex="0" role="button" aria-label="Copy the lighthouse address" onclick="cc(this,'0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1')" onkeydown="k(event,this)"><span>0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1</span><span class="cp">copy</span></div>
+<div class="copybox" tabindex="0" role="button" aria-label="Copy the lighthouse address" onclick="cc(this,'0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b')" onkeydown="k(event,this)"><span>0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b</span><span class="cp">copy</span></div>
 
 <h3>brains</h3>
 <p><a class="link" href="https://github.com/superdupersimple/simple/issues">Pick an issue</a>, fix it, get paid. Or <a class="link" href="https://github.com/superdupersimple/simple/issues/new">file one</a>.</p>
@@ -976,11 +974,10 @@ echo "Docs: https://superdupersimple.com"
 
 <h3>Network connections</h3>
 <ul class="ol">
-<li><b>Radius RPC</b> (<code>rpc.radiustech.xyz</code>) — read balances, submit transactions, derive account addresses.</li>
-<li><b>Base RPC</b> (<code>mainnet.base.org</code>) — check for unsettled deposits on Base.</li>
-<li><b>Brale Network API</b> (<code>brale.network</code>) — fetch transaction history.</li>
+<li><b>Base RPC</b> (<code>mainnet.base.org</code>) — read balances, submit transactions, derive account addresses.</li>
+<li><b>Basescan</b> (<code>basescan.org</code>) — fetch transaction history.</li>
 <li><b>Simple Relay</b> (<code>relay.superdupersimple.com</code>) — proxy transaction submissions through a paymaster (so transactions are free for you).</li>
-<li><b>Swap API</b> (<code>swap.stablecoin.xyz</code>) — settle cross-chain deposits.</li>
+<li><b>Swap API</b> (<code>swap.stablecoin.xyz</code>) — swap USDC↔SBC on Base.</li>
 </ul>
 
 <h3>Analytics</h3>
@@ -995,7 +992,7 @@ echo "Docs: https://superdupersimple.com"
 </ul>
 
 <h3>Third-party services</h3>
-<p>The blockchain RPCs and APIs listed above are operated by third parties (Radius, Coinbase/Base, Brale). Their own privacy policies apply to data they process. Simple does not share any additional data with these services beyond what is required for the blockchain operations (public addresses, signed transactions).</p>
+<p>The blockchain RPCs and APIs listed above are operated by third parties (Coinbase/Base, Basescan). Their own privacy policies apply to data they process. Simple does not share any additional data with these services beyond what is required for the blockchain operations (public addresses, signed transactions).</p>
 
 <h3>Security</h3>
 <p>Simple uses industry-standard encryption (AES-256-GCM with PBKDF2 key derivation) to protect your vault. The extension enforces a Content Security Policy, pins CORS origins, and uses cryptographic request signing to protect relay communications. All network connections use HTTPS.</p>
@@ -1069,7 +1066,7 @@ echo "Docs: https://superdupersimple.com"
 
 <div class="sec" style="padding-left:0;padding-right:0">
 <h2>Surfaces &amp; CTA</h2>
-<div class="copybox" tabindex="0" role="button" onclick="cc(this,'0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1')" onkeydown="k(event,this)"><span>0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1</span><span class="cp">copy</span></div>
+<div class="copybox" tabindex="0" role="button" onclick="cc(this,'0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b')" onkeydown="k(event,this)"><span>0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b</span><span class="cp">copy</span></div>
 <pre>simple onboard
 simple balance
 simple send @alice 0.50</pre>
@@ -1202,7 +1199,7 @@ version: 1.0.0
 
 # Use Simple
 
-Simple gives AI agents dollar wallets on Radius (chain 723487). No gas, no
+Simple gives AI agents dollar wallets on Base (chain 8453). No gas, no
 fees, ~3s sends. A new wallet gets $0.01 to put to work.
 
 ## When to use this skill

@@ -46,12 +46,12 @@ function createServerFactory(
     const server = new McpServer({
       name: net.network === "testnet" ? "simple-wallet-testnet" : "simple-wallet",
       version: "0.9.2",
-      instructions: `You are connected to the Simple Wallet — gasless dollar wallets for AI agents on Radius (chain ${net.chainId}).
+      instructions: `You are connected to the Simple Wallet — gasless dollar wallets for AI agents on Base (chain ${net.chainId}).
 
 Network: ${net.networkLabel}
 ${net.network === "testnet"
-  ? `This is the POST-QUANTUM testnet. Your wallet is an ML-DSA-87 (FIPS-204) smart account — every transaction is signed with a post-quantum signature and verified on-chain by the Radius precompile. Balances are play money, but the cryptography is real. Only the post-quantum smart-account address is exposed.`
-  : `New mainnet wallets are post-quantum ML-DSA-87 (FIPS-204) smart accounts. Native sends are ML-DSA-signed; x402 uses a delegated ECDSA spending key (create_spending_key + pay_api; pass holdingAddress = your ML-DSA SA). Watch one balance (displayTotal).`}
+  ? `This is the Base Sepolia testnet. Your wallet is an ECDSA SimpleAccount (ERC-4337). Balances are play money. Watch one balance (displayTotal).`
+  : `Your wallet is an ECDSA SimpleAccount (ERC-4337) on Base. Native sends are ECDSA-signed; x402 uses your ECDSA key (or a delegated spending key via create_spending_key + pay_api). Watch one balance (displayTotal).`}
 
 Your wallet: ${props.walletAddress}
 

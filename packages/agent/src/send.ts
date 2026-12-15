@@ -24,6 +24,7 @@ import {
 import { createSignedFetch } from "./relay.js";
 import { waitForReceipt } from "./receipts.js";
 import { GAS_CEILINGS, SBC, ENTRY_POINT } from "./constants.js";
+import { formatRawUsd, microToRaw } from "./networks.js";
 import type { AgentCredentials, SendResult, BatchSendResult } from "./types.js";
 
 /**
@@ -54,8 +55,8 @@ export async function deriveNonceKey(idempotencyKey: string): Promise<bigint> {
 async function makeBundler(creds: AgentCredentials) {
   const chain = defineChain({
     id: creds.chain.id,
-    name: "Radius",
-    nativeCurrency: { name: "RUSD", symbol: "RUSD", decimals: 18 },
+    name: creds.chain.id === 84532 ? "Base Sepolia" : "Base",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
     rpcUrls: { default: { http: [creds.chain.rpc] } },
   });
 
@@ -95,7 +96,8 @@ async function makeBundler(creds: AgentCredentials) {
  *
  * @param creds - Agent wallet credentials
  * @param to - Recipient SA address (hex)
- * @param amount - Amount in micro-units (bigint, 6 decimals)
+ * @param amount - Amount in micro-units (bigint, 6 decimals). Lifted to
+ *   on-chain raw units for the active chain (×10^12 on Base mainnet 18dp).
  * @param awaitReceipt - Whether to poll for confirmation (default true)
  */
 export async function sendSbc(
@@ -105,11 +107,12 @@ export async function sendSbc(
   awaitReceipt: boolean = true,
   opts: { idempotencyKey?: string } = {},
 ): Promise<SendResult> {
+  const rawAmount = microToRaw(amount, creds.chain.id);
   // Pre-check SA balance to avoid burning paymaster gas on a guaranteed revert
   const chain = defineChain({
     id: creds.chain.id,
-    name: "Radius",
-    nativeCurrency: { name: "RUSD", symbol: "RUSD", decimals: 18 },
+    name: creds.chain.id === 84532 ? "Base Sepolia" : "Base",
+    nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 },
     rpcUrls: { default: { http: [creds.chain.rpc] } },
   });
   const preClient = createPublicClient({ chain, transport: http(creds.chain.rpc) });
@@ -119,9 +122,9 @@ export async function sendSbc(
     functionName: "balanceOf",
     args: [creds.smartAccount],
   });
-  if (saBalance < amount) {
+  if (saBalance < rawAmount) {
     throw new Error(
-      `insufficient_balance: SA has $${(Number(saBalance) / 1e6).toFixed(6)}, need $${(Number(amount) / 1e6).toFixed(6)}. ` +
+      `insufficient_balance: SA has $${formatRawUsd(saBalance, creds.chain.id)}, need $${formatRawUsd(rawAmount, creds.chain.id)}. ` +
       (saBalance === 0n ? "Funds may be on your EOA — run sweep first." : ""),
     );
   }
@@ -131,7 +134,7 @@ export async function sendSbc(
   const callData = encodeFunctionData({
     abi: erc20Abi,
     functionName: "transfer",
-    args: [to, amount],
+    args: [to, rawAmount],
   });
 
   // Try dynamic gas estimation first; fall back to hardcoded ceilings
@@ -261,7 +264,7 @@ export async function sendBatch(
     data: encodeFunctionData({
       abi: erc20Abi,
       functionName: "transfer",
-      args: [r.to, r.amount],
+      args: [r.to, microToRaw(r.amount, creds.chain.id)],
     }),
     value: 0n,
   }));

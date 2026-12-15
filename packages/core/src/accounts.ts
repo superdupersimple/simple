@@ -13,10 +13,11 @@
  */
 import { createPublicClient, http, parseAbi, type Hex } from "viem";
 import { privateKeyToAccount } from "viem/accounts";
-import { entryPoint07Address } from "viem/account-abstraction";
 import { toSimpleSmartAccount } from "permissionless/accounts";
-import { toKernelSmartAccount } from "permissionless/accounts";
-import { CHAINS } from "./chains";
+import { CHAINS, HOME_CHAIN } from "./chains";
+
+/** Base mainnet RPC used for the home (account-of-record) SimpleAccount. */
+const BASE_RPC = "https://mainnet.base.org";
 
 const factoryAbi = parseAbi([
   "function getAddress(address owner, uint256 salt) view returns (address)",
@@ -41,54 +42,72 @@ async function getRadiusSaAddress(
 }
 
 export interface WalletAddresses {
-  /** Radius SimpleAccount counterfactual */
+  /** Home account of record = Base SimpleAccount. The single display balance
+   * (SBC on Base) lives here. */
+  home: Hex;
+  /** @deprecated Legacy Radius SimpleAccount. Retained only for one-way
+   * evacuation of historical Radius balances — never a destination. */
   radius: Hex;
-  /** Base Kernel v3.1 counterfactual */
+  /** Base SimpleAccount (same as `home`). */
   base: Hex;
-  /** Owner EOA (used as fallback display) */
+  /** Owner EOA — the receive/courier address (x402, EIP-3009, Base receive). */
   eoa: Hex;
+}
+
+/** Build the home (Base) SimpleAccount instance for signing UserOps. */
+export async function getHomeAccount(evmPrivateKey: Hex) {
+  const owner = privateKeyToAccount(evmPrivateKey);
+  const client = createPublicClient({
+    chain: HOME_CHAIN.chain,
+    transport: http(BASE_RPC),
+  });
+  return toSimpleSmartAccount({
+    client,
+    owner,
+    entryPoint: { address: HOME_CHAIN.entryPoint, version: "0.7" },
+    factoryAddress: HOME_CHAIN.simpleAccountFactory,
+  });
 }
 
 /**
  * Derive all chain addresses from keys.
  * This is read-only — no deployment transactions are sent.
  *
- * @param evmPrivateKey - secp256k1 key for EVM chains (Radius + Base)
+ * @param evmPrivateKey - secp256k1 key for the home (Base) account + EOA
  */
 export async function deriveAddresses(
   evmPrivateKey: Hex,
 ): Promise<WalletAddresses> {
   const owner = privateKeyToAccount(evmPrivateKey);
 
-  // Radius: query factory on-chain for the real SA address
-  const radiusClient = createPublicClient({
-    chain: CHAINS.radius.chain,
-    transport: http(),
-  });
-  const radiusAddress = await getRadiusSaAddress(owner.address, radiusClient);
+  // Home: Base SimpleAccount (account of record)
+  const homeAccount = await getHomeAccount(evmPrivateKey);
 
-  // Base: Kernel v3.1
-  const baseClient = createPublicClient({
-    chain: CHAINS.base.chain,
-    transport: http("https://mainnet.base.org"),
-  });
-  const baseAccount = await toKernelSmartAccount({
-    client: baseClient,
-    version: "0.3.1",
-    owners: [owner],
-    entryPoint: { address: entryPoint07Address, version: "0.7" },
-  });
+  // Legacy Radius SA — only used by evacuation tooling to read/move historical
+  // balances. Derived best-effort; failure here must not block onboarding.
+  let radiusAddress: Hex = homeAccount.address;
+  try {
+    const radiusClient = createPublicClient({
+      chain: CHAINS.radius.chain,
+      transport: http(),
+    });
+    radiusAddress = await getRadiusSaAddress(owner.address, radiusClient);
+  } catch {
+    // Radius RPC unavailable (expected post-sunset) — leave as home address.
+  }
 
   return {
+    home: homeAccount.address,
     radius: radiusAddress,
-    base: baseAccount.address,
+    base: homeAccount.address,
     eoa: owner.address,
   };
 }
 
 /**
- * Build a SimpleAccount instance for signing UserOps on Radius.
- * The caller must have the private key unlocked from the vault.
+ * Build a SimpleAccount instance on **Radius** for signing UserOps.
+ * Used ONLY by evacuation/consolidation tooling (Radius SBC -> Base). Nothing
+ * in the product path should call this; the home account is `getHomeAccount`.
  *
  * Uses the custom Radius factory and passes the on-chain-derived address
  * explicitly to avoid permissionless's mismatched local CREATE2.

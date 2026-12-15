@@ -44,13 +44,9 @@ export function registerSendTools(
       inputSchema: {
         to: z.string().describe("Recipient address or @username."),
         amount: z.string().describe('Dollar amount, e.g. "0.005"'),
-        publicKey: z
-          .string()
-          .optional()
-          .describe("Post-quantum: your ML-DSA-87 public key (hex). Supply this to send from a post-quantum smart account — the returned userOpHash must then be signed with your ML-DSA key."),
       },
     },
-    async ({ to, amount, publicKey }) => {
+    async ({ to, amount }) => {
       const walletCheck = requireWallet(props.eoa);
       if (walletCheck) return walletCheck;
       const sender = props.eoa;
@@ -78,14 +74,9 @@ export function registerSendTools(
         }
       }
 
-      // Prepare the UserOp. Post-quantum sends pass publicKey + the ML-DSA smart
-      // account as sender so the lighthouse builds a PQ userOp (initCode via the
-      // ML-DSA factory); the returned userOpHash is signed with the ML-DSA key.
+      // Prepare the UserOp on Base. The lighthouse builds the ERC-4337 userOp;
+      // the returned userOpHash is signed with the wallet's ECDSA key.
       const prepBody: Record<string, unknown> = { from: sender, to: resolvedTo, amount };
-      if (publicKey) {
-        prepBody.publicKey = publicKey;
-        prepBody.sender = props.walletAddress;
-      }
       const prepRes = await env.LIGHTHOUSE_SERVICE.fetch(
         new Request("https://lighthouse/send/prepare", {
           method: "POST",
@@ -107,9 +98,7 @@ export function registerSendTools(
         to: resolvedTo,
         resolvedFrom: to !== resolvedTo ? to : undefined,
         amount,
-        next_step: publicKey
-          ? `Sign the userOpHash with your ML-DSA-87 key (post-quantum), then call execute_send with sessionId and the signature.`
-          : `Sign the userOpHash with your private key (EIP-191 personal_sign), then call execute_send with sessionId and signature.`,
+        next_step: `Sign the userOpHash with your private key (EIP-191 personal_sign), then call execute_send with sessionId and signature.`,
       });
     },
   );
@@ -129,23 +118,11 @@ export function registerSendTools(
           .boolean()
           .optional()
           .describe("Send directly to EOA (skip smart account routing)."),
-        publicKey: z
-          .string()
-          .optional()
-          .describe("Post-quantum: your ML-DSA-87 public key (hex). Supply to build a post-quantum userOp from your ML-DSA smart account."),
-        sender: z
-          .string()
-          .optional()
-          .describe("Post-quantum: the ML-DSA smart account address (defaults to your connected wallet address)."),
       },
     },
-    async ({ from, to, amount, toEoa, publicKey, sender }) => {
+    async ({ from, to, amount, toEoa }) => {
       const body: Record<string, unknown> = { from: from || props.eoa, to, amount };
       if (toEoa) body.toEoa = true;
-      if (publicKey) {
-        body.publicKey = publicKey;
-        body.sender = sender || props.walletAddress;
-      }
       const res = await env.LIGHTHOUSE_SERVICE.fetch(
         new Request("https://lighthouse/send/prepare", {
           method: "POST",
@@ -285,7 +262,7 @@ export function registerSendTools(
     {
       title: "Call paid API",
       description:
-        "Call a paid API endpoint. Auto-pays any x402 challenge via your delegated spending key, then debits the spending grant. Works for post-quantum wallets when the spending key/grant were created with holdingAddress (ML-DSA SA). Requires grant + spending key. Cannot target the lighthouse host. Max $1.00 per call. Smoke: https://x402demo.superdupersimple.com/buy",
+        "Call a paid API endpoint. Auto-pays any x402 challenge via your delegated spending key, then debits the spending grant. Requires grant + spending key. Cannot target the lighthouse host. Max $1.00 per call. Smoke: https://x402demo.superdupersimple.com/buy",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
       inputSchema: {
         url: z.string().describe("The HTTPS URL to call."),
@@ -336,7 +313,7 @@ export function registerSendTools(
     {
       title: "Create spending key",
       description:
-        "Create a delegated spending key for x402 API payments (required by pay_api). Stored securely in the lighthouse; signs EIP-3009 on your behalf up to the limit. Post-quantum: pass holdingAddress (your ML-DSA SA) so the limit is backed by real funds. Requires your wallet signature.",
+        "Create a delegated spending key for x402 API payments (required by pay_api). Stored securely in the lighthouse; signs EIP-3009 on your behalf up to the limit. Requires your wallet signature.",
       annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
       inputSchema: {
         maxAmount: z.string().describe('Max total spend in dollars (e.g. "5.00", max $100).'),
@@ -345,7 +322,7 @@ export function registerSendTools(
         holdingAddress: z
           .string()
           .optional()
-          .describe("Post-quantum: your ML-DSA holding smart account (defaults to your connected wallet). Backs the key's limit."),
+          .describe("Your holding smart account (defaults to your connected wallet). Backs the key's limit."),
       },
     },
     async ({ maxAmount, durationHours, signature, holdingAddress }) => {
@@ -358,8 +335,7 @@ export function registerSendTools(
             maxAmount,
             durationHours,
             signature,
-            // The holding SA backs the limit. For PQ wallets this is the ML-DSA
-            // SA (props.walletAddress); the ECDSA-derived SA would be empty. (#206)
+            // The holding SA (props.walletAddress) backs the key's limit.
             holdingAddress: holdingAddress || props.walletAddress,
           }),
         }),
@@ -435,23 +411,11 @@ export function registerSendTools(
           .string()
           .optional()
           .describe("Your EOA address. If omitted, uses the connected wallet address."),
-        model: z
-          .enum(["ecdsa-simple", "mldsa87"])
-          .optional()
-          .describe("Account model. Use 'mldsa87' with smartAccount to fund a post-quantum smart account (the drip lands 100% in the SA)."),
-        smartAccount: z
-          .string()
-          .optional()
-          .describe("Post-quantum: the ML-DSA smart account to fund."),
       },
     },
-    async ({ address, model, smartAccount }) => {
+    async ({ address }) => {
       const addr = address || props.eoa;
       const fundBody: Record<string, unknown> = { address: addr };
-      if (model === "mldsa87") {
-        fundBody.model = "mldsa87";
-        fundBody.smartAccount = smartAccount || props.walletAddress;
-      }
       const res = await env.LIGHTHOUSE_SERVICE.fetch(
         new Request("https://lighthouse/fund", {
           method: "POST",
@@ -508,29 +472,14 @@ export function registerSendTools(
           .optional()
           .describe("Wallet address to register. Defaults to the connected wallet (your smart account)."),
         signature: z.string().describe("Signature proving ownership of the address."),
-        model: z
-          .enum(["ecdsa-simple", "mldsa87"])
-          .optional()
-          .describe("Account model. Use 'mldsa87' for a post-quantum wallet — @name then resolves to your ML-DSA smart account as the holding address."),
-        holdingAddress: z
-          .string()
-          .optional()
-          .describe("Post-quantum: the smart account funds land in (defaults to walletAddress)."),
       },
     },
-    async ({ username, walletAddress, signature, model, holdingAddress }) => {
+    async ({ username, walletAddress, signature }) => {
       const regBody: Record<string, unknown> = {
         username,
         walletAddress: walletAddress || props.walletAddress,
         signature,
       };
-      // For post-quantum wallets the signer is the invisible auth key; pass it so
-      // the directory can reverse-map both the auth EOA and the ML-DSA SA.
-      if (model) regBody.model = model;
-      if (model === "mldsa87") {
-        regBody.holdingAddress = holdingAddress || walletAddress || props.walletAddress;
-        regBody.eoa = props.eoa;
-      }
       const res = env.DIRECTORY_SERVICE
         ? await env.DIRECTORY_SERVICE.fetch(new Request("https://directory/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(regBody) }))
         : await fetch(`${env.DIRECTORY_URL}/register`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(regBody) });

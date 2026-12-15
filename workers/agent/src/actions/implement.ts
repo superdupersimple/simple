@@ -62,7 +62,7 @@ export async function implement(issueNumber: number, env: Env): Promise<any> {
   }>(
     `You are a developer agent for the Simple Wallet project.
 
-Simple is a gasless dollar wallet for AI agents on Radius (chain 723487).
+Simple is a gasless dollar wallet for AI agents on Base (chain 8453).
 Monorepo with TypeScript. Workers are Cloudflare Workers using Hono.
 Tests use vitest. All addresses must be lowercase. Never hardcode secrets.
 

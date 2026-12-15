@@ -1,7 +1,7 @@
 {
   "name": "@s-i-m-p-l-e/agent",
-  "version": "0.9.2",
-  "description": "SDK for AI agents using Simple wallets on Radius",
+  "version": "0.9.4",
+  "description": "SDK for AI agents using Simple wallets on Base",
   "repository": {
     "type": "git",
     "url": "https://github.com/superdupersimple/simple.git",
@@ -13,7 +13,7 @@
     "wallet",
     "ai",
     "agent",
-    "radius",
+    "base",
     "stablecoin",
     "sdk",
     "gasless"
@@ -22,15 +22,42 @@
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
   "exports": {
-    ".": { "import": "./dist/index.js", "types": "./dist/index.d.ts" },
-    "./wallet": { "import": "./dist/wallet.js", "types": "./dist/wallet.d.ts" },
-    "./relay": { "import": "./dist/relay.js", "types": "./dist/relay.d.ts" },
-    "./send": { "import": "./dist/send.js", "types": "./dist/send.d.ts" },
-    "./receipts": { "import": "./dist/receipts.js", "types": "./dist/receipts.d.ts" },
-    "./sweep": { "import": "./dist/sweep.js", "types": "./dist/sweep.d.ts" },
-    "./report": { "import": "./dist/report.js", "types": "./dist/report.d.ts" },
-    "./constants": { "import": "./dist/constants.js", "types": "./dist/constants.d.ts" },
-    "./types": { "import": "./dist/types.js", "types": "./dist/types.d.ts" }
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./wallet": {
+      "import": "./dist/wallet.js",
+      "types": "./dist/wallet.d.ts"
+    },
+    "./relay": {
+      "import": "./dist/relay.js",
+      "types": "./dist/relay.d.ts"
+    },
+    "./send": {
+      "import": "./dist/send.js",
+      "types": "./dist/send.d.ts"
+    },
+    "./receipts": {
+      "import": "./dist/receipts.js",
+      "types": "./dist/receipts.d.ts"
+    },
+    "./sweep": {
+      "import": "./dist/sweep.js",
+      "types": "./dist/sweep.d.ts"
+    },
+    "./report": {
+      "import": "./dist/report.js",
+      "types": "./dist/report.d.ts"
+    },
+    "./constants": {
+      "import": "./dist/constants.js",
+      "types": "./dist/constants.d.ts"
+    },
+    "./types": {
+      "import": "./dist/types.js",
+      "types": "./dist/types.d.ts"
+    }
   },
   "files": [
     "dist",
@@ -44,10 +71,10 @@
   "dependencies": {
     "@types/node": "^26.6.6",
     "permissionless": "^0.3.7",
-    "radius-sdk": "^0.8.0",
     "viem": "^2.55.0"
   },
   "devDependencies": {
+    "typescript": "^5.8.0",
     "vitest": "^5.1.1"
   },
   "scripts": {

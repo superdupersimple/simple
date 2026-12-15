@@ -57,18 +57,18 @@ const mockFetch = vi.fn();
 describe("@s-i-m-p-l-e/agent constants", () => {
   it("exports all required constants", async () => {
     const c = await import("./constants");
-    expect(c.CHAIN_ID).toBe(723487);
+    expect(c.CHAIN_ID).toBe(8453);
     expect(c.SBC).toMatch(/^0x[0-9a-fA-F]{40}$/);
     expect(c.ENTRY_POINT).toMatch(/^0x[0-9a-fA-F]{40}$/);
     expect(c.FACTORY).toMatch(/^0x[0-9a-fA-F]{40}$/);
-    expect(c.RADIUS_RPC).toContain("radiustech.xyz");
+    expect(c.BASE_RPC).toContain("base.org");
     expect(c.RELAY_URL).toContain("relay");
     expect(c.LIGHTHOUSE_URL).toContain("api");
     expect(c.DIRECTORY_URL).toContain("directory");
     expect(c.GAS_CEILINGS.preVerificationGas).toBe(25_000n);
     expect(c.GAS_CEILINGS.verificationGasLimit).toBe(240_000n);
     expect(c.GAS_CEILINGS.callGasLimit).toBe(150_000n);
-    expect(c.RADIUS_CHAIN.id).toBe(723487);
+    expect(c.BASE_CHAIN.id).toBe(8453);
   });
 });
 
@@ -79,7 +79,7 @@ describe("@s-i-m-p-l-e/agent types", () => {
     expect(creds.privateKey).toMatch(/^0x/);
     expect(creds.eoa).toMatch(/^0x/);
     expect(creds.smartAccount).toBeDefined();
-    expect(creds.chain.id).toBe(723487);
+    expect(creds.chain.id).toBe(8453);
     expect(creds.relay).toContain("relay");
     expect(creds.sbc).toMatch(/^0x/);
     expect(creds.entryPoint).toMatch(/^0x/);
@@ -133,7 +133,7 @@ describe("@s-i-m-p-l-e/agent relay", () => {
 
     try {
       const { createSignedFetch } = await import("./relay");
-      const RELAY = "https://relay.superdupersimple.com/rpc/radius";
+      const RELAY = "https://relay.superdupersimple.com/rpc/base";
       const KEY = "0xdeadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567" as `0x${string}`;
       const EOA = "0xAgentEoaAddress0000000000000000000000000" as `0x${string}`;
 
@@ -165,7 +165,7 @@ describe("@s-i-m-p-l-e/agent relay", () => {
 
     try {
       const { createSignedFetch } = await import("./relay");
-      const RELAY = "https://relay.superdupersimple.com/rpc/radius";
+      const RELAY = "https://relay.superdupersimple.com/rpc/base";
       const KEY = "0xdeadbeef0123456789abcdef0123456789abcdef0123456789abcdef01234567" as `0x${string}`;
       const EOA = "0xAgentEoaAddress0000000000000000000000000" as `0x${string}`;
 
@@ -433,15 +433,15 @@ describe("@s-i-m-p-l-e/agent index exports", () => {
     expect(typeof pkg.sweepEoaToSa).toBe("function");
 
     // Constants
-    expect(pkg.CHAIN_ID).toBe(723487);
+    expect(pkg.CHAIN_ID).toBe(8453);
     expect(pkg.SBC).toMatch(/^0x/);
     expect(pkg.ENTRY_POINT).toMatch(/^0x/);
     expect(pkg.FACTORY).toMatch(/^0x/);
-    expect(pkg.RADIUS_RPC).toBeDefined();
+    expect(pkg.BASE_RPC).toBeDefined();
     expect(pkg.RELAY_URL).toBeDefined();
     expect(pkg.LIGHTHOUSE_URL).toBeDefined();
     expect(pkg.DIRECTORY_URL).toBeDefined();
     expect(pkg.GAS_CEILINGS).toBeDefined();
-    expect(pkg.RADIUS_CHAIN).toBeDefined();
+    expect(pkg.BASE_CHAIN).toBeDefined();
   });
 });

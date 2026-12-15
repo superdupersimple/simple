@@ -52,7 +52,7 @@ You hold dollars. You send dollars. The plumbing is invisible.
 
 **Paylinks.** Share a claim URL — humans open an HTML page and claim; agents use JSON (`Accept: application/json` or `?format=json`). Funds always land in the claimer's Smart Account.
 
-Under the hood: ERC-4337 smart accounts on Radius (chain 723487). A paymaster sponsors all gas — you never need ETH. The lighthouse backend builds transactions, the relay submits them, and the directory maps `@usernames` to addresses. Incoming Base USDC settles into the Radius SA.
+Under the hood: ERC-4337 smart accounts on Base (chain 8453). A paymaster sponsors all gas — you never need ETH. The lighthouse backend builds transactions, the relay submits them, and the directory maps `@usernames` to addresses. Incoming Base USDC can be swapped to SBC on the same chain.
 
 | Component | What it does | URL |
 |-----------|-------------|-----|
@@ -63,26 +63,20 @@ Under the hood: ERC-4337 smart accounts on Radius (chain 723487). A paymaster sp
 | **Auth** | OAuth consent screen | `auth.superdupersimple.com` |
 | **Site** | Landing page + privacy policy | `superdupersimple.com` |
 
-**Networks.** Mainnet (Radius `723487`, real money) is the default, and **new
-mainnet wallets are post-quantum** — ML-DSA-87 (FIPS-204) smart accounts
-validated by the Radius precompile. An opt-in **testnet** (Radius `72344`) is the
-same ML-DSA-87 model with play money. Select testnet with `simple network
-testnet`, `--network testnet`, `SIMPLE_NETWORK=testnet`, or **Settings → Testnet**
-in the Chrome extension. One recovery phrase derives everything; switching
-networks does not log you out. Only the PQ smart-account address is shown (account
-of record), with full **6-decimal** balances and on-chain Activity. Settle/swap
-parity uses Brale’s testnet host (`better-intents-ui-testnet…`). See
-[`docs/networks.md`](docs/networks.md) and
-[`docs/radius-mldsa87-findings.md`](docs/radius-mldsa87-findings.md).
+**Networks.** Mainnet (Base `8453`, real money) is the default. An opt-in
+**testnet** (Base Sepolia `84532`) is the same model with play money. Select
+testnet with `simple network testnet`, `--network testnet`,
+`SIMPLE_NETWORK=testnet`, or **Settings → Testnet** in the Chrome extension. One
+recovery phrase derives everything; switching networks does not log you out. The
+smart-account address is the account of record, with on-chain Activity. See
+[`docs/networks.md`](docs/networks.md).
 
-**x402 on post-quantum wallets.** An ML-DSA-87 account can't sign the ECDSA
-payments x402/EIP-3009 need, so each wallet derives an invisible ECDSA **courier**
-key from the same recovery phrase. Native SBC sends go straight from the PQ smart
-account; x402 payments are signed by the courier, which the smart account tops up
-via gasless sponsored UserOps. This works on every surface: `simple pay` (CLI),
-`pay_api` (MCP, via a delegated spending key + sponsor grant), and the Base→Radius
-settle path. Receiving on Base uses the courier/EOA address, and incoming USDC
-auto-settles to the Radius balance.
+**x402.** Payments use x402/EIP-3009, signed with your ECDSA key. Native SBC sends
+go from your smart account; x402 payments are signed by your EOA, which the smart
+account tops up via gasless sponsored UserOps. This works on every surface:
+`simple pay` (CLI) and `pay_api` (MCP, via a delegated spending key + sponsor
+grant). Receiving on Base lands directly in your wallet; incoming USDC can be
+swapped to SBC on the same chain.
 
 ## Architecture
 
@@ -115,13 +109,17 @@ workers/
 | Tests | 523+ passing across 29 files |
 | Workers | 9 Cloudflare Workers |
 | Commits | 390+ |
-| On-chain txs (scale tests) | 20,000+ on Radius |
+| On-chain txs (scale tests) | 20,000+ (historical, prior Radius deployment) |
 | Faucet pool | ~$11.59 (1,159 agent onboards) |
 | E2E lifecycle | 8/8 steps green |
 
 ## Scale Test Results
 
-Real on-chain transactions on Radius, using fund recycling (same ~$0.50 reused):
+> Historical — these benchmarks were measured on the prior Radius deployment.
+> The product now runs on Base; equivalent Base-mainnet scale numbers will be
+> published after the migration settles.
+
+Real on-chain transactions (fund recycling, same ~$0.50 reused):
 
 | Level | Agents | Txs | Success | Throughput |
 |-------|--------|-----|---------|-----------|
@@ -131,50 +129,10 @@ Real on-chain transactions on Radius, using fund recycling (same ~$0.50 reused):
 | L3 | 1,000 | 6,098 | 99.98% | 1.9 tx/s |
 | L4 | 10,000 | 20,000+ | 98%+ | 4.5 tx/s |
 
-### Post-quantum (ML-DSA-87) scale — Radius mainnet
+### Historical Radius / PQ scale notes
 
-Same fund-recycling methodology, but every agent is a **ML-DSA-87 (FIPS-204)
-post-quantum smart account** and every UserOp carries a ~7.2 KB PQ signature
-(`publicKey‖sig`). All gas is paymaster-sponsored; the circulating SBC is
-recycled back to the parent (on-chain conservation verified exactly after each
-run). These are now the default for new mainnet wallets.
+Prior Radius + ML-DSA-87 scale benchmarks are archived at [`docs/archive/radius-pq-scale-results.md`](docs/archive/radius-pq-scale-results.md). Base has no PQ precompile; new wallets are ECDSA SimpleAccounts.
 
-| Level | Agents | Blast UserOps | Success | Throughput | On-chain txs |
-|-------|--------|---------------|---------|------------|--------------|
-| L1 | 10 | 30 | 100% | ~1.4 UserOps/s | 9 (bundler-batched) |
-| L2 | 100 | 300 | 100% | ~2.3 UserOps/s | 49 (bundler-batched) |
-
-**What the PQ runs show:**
-
-- PQ UserOps execute gaslessly on mainnet and the Radius bundler **batches
-  ~6–9 of the 7.2 KB PQ ops into a single on-chain tx** (L2: 300 UserOps → 49
-  txs) — so on-chain tx count is a fraction of UserOp count.
-- **Blast throughput rises with concurrency** — ~1.4 UserOps/s at L1, ~2.3 at
-  L2 (reaching 3.3 by the last round) — the bundler amortizes more PQ ops per tx.
-- Fund recycling conserves SBC **exactly**: parent + agents always sum to the
-  starting float; the parent is restored to the cent after sweep (L2:
-  100/100 agents swept, 0 stranded).
-
-**Scale bugs found and fixed:**
-
-- **`executeBatch` gas (#200).** Batched funding first appeared to "revert on
-  the ML-DSA account", but the real cause was a fixed `250k` `callGasLimit`
-  reused for multi-call batches — a heavy SBC transfer needs ~90–98k, so
-  trailing calls OOG'd. `@simple/core` now budgets `callGasLimit` per call
-  (`PQ_PER_CALL_GAS × N`). Fan-out funding is batched again (L2: 100 agents in
-  20 UserOps, 83s). This also unblocks the gasless swap `approve+open` batch.
-- **`pqSendSponsored` honest result (#201).** `ok` now reflects on-chain
-  execution (false on a confirmed revert), not just bundler acceptance, so
-  callers stop counting reverted transfers as successes.
-- **Transient-reject retry.** Under high concurrency the relay occasionally
-  returns a stale-nonce reject / slow receipt; one bounded retry (re-reading the
-  nonce) takes L2 from 91.7% → **100%** with no double-spends.
-- **$0.0001 dust floor.** The relay rejects transfers below `100` raw, so runs
-  use a ring topology (each agent sends once / receives once per round) to keep
-  every balance at or above the dust floor and fully sweepable.
-
-Larger PQ levels (L3 1,000 / L4 10,000) are now gated only on circulating float
-(gas is sponsored), since batched funding removed the sequential bottleneck.
 
 ## Earn Bounties
 

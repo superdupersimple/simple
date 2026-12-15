@@ -13,8 +13,8 @@ const CREDS = {
   eoa: privateKeyToAccount(PK).address,
   privateKey: PK,
   smartAccount: "0x2222222222222222222222222222222222222222" as `0x${string}`,
-  chain: { id: 723487, rpc: "https://rpc.radiustech.xyz" },
-  relay: "https://relay.superdupersimple.com/rpc/radius",
+  chain: { id: 8453, rpc: "https://mainnet.base.org" },
+  relay: "https://relay.superdupersimple.com/rpc/base",
   factory: "0x7d8fB3E53d345601a02C3214e314f28668510b03" as `0x${string}`,
 };
 

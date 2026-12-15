@@ -1,16 +1,16 @@
 /**
- * Extension network preference — mainnet (default) vs post-quantum testnet.
+ * Extension network preference — mainnet (Base, default) vs testnet (Base Sepolia).
  * Fail-closed: anything other than explicit "testnet" is mainnet.
  */
 import {
   resolveNetwork,
   servicesFor,
-  type RadiusNetwork,
-  type RadiusNetworkName,
+  type SimpleNetwork,
+  type NetworkName,
   type Services,
 } from "@simple/core";
 
-export type ExtNetworkName = RadiusNetworkName;
+export type ExtNetworkName = NetworkName;
 
 export function normalizeExtNetwork(raw: unknown): ExtNetworkName {
   return resolveNetwork(typeof raw === "string" ? raw : undefined).name;
@@ -25,7 +25,7 @@ export async function setStoredNetwork(name: ExtNetworkName): Promise<void> {
   await chrome.storage.local.set({ network: name === "testnet" ? "testnet" : "mainnet" });
 }
 
-export function networkProfile(name: ExtNetworkName): RadiusNetwork {
+export function networkProfile(name: ExtNetworkName): SimpleNetwork {
   return resolveNetwork(name);
 }
 

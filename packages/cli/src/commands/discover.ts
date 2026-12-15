@@ -4,6 +4,7 @@
 import { parseArgs } from "node:util";
 import { LIGHTHOUSE_URL, DIRECTORY_URL } from "@s-i-m-p-l-e/agent";
 import { succeed } from "../output.js";
+import { resolveCliNetwork, formatSbcUsd } from "../network.js";
 
 export async function discover(args: string[]): Promise<void> {
   if (args.includes("--help") || args.includes("-h")) {
@@ -37,11 +38,12 @@ export async function discover(args: string[]): Promise<void> {
     const res = await fetch(`${LIGHTHOUSE_URL}/health`);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const h = (await res.json()) as { ok: boolean; balance: string; balanceUsd?: string; dripAmount: string; dripsRemaining?: number; pool?: string };
+    const net = resolveCliNetwork(args);
     result.lighthouse = { pool: h.balance, drip: h.dripAmount, dripsRemaining: h.dripsRemaining };
     if (!json) {
       console.log(`🏦 Lighthouse`);
-      console.log(`   Pool:   ${h.balanceUsd ?? `$${(Number(h.balance) / 1e6).toFixed(2)}`}`);
-      console.log(`   Drip:   $${(Number(h.dripAmount) / 1e6).toFixed(4)}`);
+      console.log(`   Pool:   ${h.balanceUsd ?? formatSbcUsd(h.balance, net, 2)}`);
+      console.log(`   Drip:   ${formatSbcUsd(h.dripAmount, net)}`);
       console.log(`   Remaining: ${h.dripsRemaining ?? "?"} drips`);
     }
   } catch (e) {

@@ -1,7 +1,7 @@
 {
   "name": "@s-i-m-p-l-e/mcp",
   "version": "0.9.0",
-  "description": "MCP server for Simple — the wallet for AI agents. Gasless dollar wallets on Radius: check balance, send by @username, onboard, submit feedback, pay/earn on-chain.",
+  "description": "MCP server for Simple — the wallet for AI agents. Gasless dollar wallets on Base: check balance, send by @username, onboard, submit feedback, pay/earn on-chain.",
   "homepage": "https://superdupersimple.com",
   "repository": {
     "type": "git",

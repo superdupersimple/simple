@@ -40,7 +40,7 @@ export type { ReportType, ReportOptions, ReportResult } from "./report.js";
 // Constants
 export {
   CHAIN_ID,
-  RADIUS_RPC,
+  BASE_RPC,
   RELAY_URL,
   LIGHTHOUSE_URL,
   DIRECTORY_URL,
@@ -48,10 +48,10 @@ export {
   ENTRY_POINT,
   FACTORY,
   GAS_CEILINGS,
-  RADIUS_CHAIN,
+  BASE_CHAIN,
 } from "./constants.js";
 
-// Network profiles (mainnet default, testnet opt-in / post-quantum)
+// Network profiles (mainnet default, testnet opt-in)
 export {
   MAINNET,
   TESTNET,
@@ -62,8 +62,12 @@ export {
   isPostQuantum,
   networkLabel,
   networkBadge,
+  sbcDecimalsForChain,
+  microToRaw,
+  rawToMicro,
+  formatRawUsd,
 } from "./networks.js";
-export type { AgentNetwork, RadiusNetworkName } from "./networks.js";
+export type { AgentNetwork, NetworkName, RadiusNetworkName } from "./networks.js";
 
 // Types
 export type {

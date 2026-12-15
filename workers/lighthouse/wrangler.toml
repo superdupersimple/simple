@@ -46,20 +46,19 @@ binding = "RELAY_SERVICE"
 service = "simple-relay"
 
 [vars]
-RADIUS_RPC = "https://rpc.radiustech.xyz"
-RELAY_URL = "https://relay.superdupersimple.com/rpc/radius"
-# DRIP_AMOUNT in SBC micro-units (6 decimals). Default: 110000 = $0.11. Set to 10000 = $0.01 for testing.
+BASE_RPC = "https://base-rpc.publicnode.com"
+RELAY_URL = "https://relay.superdupersimple.com/rpc/base"
+# DRIP_AMOUNT in SBC micro-units (6-dp dollars; lifted to the active SBC decimals
+# by the worker). 10000 = $0.01.
 DRIP_AMOUNT = "10000"
-# x402 submission-cost gate on POST /report (#52). OFF by default — a no-op when
-# not "true". Flip to "true" to charge $0.001 per report (spam gate; fees recirculate
-# to the funder EOA). Optional: set RADIUS_FACILITATOR_KEY via `wrangler secret put`.
-X402_ENABLED = "true"
+# x402 submission-cost gate on POST /report (#52). OFF until a Base x402
+# facilitator is wired (the legacy Radius facilitator is decommissioned).
+X402_ENABLED = "false"
 
-# ── Testnet (post-quantum ML-DSA-87) — deploy with `wrangler deploy --env test` ──
-# Additive: the default (no --env) deploy stays mainnet and is untouched. Testnet
-# runs the same lighthouse code on Radius testnet (chain 72344) with ML-DSA-87
-# smart accounts. Separate KV + secrets + funder. Cross-chain settle lives on
-# settle-test → Brale swap testnet (Base Sepolia ↔ Radius 72344).
+# ── Testnet (Base Sepolia) — deploy with `wrangler deploy --env test` ──
+# Additive: the default (no --env) deploy stays Base mainnet and is untouched.
+# Testnet runs the same lighthouse code on Base Sepolia (chain 84532) with ECDSA
+# SimpleAccounts. Separate KV + secrets + funder.
 #
 # Before first deploy, provision and replace the KV ids below:
 #   wrangler kv namespace create FUNDED --env test
@@ -91,14 +90,13 @@ service = "simple-relay-test"
 
 [env.test.vars]
 NETWORK = "testnet"
-CHAIN_ID = "72344"
+CHAIN_ID = "84532"
 ENTRY_POINT_ADDRESS = "0x0000000071727De22E5E9d8BAf0edAc6f37da032"
-FACTORY_ADDRESS = "0xd2f3f79699d0bbb5c3ce24328cfacb87b08e6dc5"
-SBC_ADDRESS = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb"
-MLDSA_PRECOMPILE = "0xeC97cF6eE789a751B948eB92758a7cbA929E8F22"
-RADIUS_RPC = "https://rpc.testnet.radiustech.xyz"
-RELAY_URL = "https://relay-test.superdupersimple.com/rpc/radius"
+FACTORY_ADDRESS = "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985"
+SBC_ADDRESS = "0xf9FB20B8E097904f0aB7d12e9DbeE88f2dcd0F16"
+SBC_DECIMALS = "6"
+BASE_RPC = "https://sepolia.base.org"
+RELAY_URL = "https://relay-test.superdupersimple.com/rpc/base"
 PAYMASTER_HEALTH_URL = "https://relay-test.superdupersimple.com/health/paymaster"
 DRIP_AMOUNT = "10000"
-# PQ agents have no ECDSA EOA for x402 — keep the gate off on testnet (#195)
 X402_ENABLED = "false"

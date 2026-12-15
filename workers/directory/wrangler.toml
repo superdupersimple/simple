@@ -10,18 +10,18 @@ routes = [
 
 # Secrets (set via `wrangler secret put`):
 #   DIRECTORY_SIGNING_KEY — Ed25519 private key (base64), generated once offline
-# Optional: RADIUS_RPC — overrides public rpc.radiustech.xyz for holding_address derivation (#177)
+# Optional: BASE_RPC — overrides public mainnet.base.org for holding_address derivation (#177)
 
 [vars]
-RADIUS_RPC = "https://rpc.radiustech.xyz"
+BASE_RPC = "https://base-rpc.publicnode.com"
 
 [[kv_namespaces]]
 binding = "DIRECTORY"
 id = "0a71d16c6c614a7c9b6bbaef58b2ef0c"
 
-# ── Testnet directory (post-quantum) — `wrangler deploy --env test` ──
-# Additive. Separate DIRECTORY KV so testnet @names resolve to PQ SAs without
-# colliding with production. holding_address derivation uses the testnet RPC.
+# ── Testnet directory (Base Sepolia) — `wrangler deploy --env test` ──
+# Additive. Separate DIRECTORY KV so testnet @names resolve without colliding
+# with production. holding_address derivation uses the testnet RPC.
 # Provision: `wrangler kv namespace create DIRECTORY --env test` then replace id.
 [env.test]
 name = "simple-directory-test"
@@ -31,7 +31,7 @@ routes = [
 
 [env.test.vars]
 NETWORK = "testnet"
-RADIUS_RPC = "https://rpc.testnet.radiustech.xyz"
+BASE_RPC = "https://sepolia.base.org"
 
 [[env.test.kv_namespaces]]
 binding = "DIRECTORY"

@@ -19,6 +19,9 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      # CLI depends on @s-i-m-p-l-e/agent via workspace:*; package exports point at
+      # dist/, which is gitignored — build before vitest resolves the entry.
+      - run: pnpm --filter @s-i-m-p-l-e/agent build
       - run: pnpm test
         env:
           NODE_ENV: test

@@ -1,20 +1,14 @@
 /**
- * Simple Settle Worker — Cross-chain Base → Radius via Brale swap
+ * Simple Settle Worker — Base-only deposit / swap surfaces.
  *
- * Mainnet: Base 8453 → Radius 723487 via https://swap.stablecoin.xyz
- * Testnet: Base Sepolia 84532 → Radius 72344 via Brale swap testnet
- *          (https://better-intents-ui-testnet.stablecoinxyz.workers.dev)
- *
- * Watches for stablecoin deposits on Base (USDC, SBC) and settles them to
- * SBC on Radius through the swap escrow. On mainnet the paymaster sponsors
- * the Base UserOp; on testnet Brale reports gasless:false (AA may reject).
+ * Cross-chain Base → Radius settlement is disabled (`radius_disabled` / 410).
+ * Mainnet swap UI host remains https://swap.stablecoin.xyz; testnet uses the
+ * Brale swap testnet host. Home balances are SBC on Base.
  *
  * Endpoints:
  *   GET  /check/:eoa       — detect unsettled Base balances
- *   POST /prepare          — build swap order, return permit typed data
- *   POST /execute          — take permit sig, build 4-call Base UserOp
- *   POST /submit           — take UserOp sig, submit to Base relay
- *   GET  /status/:settleId — poll swap completion
+ *   POST /prepare|/execute|/submit — currently fail-closed (Radius path retired)
+ *   GET  /status/:settleId — poll (legacy sessions)
  *   GET  /health           — health check
  */
 import { Hono } from "hono";
@@ -289,7 +283,7 @@ app.get("/check/:eoa", async (c) => {
       // no key on Base and would strand any funds sent there). See #203.
       note: "This must be your Base signing EOA. Do NOT deposit Base funds to your Radius smart-account address — it has no key on Base and funds there cannot be settled.",
       hint: tokens.length > 0
-        ? `You have $${totalUsd.toFixed(2)} on ${cfg.baseName}. Call POST /prepare with {"from":"${eoa}","radiusAddress":"0x<your_radius_sa>"} to swap it to SBC on Radius${gasHint}`
+        ? `You have $${totalUsd.toFixed(2)} on ${cfg.baseName}. Call POST /prepare with {"from":"${eoa}","radiusAddress":"0x<your_radius_sa>"} to swap it to SBC on Base${gasHint}`
         : `No unsettled balances on ${cfg.baseName}.`,
     });
   } catch (e) {
@@ -299,6 +293,17 @@ app.get("/check/:eoa", async (c) => {
 
 // POST /prepare — build cross-chain order, return permit typed data
 app.post("/prepare", async (c) => {
+  // Fail closed: Simple no longer settles to Radius. This endpoint built
+  // Base -> Radius swap orders; it is disabled so nothing can route onto the
+  // sunset chain. Deposits are now converted to SBC on Base same-chain.
+  return c.json(
+    {
+      ok: false,
+      reason: "radius_disabled",
+      hint: "Cross-chain Radius settlement is retired. Simple is Base-only.",
+    },
+    410,
+  );
   const body = await c.req.json<{ from: string; token?: string; radiusAddress?: string }>().catch(() => null);
   if (!body?.from || !/^0x[0-9a-fA-F]{40}$/.test(body.from)) {
     return c.json({ ok: false, reason: "missing_from", hint: 'POST {"from":"0x<your_eoa>"}' }, 400);
@@ -308,7 +313,7 @@ app.post("/prepare", async (c) => {
   const eoaAddress = body.from.toLowerCase() as Hex;
   const permitDomains = permitDomainsFor(cfg);
 
-  // The holding smart-account (SA) is the swap recipient on Radius. ML-DSA (PQ)
+  // The holding smart-account (SA) is the swap recipient on Base. (Legacy
   // SAs — now the mainnet default — can't be derived from the EOA, and deriving
   // an ECDSA SA for a PQ wallet would misroute funds to an SA the wallet never
   // shows (stranded). So require the caller's holding SA explicitly on every
@@ -318,7 +323,7 @@ app.post("/prepare", async (c) => {
     return c.json({
       ok: false,
       reason: "radius_address_required",
-      hint: 'Pass your wallet\'s Radius smart-account (holding) address, and deposit Base funds to your signing EOA (not the Radius SA): POST {"from":"0x<base_eoa>","radiusAddress":"0x<radius_sa>"}',
+      hint: 'Pass your wallet\'s Base smart-account (holding) address, and deposit Base funds to your signing EOA (not a retired Radius SA): POST {"from":"0x<base_eoa>","radiusAddress":"0x<radius_sa>"}',
     }, 400);
   }
   if (!/^0x[0-9a-fA-F]{40}$/.test(body.radiusAddress)) {
@@ -447,7 +452,7 @@ app.post("/prepare", async (c) => {
       token: chosen.symbol,
       amount: `$${chosen.usdAmount.toFixed(2)}`,
       baseDepositAddress: eoaAddress, // where Base funds must sit (your signing EOA)
-      recipient: radiusSA,            // where SBC lands on Radius (your holding SA)
+      recipient: radiusSA,            // where SBC lands on Base (your holding SA)
       baseSA,
       radiusSA,
       escrow: build.escrow,
@@ -491,6 +496,11 @@ app.post("/prepare", async (c) => {
 
 // POST /execute — take permit sig, build Base UserOp, return userOpHash
 app.post("/execute", async (c) => {
+  // Fail closed: Radius settlement is disabled. No in-flight session may complete.
+  return c.json(
+    { ok: false, reason: "radius_disabled", hint: "Cross-chain Radius settlement is retired. Simple is Base-only." },
+    410,
+  );
   const body = await c.req.json<{ settleId: string; permitSignature: string }>().catch(() => null);
   if (!body?.settleId || !body?.permitSignature) {
     return c.json({ ok: false, reason: "missing_fields", hint: 'POST {"settleId":"...","permitSignature":"0x..."}' }, 400);
@@ -712,6 +722,11 @@ app.post("/execute", async (c) => {
 
 // POST /submit — take UserOp sig, submit to Base relay
 app.post("/submit", async (c) => {
+  // Fail closed: Radius settlement is disabled. No in-flight session may complete.
+  return c.json(
+    { ok: false, reason: "radius_disabled", hint: "Cross-chain Radius settlement is retired. Simple is Base-only." },
+    410,
+  );
   const body = await c.req.json<{ settleId: string; signature: string }>().catch(() => null);
   if (!body?.settleId || !body?.signature) {
     return c.json({ ok: false, reason: "missing_fields", hint: 'POST {"settleId":"...","signature":"0x..."}' }, 400);
@@ -795,7 +810,7 @@ app.post("/submit", async (c) => {
         txHash: receipt.receipt.transactionHash,
         orderId: settle.orderId,
         status: "settling",
-        hint: `Base tx confirmed. Solver delivers SBC on Radius in ~10s. Poll GET /status/${body.settleId}.`,
+        hint: `Base tx confirmed. Solver delivers SBC on Base in ~10s. Poll GET /status/${body.settleId}.`,
       });
     }
 
@@ -855,7 +870,7 @@ app.get("/status/:settleId", async (c) => {
             ok: true, settleId, status: "done",
             token: settle.token, amount: settle.usdAmount,
             txHash: settle.txHash, orderId: settle.orderId,
-            hint: `$${settle.usdAmount} ${settle.token} settled from Base → SBC on Radius.`,
+            hint: `$${settle.usdAmount} ${settle.token} settled to SBC on Base.`,
           });
         }
         if (data.status === "refunded" || data.status === "error") {

@@ -18,7 +18,7 @@ export default defineUnlistedScript(() => {
 
   // ── Provider state ──
   // Default mainnet; background eth_chainId / chainChanged updates for testnet.
-  let _chainId = "0xb0a1f"; // Radius mainnet 723487; testnet is 0x11a98 (72344)
+  let _chainId = "0x2105"; // Base mainnet 8453; testnet is 0x14a34 (Base Sepolia 84532)
   let _accounts: string[] = [];
   const _listeners = new Map<string, Set<EventCallback>>();
 

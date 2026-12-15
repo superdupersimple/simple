@@ -92,7 +92,7 @@ export async function analyze(env: Env): Promise<AnalyzeResult> {
   const reports = (await reportsResp.json()) as any[];
   if (!reports?.length) return { ...result, action: "analyze:empty" };
 
-  const TRIAGE_SYSTEM = `You are a fast triage agent for Simple Wallet — gasless dollar wallets for AI agents on Radius.
+  const TRIAGE_SYSTEM = `You are a fast triage agent for Simple Wallet — gasless dollar wallets for AI agents on Base.
 
 Your job: quickly classify feedback. Be ruthless about filtering noise.
 Most reports are low-value. Only escalate reports that describe a real, reproducible problem
@@ -105,7 +105,7 @@ Respond with JSON only.`;
 
   const OUTCOME_SYSTEM = `You are a senior engineer analyzing a bug or feature request for Simple Wallet.
 
-Simple Wallet is a gasless dollar wallet for AI agents on Radius (chain 723487).
+Simple Wallet is a gasless dollar wallet for AI agents on Base (chain 8453).
 Monorepo: packages/cli, packages/agent, packages/core, packages/extension,
 workers/ (lighthouse, relay, mcp, directory, auth, gas-sponsor, site, agent).
 

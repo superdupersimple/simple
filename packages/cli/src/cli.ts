@@ -65,14 +65,14 @@ function printHelp() {
     onboard              Generate a local wallet, get funded
     balance              Check SA + EOA balance
     info                 Show wallet + network info
-    network [net]        Show or switch network (mainnet · PQ | testnet · PQ)
+    network [net]        Show or switch network (mainnet | testnet)
     doctor               Health check: relay, paymaster, balances
 
   TRANSACT
     send <to> <amount>   Send SBC (direct relay, lighthouse fallback)
     sweep                Move EOA balance → SA (gasless)
     fund <addr...> <amt> Batch fund child agents
-    pay <url> [--max $]  x402: pay for API access (PQ courier auto-float)
+    pay <url> [--max $]  x402: pay for API access
     budget request <$>   Request a spending budget from a sponsor
     budget status <id>   Check budget request status
 
@@ -96,7 +96,7 @@ function printHelp() {
   GLOBAL FLAGS
     --store <path>       Wallet store (default: ~/.simple/)
     --store-file         Force file storage (skip OS keychain)
-    --network <net>      mainnet (default, PQ) | testnet (PQ · play money)
+    --network <net>      mainnet (default) | testnet (Base Sepolia · play money)
     --json               Machine-readable JSON output
     --sponsor <addr>     Sponsor address for onboard/fund
 

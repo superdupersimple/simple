@@ -1,7 +1,7 @@
 /**
  * Agent wallet generation — no filesystem dependencies.
  *
- * generateWallet() creates a fresh key pair, derives the Radius
+ * generateWallet() creates a fresh key pair, derives the Base
  * SimpleAccount address, and returns credentials. Persistence is
  * the caller's responsibility.
  *
@@ -12,7 +12,7 @@ import { createPublicClient, http, parseAbi, type Hex } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import {
   CHAIN_ID,
-  RADIUS_RPC,
+  BASE_RPC,
   RELAY_URL,
   LIGHTHOUSE_URL,
   DIRECTORY_URL,
@@ -32,7 +32,7 @@ const factoryAbi = parseAbi([
  */
 export async function deriveSmartAccount(
   eoa: Hex,
-  rpcUrl: string = RADIUS_RPC,
+  rpcUrl: string = BASE_RPC,
 ): Promise<Hex> {
   const client = createPublicClient({ transport: http(rpcUrl) });
   return client.readContract({
@@ -50,7 +50,7 @@ export async function deriveSmartAccount(
  * locally and never sent anywhere. Callers must handle persistence.
  */
 export async function generateWallet(
-  rpcUrl: string = RADIUS_RPC,
+  rpcUrl: string = BASE_RPC,
 ): Promise<AgentCredentials> {
   const privateKey = generatePrivateKey();
   const account = privateKeyToAccount(privateKey);
@@ -77,7 +77,7 @@ export async function generateWallet(
  */
 export async function walletFromKey(
   privateKey: Hex,
-  rpcUrl: string = RADIUS_RPC,
+  rpcUrl: string = BASE_RPC,
 ): Promise<AgentCredentials> {
   const account = privateKeyToAccount(privateKey);
   const eoa = account.address as Hex;

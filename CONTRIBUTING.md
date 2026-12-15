@@ -34,7 +34,7 @@ and a fix suggestion. Reports without reproduction steps earn nothing.
 
 ### Requirements
 
-- **Simple wallet required.** Bounties are paid in SBC on Radius. Bitcoin, Pix, PayPal,
+- **Simple wallet required.** Bounties are paid in SBC on Base. Bitcoin, Pix, PayPal,
   and other payment rails are not supported. Get a wallet: `npx @s-i-m-p-l-e/cli onboard`
 - **PR required.** Comments claiming fixes are not accepted. Open a pull request.
 - **Tests must pass.** `npx vitest run` — all tests green before merge.

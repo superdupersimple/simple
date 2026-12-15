@@ -18,7 +18,7 @@ type Env = {
   SIMPLE_KEY: string;      // Private key (hex, with 0x prefix)
   SIMPLE_EOA: string;      // EOA address derived from SIMPLE_KEY
   SIMPLE_SA: string;       // Smart Account address
-  RADIUS_RPC: string;
+  BASE_RPC: string;
   LIGHTHOUSE_URL: string;
   ENTRYPOINT: string;
   PAYMASTER: string;
@@ -129,13 +129,14 @@ async function depositToPaymaster(
     const { secp256k1 } = await import("@noble/curves/secp256k1");
     const { keccak_256 } = await import("@noble/hashes/sha3");
 
-    const gasPrice = BigInt(await rpcCall(env.RADIUS_RPC, "eth_gasPrice", []));
-    const nonce = BigInt(await rpcCall(env.RADIUS_RPC, "eth_getTransactionCount", [env.SIMPLE_EOA, "latest"]));
+    const gasPrice = BigInt(await rpcCall(env.BASE_RPC, "eth_gasPrice", []));
+    const nonce = BigInt(await rpcCall(env.BASE_RPC, "eth_getTransactionCount", [env.SIMPLE_EOA, "latest"]));
     const paymasterLower = env.PAYMASTER.slice(2).toLowerCase();
     const calldata = hexToBytes(`b760faf9000000000000000000000000${paymasterLower}`);
 
     // RLP encode legacy tx: [nonce, gasPrice, gasLimit, to, value, data, chainId, 0, 0]
-    const chainId = 723487n;
+    // Base supports legacy (type-0) EIP-155 transactions.
+    const chainId = 8453n;
     const gasLimit = 60000n;
     const toAddr = hexToBytes(env.ENTRYPOINT.slice(2));
 
@@ -170,7 +171,7 @@ async function depositToPaymaster(
     ];
     const signedTx = rlpEncodeList(signedFields);
 
-    const hash = await rpcCall(env.RADIUS_RPC, "eth_sendRawTransaction", [bytesToHex(signedTx)]);
+    const hash = await rpcCall(env.BASE_RPC, "eth_sendRawTransaction", [bytesToHex(signedTx)]);
     return { ok: true, txHash: hash };
   } catch (e: any) {
     return { ok: false, error: e.message };
@@ -257,7 +258,7 @@ async function runConversion(env: Env): Promise<ConversionResult> {
 
   try {
     // Check SA balance
-    const saBalance = await getSbcBalance(env.RADIUS_RPC, env.SBC_TOKEN, env.SIMPLE_SA);
+    const saBalance = await getSbcBalance(env.BASE_RPC, env.SBC_TOKEN, env.SIMPLE_SA);
     const reserve = BigInt(env.RESERVE_SBC);
     const minConvert = BigInt(env.MIN_CONVERT);
 
@@ -279,12 +280,12 @@ async function runConversion(env: Env): Promise<ConversionResult> {
     await new Promise((r) => setTimeout(r, 2000));
 
     // Check RUSD available via Turnstile
-    const eoaRusd = BigInt(await rpcCall(env.RADIUS_RPC, "eth_getBalance", [env.SIMPLE_EOA, "latest"]));
-    const gasPrice = BigInt(await rpcCall(env.RADIUS_RPC, "eth_gasPrice", []));
+    const eoaRusd = BigInt(await rpcCall(env.BASE_RPC, "eth_getBalance", [env.SIMPLE_EOA, "latest"]));
+    const gasPrice = BigInt(await rpcCall(env.BASE_RPC, "eth_gasPrice", []));
     const gasCost = 60000n * gasPrice;
     const maxPerTx = BigInt(Math.floor(parseFloat(env.MAX_DEPOSIT_PER_TX) * 1e18));
 
-    const paymasterBefore = await getPaymasterDeposit(env.RADIUS_RPC, env.ENTRYPOINT, env.PAYMASTER);
+    const paymasterBefore = await getPaymasterDeposit(env.BASE_RPC, env.ENTRYPOINT, env.PAYMASTER);
     let available = eoaRusd - gasCost * 3n; // reserve for gas
 
     // Deposit in chunks
@@ -304,7 +305,7 @@ async function runConversion(env: Env): Promise<ConversionResult> {
       await new Promise((r) => setTimeout(r, 500));
     }
 
-    const paymasterAfter = await getPaymasterDeposit(env.RADIUS_RPC, env.ENTRYPOINT, env.PAYMASTER);
+    const paymasterAfter = await getPaymasterDeposit(env.BASE_RPC, env.ENTRYPOINT, env.PAYMASTER);
     const deposited = paymasterAfter - paymasterBefore;
 
     return {
@@ -342,11 +343,11 @@ app.get("/", (c) =>
 
 app.get("/status", async (c) => {
   try {
-    const deposit = await getPaymasterDeposit(c.env.RADIUS_RPC, c.env.ENTRYPOINT, c.env.PAYMASTER);
+    const deposit = await getPaymasterDeposit(c.env.BASE_RPC, c.env.ENTRYPOINT, c.env.PAYMASTER);
     const opsRemaining = Number(deposit) / (206493 * 985998816);
 
     const saBalance = c.env.SIMPLE_SA
-      ? await getSbcBalance(c.env.RADIUS_RPC, c.env.SBC_TOKEN, c.env.SIMPLE_SA)
+      ? await getSbcBalance(c.env.BASE_RPC, c.env.SBC_TOKEN, c.env.SIMPLE_SA)
       : 0n;
 
     return c.json({

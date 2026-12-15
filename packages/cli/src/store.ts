@@ -17,7 +17,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync, unlinkSy
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
-  CHAIN_ID, RADIUS_RPC, RELAY_URL, SBC, ENTRY_POINT, FACTORY,
+  CHAIN_ID, BASE_RPC, RELAY_URL, SBC, ENTRY_POINT, FACTORY,
   DIRECTORY_URL, LIGHTHOUSE_URL,
   type AgentCredentials,
 } from "@s-i-m-p-l-e/agent";
@@ -92,7 +92,7 @@ function reconstructCredentials(
     privateKey: privateKey as `0x${string}`,
     eoa: map.eoa as `0x${string}`,
     smartAccount: map.smartAccount as `0x${string}`,
-    chain: { id: Number(map.chain ?? CHAIN_ID), rpc: RADIUS_RPC },
+    chain: { id: Number(map.chain ?? CHAIN_ID), rpc: BASE_RPC },
     relay: RELAY_URL,
     sbc: SBC,
     entryPoint: ENTRY_POINT,

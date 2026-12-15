@@ -1,11 +1,12 @@
 /**
- * Send: build a sponsored SBC transfer UserOp on Radius.
+ * Send: build a sponsored SBC transfer UserOp on the home chain (Base).
  *
- * Uses the proven pattern from g8-send.ts:
- * - SimpleAccount on Radius custom EntryPoint
- * - Legacy gas (maxFeePerGas === maxPriorityFeePerGas)
- * - SBC paymaster at api.aa.stablecoin.xyz
+ * - SimpleAccount on Base (canonical EntryPoint v0.7)
+ * - EIP-1559 gas (sponsored by the Base AA paymaster via the relay)
  * - Dynamic gas estimation with hardcoded ceilings as fallback
+ *
+ * SBC amounts use the home chain's token decimals (18 on Base mainnet), never
+ * a hardcoded value.
  */
 import {
   createPublicClient,
@@ -20,8 +21,19 @@ import {
   createBundlerClient,
   createPaymasterClient,
 } from "viem/account-abstraction";
-import { CHAINS } from "./chains";
-import { getRadiusAccount } from "./accounts";
+import { HOME_CHAIN } from "./chains";
+import { getHomeAccount } from "./accounts";
+
+/** Base mainnet RPC for the home SimpleAccount client. */
+const BASE_RPC = "https://mainnet.base.org";
+
+/**
+ * Normalize a relay URL to the home-chain (Base) RPC path. Callers historically
+ * normalize legacy `.../rpc/radius` paths to `/rpc/base`.
+ */
+function homeRelayUrl(relayUrl: string): string {
+  return relayUrl.replace(/\/rpc\/radius$/, "/rpc/base");
+}
 
 /**
  * Create a fetch wrapper that signs relay requests.
@@ -87,32 +99,27 @@ function clampGas(estimated: bigint, ceiling: bigint): bigint {
 }
 
 /**
- * Build the Radius SimpleAccount + sponsored bundler client used by every
- * send path (SBC transfer, arbitrary dApp call). Legacy gas, SBC paymaster.
+ * Build the home (Base) SimpleAccount + sponsored bundler client used by every
+ * send path (SBC transfer, arbitrary dApp call). EIP-1559 gas, Base AA paymaster.
  */
-async function radiusBundler(evmPrivateKey: Hex, relayUrl: string) {
-  const account = await getRadiusAccount(evmPrivateKey);
+async function homeBundler(evmPrivateKey: Hex, relayUrl: string) {
+  const account = await getHomeAccount(evmPrivateKey);
   const client = createPublicClient({
-    chain: CHAINS.radius.chain,
-    transport: http(),
+    chain: HOME_CHAIN.chain,
+    transport: http(BASE_RPC),
   });
-  const gasPrice = await client.getGasPrice();
 
-  const signedFetch = createSignedRelayFetch(relayUrl, evmPrivateKey);
-  const relayTransport = http(relayUrl, { fetchFn: signedFetch });
+  const url = homeRelayUrl(relayUrl);
+  const signedFetch = createSignedRelayFetch(url, evmPrivateKey);
+  const relayTransport = http(url, { fetchFn: signedFetch });
   const paymaster = createPaymasterClient({ transport: relayTransport });
   const bundler = createBundlerClient({
     account,
     client,
-    chain: CHAINS.radius.chain,
+    chain: HOME_CHAIN.chain,
     transport: relayTransport,
     paymaster,
-    userOperation: {
-      estimateFeesPerGas: async () => ({
-        maxFeePerGas: gasPrice,
-        maxPriorityFeePerGas: gasPrice,
-      }),
-    },
+    // Base is EIP-1559; let the bundler/paymaster estimate fees.
   });
 
   return { account, client, bundler };
@@ -120,7 +127,7 @@ async function radiusBundler(evmPrivateKey: Hex, relayUrl: string) {
 
 /** Poll the bundler for a UserOp receipt (up to ~60s). */
 async function pollUserOpReceipt(
-  bundler: Awaited<ReturnType<typeof radiusBundler>>["bundler"],
+  bundler: Awaited<ReturnType<typeof homeBundler>>["bundler"],
   userOpHash: Hex,
 ): Promise<SendResult> {
   type Rcpt = { success: boolean; receipt: { transactionHash: Hex } };
@@ -156,7 +163,7 @@ export interface SendResult {
 }
 
 /**
- * Send SBC to a recipient on Radius via a sponsored UserOp.
+ * Send SBC to a recipient on Base via a sponsored UserOp.
  *
  * @param evmPrivateKey - The owner's private key (from the unlocked vault)
  * @param to - Recipient address
@@ -169,10 +176,10 @@ export async function sendSbc(
   amountUsd: string,
   relayUrl: string,
 ): Promise<SendResult> {
-  const amount = parseUnits(amountUsd, 6); // SBC on Radius is 6 decimals
+  const amount = parseUnits(amountUsd, HOME_CHAIN.sbc.decimals); // SBC on Base = 18 decimals
   if (amount <= 0n) throw new Error("Amount must be positive");
 
-  const { account, bundler } = await radiusBundler(evmPrivateKey, relayUrl);
+  const { account, bundler } = await homeBundler(evmPrivateKey, relayUrl);
 
   const callData = encodeFunctionData({
     abi: erc20Abi,
@@ -193,7 +200,7 @@ export async function sendSbc(
           args: [to, amount],
         }),
         nonce: "0x0",
-      }, CHAINS.radius.entryPoint],
+      }, HOME_CHAIN.entryPoint],
     } as never) as Record<string, string> | null;
 
     if (estimate) {
@@ -211,7 +218,7 @@ export async function sendSbc(
   }
 
   const userOpHash = await bundler.sendUserOperation({
-    calls: [{ to: CHAINS.radius.sbc.address, data: callData, value: 0n }],
+    calls: [{ to: HOME_CHAIN.sbc.address, data: callData, value: 0n }],
     preVerificationGas: gasLimits.preVerificationGas,
     verificationGasLimit: gasLimits.verificationGasLimit,
     callGasLimit: gasLimits.callGasLimit,
@@ -228,12 +235,12 @@ export interface DappCall {
   to: Hex;
   /** ABI-encoded calldata. Defaults to `0x` (plain value transfer). */
   data?: Hex;
-  /** Native RUSD value in wei. Defaults to 0. */
+  /** Native ETH value in wei. Defaults to 0. */
   value?: bigint;
 }
 
 /**
- * Execute one or more arbitrary calls from the Radius SimpleAccount as a single
+ * Execute one or more arbitrary calls from the Base SimpleAccount as a single
  * sponsored UserOp. This is the gasless equivalent of `eth_sendTransaction`:
  * the call executes from the smart account (the funds account of record),
  * signed by the owner EOA, with gas paid by the paymaster.
@@ -254,7 +261,7 @@ export async function sendUserOp(
     }
   }
 
-  const { bundler } = await radiusBundler(evmPrivateKey, relayUrl);
+  const { bundler } = await homeBundler(evmPrivateKey, relayUrl);
   const normalized = calls.map((c) => ({
     to: c.to,
     data: (c.data ?? "0x") as Hex,

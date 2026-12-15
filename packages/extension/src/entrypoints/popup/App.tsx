@@ -113,13 +113,9 @@ export function App() {
       }
       if (
         changes.balance ||
-        changes.pqBalance ||
         changes.activity ||
-        changes.pqActivity ||
-        changes.settling ||
         changes.pendingSend
       ) {
-        // Always re-fetch full state so testnet pqActivity can't get stuck empty
         void refreshState();
       }
     };

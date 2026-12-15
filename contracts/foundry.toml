@@ -1,3 +1,6 @@
+# Historical ML-DSA contracts were archived to docs/archive/contracts-mldsa/.
+# Base home-chain accounts use the permissionless SimpleAccount factory — no
+# in-repo Solidity build is required for product.
 [profile.default]
 src = "testnet"
 out = "out"
@@ -6,6 +9,3 @@ solc_version = "0.8.28"
 optimizer = true
 optimizer_runs = 200
 evm_version = "cancun"
-
-[rpc_endpoints]
-radius_testnet = "https://rpc.testnet.radiustech.xyz"

@@ -11,9 +11,9 @@ import {
   sendUserOp,
 } from "../packages/core/src/index.ts";
 
-const RELAY = "https://relay.superdupersimple.com/rpc/radius";
+const RELAY = "https://relay.superdupersimple.com/rpc/base";
 const LIGHTHOUSE = "https://api.superdupersimple.com";
-const SBC = "0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb";
+const SBC = "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798"; // SBC on Base (18 decimals)
 const AMOUNT = 1000n; // $0.001 (above dust threshold of 100)
 
 async function fund(eoa) {

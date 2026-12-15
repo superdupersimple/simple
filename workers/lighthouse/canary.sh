@@ -73,7 +73,7 @@ canary_check "CLI info --json" "$INFO_OK"
 
 # 4. Send propose + execute ($0.001 to lighthouse funder)
 echo "[4/7] Send $0.001..."
-SEND=$($CLI send --store "$STORE" 0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1 0.001 --desc "canary test" --json 2>&1 || true)
+SEND=$($CLI send --store "$STORE" 0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b 0.001 --desc "canary test" --json 2>&1 || true)
 SEND_OK=$(echo "$SEND" | jq -r '.ok // empty' 2>/dev/null || true)
 TX=$(echo "$SEND" | jq -r '.txHash // "none"' 2>/dev/null || true)
 METHOD=$(echo "$SEND" | jq -r '.method // "unknown"' 2>/dev/null || true)

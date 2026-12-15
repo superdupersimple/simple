@@ -13,10 +13,27 @@ const CREDS = {
   eoa: privateKeyToAccount(PK).address,
   privateKey: PK,
   smartAccount: "0x2222222222222222222222222222222222222222" as `0x${string}`,
-  chain: { id: 723487, rpc: "https://rpc.radiustech.xyz" },
-  relay: "https://relay.superdupersimple.com/rpc/radius",
-  factory: "0x7d8fB3E53d345601a02C3214e314f28668510b03" as `0x${string}`,
+  chain: { id: 8453, rpc: "https://mainnet.base.org" },
+  relay: "https://relay.superdupersimple.com/rpc/base",
+  factory: "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985" as `0x${string}`,
 };
+
+// Pin the agent package so doctor's RPC/relay/lighthouse checks are deterministic
+// regardless of test-file ordering (Base mainnet values).
+vi.mock("@s-i-m-p-l-e/agent", () => ({
+  LIGHTHOUSE_URL: "https://api.superdupersimple.com",
+  RELAY_URL: "https://relay.superdupersimple.com/rpc/base",
+  DIRECTORY_URL: "https://directory.superdupersimple.com",
+  SBC: "0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798",
+  BASE_RPC: "https://mainnet.base.org",
+  createSignedFetch: (_url: string, _pk: string, address: string) =>
+    (url: string | URL, init?: RequestInit) => {
+      const headers = new Headers(init?.headers);
+      headers.set("X-Simple-Signature", "0xsig");
+      headers.set("X-Simple-Address", address);
+      return globalThis.fetch(url, { ...init, headers });
+    },
+}));
 
 // Keychain unavailable (headless Linux / CI).
 let keychainIsAvailable = false;
@@ -43,12 +60,12 @@ function routedFetch(url: string | URL, init?: RequestInit): Promise<Response> {
   const u = String(url);
   const j = (o: unknown, s = 200) =>
     new Response(JSON.stringify(o), { status: s, headers: { "Content-Type": "application/json" } });
-  // RPC: eth_chainId → 0xb0a1f = 723487
-  if (u.includes("rpc.radiustech")) return Promise.resolve(j({ result: "0xb0a1f" }));
+  // RPC: eth_chainId → 0x2105 = 8453 (Base)
+  if (u.includes("base.org")) return Promise.resolve(j({ result: "0x2105" }));
   // Relay: signed calls carry X-Simple-Signature → return entry points; unsigned → "Missing auth headers"
   if (u.includes("relay.superdupersimple")) {
     if (headerHas(init, "x-simple-signature")) {
-      return Promise.resolve(j({ result: ["0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F"] }));
+      return Promise.resolve(j({ result: ["0x0000000071727De22E5E9d8BAf0edAc6f37da032"] }));
     }
     return Promise.resolve(j({ error: { message: "Missing auth headers" } }));
   }

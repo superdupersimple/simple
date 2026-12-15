@@ -5,11 +5,11 @@
  * and rate-limit headroom. Reports all checks in one pass.
  */
 import { parseArgs } from "node:util";
-import { LIGHTHOUSE_URL, RELAY_URL, DIRECTORY_URL, SBC, RADIUS_RPC } from "@s-i-m-p-l-e/agent";
+import { LIGHTHOUSE_URL, RELAY_URL, DIRECTORY_URL, SBC, BASE_RPC } from "@s-i-m-p-l-e/agent";
 import { resolveStore, loadCredentials, storageMode } from "../store.js";
-import { loadPqWallet } from "../pq-store.js";
 import { keychainAvailable, keychainBackend } from "../keychain.js";
 import { fail, succeed } from "../output.js";
+import { resolveCliNetwork, formatSbcUsd } from "../network.js";
 
 interface Check {
   name: string;
@@ -45,25 +45,13 @@ export async function doctor(args: string[]): Promise<void> {
   const json = !!values.json;
   const store = (values.store as string | undefined) ?? resolveStore(args);
   const creds = loadCredentials(store);
-  const pq = creds ? null : loadPqWallet(store);
 
-  // Unified signer for relay/paymaster checks: ECDSA uses its own key; PQ uses the
-  // invisible auth key derived from the recovery phrase (same key that signs relay
-  // requests). balanceAddr is what we query the lighthouse for (the SA for PQ).
+  // Signer for relay/paymaster checks; balanceAddr is what we query the lighthouse for.
   let signer: { privateKey: `0x${string}`; address: string } | null = null;
   let balanceAddr: string | null = null;
   if (creds) {
     signer = { privateKey: creds.privateKey as `0x${string}`, address: creds.eoa };
     balanceAddr = creds.eoa;
-  } else if (pq) {
-    balanceAddr = pq.smartAccount;
-    if (pq.mnemonic) {
-      try {
-        const { deriveAuthKey } = await import("../pq/index.js");
-        const auth = deriveAuthKey(pq.mnemonic);
-        signer = { privateKey: auth.privateKey, address: auth.address };
-      } catch { /* leave signer null — signed checks will be skipped */ }
-    }
   }
 
   if (!json) console.log("🩺 Simple Doctor\n");
@@ -72,9 +60,7 @@ export async function doctor(args: string[]): Promise<void> {
 
   // 1. Wallet exists
   let t0 = Date.now();
-  if (pq) {
-    checks.push({ name: "Wallet", ok: true, detail: `SA: ${pq.smartAccount.slice(0, 12)}... (post-quantum)`, ms: 0 });
-  } else if (creds) {
+  if (creds) {
     checks.push({ name: "Wallet", ok: true, detail: `EOA: ${creds.eoa.slice(0, 12)}...`, ms: 0 });
   } else {
     checks.push({ name: "Wallet", ok: false, detail: "No wallet. Run 'simple onboard'.", ms: 0 });
@@ -95,20 +81,20 @@ export async function doctor(args: string[]): Promise<void> {
   // 2. RPC reachable
   t0 = Date.now();
   try {
-    const res = await fetch(RADIUS_RPC, {
+    const res = await fetch(BASE_RPC, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "eth_chainId", params: [] }),
     });
     const body = (await res.json()) as { result?: string };
     const chainId = body.result ? parseInt(body.result, 16) : 0;
-    checks.push({ name: "RPC", ok: chainId === 723487, detail: `Chain ${chainId}`, ms: Date.now() - t0 });
+    checks.push({ name: "RPC", ok: chainId === 8453, detail: `Chain ${chainId}`, ms: Date.now() - t0 });
   } catch (e) {
     checks.push({ name: "RPC", ok: false, detail: (e as Error).message.slice(0, 50), ms: Date.now() - t0 });
   }
 
   // 3. Relay reachable (unsigned — expects 401 "Missing auth headers" to confirm it's up)
-  // Note: RELAY_URL already includes /rpc/radius
+  // Note: RELAY_URL already includes /rpc/base
   t0 = Date.now();
   try {
     const res = await fetch(RELAY_URL, {
@@ -135,7 +121,7 @@ export async function doctor(args: string[]): Promise<void> {
     try {
       const { createSignedFetch } = await import("@s-i-m-p-l-e/agent");
       const signedFetch = createSignedFetch(RELAY_URL, signer.privateKey, signer.address);
-      // RELAY_URL already includes /rpc/radius — use it directly
+      // RELAY_URL already includes /rpc/base — use it directly
       const res = await signedFetch(RELAY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -153,12 +139,19 @@ export async function doctor(args: string[]): Promise<void> {
   }
 
   // 5. Lighthouse health
+  const net = resolveCliNetwork(args);
   t0 = Date.now();
   try {
-    const res = await fetch(`${LIGHTHOUSE_URL}/health`);
-    const h = (await res.json()) as { ok: boolean; balance: string; dripAmount?: string; funderSA?: string };
-    const pool = `$${(Number(h.balance) / 1e6).toFixed(2)}`;
-    const drip = h.dripAmount ? ` (drip: $${(Number(h.dripAmount) / 1e6).toFixed(4)})` : "";
+    const res = await fetch(`${net.lighthouse}/health`);
+    const h = (await res.json()) as {
+      ok: boolean;
+      balance: string;
+      balanceUsd?: string;
+      dripAmount?: string;
+      funderSA?: string;
+    };
+    const pool = h.balanceUsd ?? formatSbcUsd(h.balance, net, 2);
+    const drip = h.dripAmount ? ` (drip: ${formatSbcUsd(h.dripAmount, net)})` : "";
     checks.push({ name: "Lighthouse", ok: h.ok, detail: `Pool: ${pool}${drip}`, ms: Date.now() - t0 });
   } catch (e) {
     checks.push({ name: "Lighthouse", ok: false, detail: (e as Error).message.slice(0, 50), ms: Date.now() - t0 });
@@ -178,12 +171,12 @@ export async function doctor(args: string[]): Promise<void> {
   if (balanceAddr) {
     t0 = Date.now();
     try {
-      const res = await fetch(`${LIGHTHOUSE_URL}/balance/${balanceAddr}`);
+      const res = await fetch(`${net.lighthouse}/balance/${balanceAddr}`);
       const b = (await res.json()) as { ok: boolean; balances?: { sa: string; eoa: string }; displayTotal?: string };
       const saRaw = Number(b.balances?.sa ?? 0);
       const eoaRaw = Number(b.balances?.eoa ?? 0);
       const totalBalance = saRaw + eoaRaw;
-      const total = b.displayTotal ?? `$${(totalBalance / 1e6).toFixed(4)}`;
+      const total = b.displayTotal ?? formatSbcUsd(totalBalance, net);
       const warn = totalBalance === 0 ? " ⚠️  EMPTY — fund your wallet or run 'simple onboard'" : "";
       const eoaHint = saRaw === 0 && eoaRaw > 0 ? " — run 'simple sweep' to consolidate" : "";
       checks.push({ name: "Balance", ok: totalBalance > 0, detail: `${total}${warn}${eoaHint}`, ms: Date.now() - t0 });
@@ -198,7 +191,7 @@ export async function doctor(args: string[]): Promise<void> {
     try {
       const { createSignedFetch } = await import("@s-i-m-p-l-e/agent");
       const signedFetch = createSignedFetch(RELAY_URL, signer.privateKey, signer.address);
-      // RELAY_URL already includes /rpc/radius — use it directly
+      // RELAY_URL already includes /rpc/base — use it directly
       const res = await signedFetch(RELAY_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },

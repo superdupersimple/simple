@@ -12,8 +12,8 @@
  *   - Calldata allowlist for ERC-20 operations
  *
  * Routes:
- *   POST /rpc/radius   — proxy JSON-RPC to the Radius AA endpoint
- *   POST /rpc/base     — proxy JSON-RPC to the Base AA endpoint
+ *   POST /rpc/base     — proxy JSON-RPC to the Base AA endpoint (primary)
+ *   POST /rpc/radius   — legacy Radius AA endpoint (decommissioned)
  *   GET  /activity/:transferType/:address — proxy Brale activity API
  *   GET  /health       — basic health check
  *   GET  /health/paymaster — verify paymaster connection
@@ -23,6 +23,9 @@ import { cors } from "hono/cors";
 
 type Env = {
   SBC_API_KEY: string;
+  /** Base RPC for the paymaster-health eth_call (falls back to RADIUS_RPC during transition). */
+  BASE_RPC?: string;
+  /** Legacy Radius RPC — Radius is decommissioned; retained only for health fallback. */
   RADIUS_RPC: string;
   AA_BASE_URL: string;
   /** Comma-separated extension IDs allowed via CORS */
@@ -530,7 +533,7 @@ async function proxyRpc(
 
     // Dust threshold — reject transfers below $0.0001 (or zero) to prevent spam.
     // Covers: single execute, executeBatch, transfer, transferWithAuthorization.
-    if (chain === "radius" && userOp?.callData) {
+    if (userOp?.callData) {
       const cd = userOp.callData.toLowerCase().replace(/^0x/, "");
       const dustErr = (amt: bigint) => Response.json(
         { jsonrpc: "2.0", id: rpcBody.id, error: { code: -32600, message: amt === 0n
@@ -655,9 +658,11 @@ app.get("/activity/:transferType/:address", async (c) => {
 
 // ── Health checks ──
 
-// Known addresses on Radius
-const ENTRY_POINT = "0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F";
-const PAYMASTER = "0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0";
+// Paymaster health (Base). Canonical EntryPoint v0.7 on Base.
+// NOTE (human-gated deploy): set PAYMASTER to the Base AA paymaster address
+// before relying on /health/paymaster — the Radius paymaster below is a placeholder.
+const ENTRY_POINT = "0x0000000071727De22E5E9d8BAf0edAc6f37da032";
+const PAYMASTER = "0xeAe0528eCfa059D96421268dc8FaeC7DcAf5b9F0"; // TODO: Base paymaster address
 
 // getDepositInfo(address) selector + ABI-encoded paymaster address
 const GET_DEPOSIT_INFO_CALLDATA =
@@ -674,9 +679,9 @@ app.get("/health", (c) => c.json({ ok: true, ts: Date.now() }));
 app.get("/health/paymaster", async (c) => {
   try {
     // Query EntryPoint.getDepositInfo(paymaster) via raw eth_call
-    const rpcUrl = c.env.RADIUS_RPC;
+    const rpcUrl = c.env.BASE_RPC ?? c.env.RADIUS_RPC;
     if (!rpcUrl) {
-      return c.json({ ok: false, error: "RADIUS_RPC not configured" }, 500);
+      return c.json({ ok: false, error: "BASE_RPC not configured" }, 500);
     }
 
     const rpcResp = await fetch(rpcUrl, {

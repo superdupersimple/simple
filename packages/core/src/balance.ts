@@ -1,14 +1,13 @@
 /**
- * Balance: SBC on the Radius SimpleAccount only.
+ * Balance: SBC on the home (Base) SimpleAccount only.
  *
- * The displayed balance is one number — settled SBC on Radius.
- * Deposits on Base, Solana, or the EOA are auto-settled in the background.
- * Until settlement completes they are NOT counted in the display balance.
- * rUSD (native) is excluded — the Turnstile is one-way with no reverse path.
+ * The displayed balance is one number — SBC on Base (18 decimals), shown as
+ * dollars. Incoming USDC on Base is converted to SBC same-chain in the
+ * background; until it converts it is NOT counted in the display balance.
  */
 import { createPublicClient, erc20Abi, formatUnits, http, type Hex } from "viem";
 import { base } from "viem/chains";
-import { CHAINS } from "./chains";
+import { CHAINS, HOME_CHAIN } from "./chains";
 
 const radiusClient = createPublicClient({
   chain: CHAINS.radius.chain,
@@ -20,8 +19,18 @@ const baseClient = createPublicClient({
   transport: http("https://mainnet.base.org"),
 });
 
-/** Read SBC ERC-20 balance (6 decimals) on Radius */
+/** Read SBC ERC-20 balance (18 decimals) on the home chain (Base). */
 export async function getSbcBalance(address: Hex): Promise<bigint> {
+  return baseClient.readContract({
+    address: HOME_CHAIN.sbc.address,
+    abi: erc20Abi,
+    functionName: "balanceOf",
+    args: [address],
+  });
+}
+
+/** @deprecated Read SBC balance on legacy Radius (evacuation only). */
+export async function getRadiusSbcBalance(address: Hex): Promise<bigint> {
   return radiusClient.readContract({
     address: CHAINS.radius.sbc.address,
     abi: erc20Abi,
@@ -50,20 +59,23 @@ export async function getBaseStableBalance(address: Hex): Promise<bigint> {
   return usdc + sbcAs6;
 }
 
-/** The display balance: only settled SBC on the Radius SimpleAccount */
-export async function getSettledBalance(radiusAddress: Hex): Promise<bigint> {
-  return getSbcBalance(radiusAddress);
+/** The display balance: SBC on the home (Base) SimpleAccount. */
+export async function getSettledBalance(homeAddress: Hex): Promise<bigint> {
+  return getSbcBalance(homeAddress);
 }
 
-/** Format a 6-decimal balance as a USD display string like "2.81" */
-export function formatUsd(raw: bigint): string {
-  const str = formatUnits(raw, 6);
+/**
+ * Format a token-decimal balance as a USD display string like "2.81".
+ * Defaults to the home chain's SBC decimals (18 on Base).
+ */
+export function formatUsd(raw: bigint, decimals: number = HOME_CHAIN.sbc.decimals): string {
+  const str = formatUnits(raw, decimals);
   const [whole, frac = ""] = str.split(".");
   return `${whole}.${(frac + "00").slice(0, 2)}`;
 }
 
-/** Fetch and format the display balance — SBC on Radius SA only */
-export async function getDisplayBalance(radiusAddress: Hex): Promise<string> {
-  const raw = await getSettledBalance(radiusAddress);
+/** Fetch and format the display balance — SBC on the home (Base) SA. */
+export async function getDisplayBalance(homeAddress: Hex): Promise<string> {
+  const raw = await getSettledBalance(homeAddress);
   return formatUsd(raw);
 }

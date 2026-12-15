@@ -35,7 +35,7 @@ function mockDeps(overrides: Partial<BudgetDeps> = {}): BudgetDeps {
     signMessage: vi.fn().mockResolvedValue("0xmocksignature"),
     fetch: vi.fn().mockResolvedValue(new Response(JSON.stringify({ ok: true }), { status: 200 })),
     lighthouseUrl: "https://test-lighthouse.example.com",
-    relayUrl: "https://test-relay.example.com/rpc/radius",
+    relayUrl: "https://test-relay.example.com/rpc/base",
     ...overrides,
   };
 }
@@ -65,9 +65,9 @@ describe("handleFundAgentBudget", () => {
     expect(result).toEqual({ ok: true });
     expect(deps.sendSbc).toHaveBeenCalledWith(
       "0x0000000000000000000000000000000000000000000000000000000000000001",
-      "0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1",
+      "0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b",
       "5",
-      "https://test-relay.example.com/rpc/radius",
+      "https://test-relay.example.com/rpc/base",
     );
     expect(deps.signMessage).toHaveBeenCalled();
     // The escrow POST is the second fetch call (after nonce)

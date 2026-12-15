@@ -21,8 +21,8 @@ export interface Env {
   OAUTH_KV: KVNamespace;
   ISSUER: string;
   MCP_SERVER_URL: string;
-  /** Radius RPC used to derive a counterfactual Smart Account from an EOA. */
-  RADIUS_RPC?: string;
+  /** Base RPC used to derive a counterfactual Smart Account from an EOA. */
+  BASE_RPC?: string;
 }
 
 export interface AuthProps {
@@ -34,9 +34,9 @@ export interface AuthProps {
 
 const SCOPES = ["mcp:read", "mcp:send", "mcp:admin", "offline_access"];
 
-/** SimpleAccount factory on Radius (counterfactual SA derivation). */
-const FACTORY = "0x7d8fB3E53d345601a02C3214e314f28668510b03" as const;
-const DEFAULT_RADIUS_RPC = "https://rpc.radiustech.xyz";
+/** SimpleAccount factory on Base (counterfactual SA derivation). */
+const FACTORY = "0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985" as const;
+const DEFAULT_BASE_RPC = "https://mainnet.base.org";
 
 /**
  * Derive the counterfactual SimpleAccount (Smart Account) address for an EOA
@@ -45,7 +45,7 @@ const DEFAULT_RADIUS_RPC = "https://rpc.radiustech.xyz";
 async function deriveSmartAccount(eoa: string, env: Env): Promise<string> {
   const { createPublicClient, http, parseAbi } = await import("viem");
   const client = createPublicClient({
-    transport: http(env.RADIUS_RPC || DEFAULT_RADIUS_RPC),
+    transport: http(env.BASE_RPC || DEFAULT_BASE_RPC),
   });
   const abi = parseAbi([
     "function getAddress(address owner, uint256 salt) view returns (address)",

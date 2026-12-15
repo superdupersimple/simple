@@ -46,7 +46,7 @@ export async function groom(issueNumber: number, env: Env): Promise<any> {
     recommendation: "implement" | "needs_discussion" | "wont_fix" | "needs_more_info";
     recommendationReason: string;
   }>(
-    `You are a senior engineer reviewing an issue for Simple Wallet — gasless dollar wallets for AI agents on Radius.
+    `You are a senior engineer reviewing an issue for Simple Wallet — gasless dollar wallets for AI agents on Base.
 Stack: TypeScript, Cloudflare Workers (Hono), vitest, ERC-4337.
 
 Source context:

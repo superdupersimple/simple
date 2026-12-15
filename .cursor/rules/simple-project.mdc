@@ -5,7 +5,7 @@ alwaysApply: true
 
 # Simple Wallet Project
 
-Gasless dollar wallets for AI agents on Radius (chain 723487). Monorepo with CLI, SDK, Cloudflare Workers, and browser extension.
+Gasless dollar wallets for AI agents on Base (chain 8453). Monorepo with CLI, SDK, Cloudflare Workers, and browser extension.
 
 ## Architecture
 - `packages/cli/` — CLI commands (`simple <cmd>`)
@@ -18,17 +18,17 @@ Gasless dollar wallets for AI agents on Radius (chain 723487). Monorepo with CLI
 - `workers/site/` — Landing page (superdupersimple.com)
 
 ## Key Addresses
-- **Funder SA**: `0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1` (lighthouse faucet pool)
+- **Funder SA**: `0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b` (lighthouse faucet pool)
 - **Admin SA**: `0x5429d0AB9927a942184eb9F66A020137045d3064` (bpmilne)
 - **Admin EOA**: `0xaEadc953d6365C9728D29b7C8fb279DCC362BCF1` (bpmilne)
-- **SBC Token**: `0x33ad9e4BD16B69B5BFdED37D8B5D9fF9aba014Fb`
-- **EntryPoint**: `0xfA15FF1e8e3a66737fb161e4f9Fa8935daD7B04F`
-- **Factory**: `0x7d8fB3E53d345601a02C3214e314f28668510b03`
+- **SBC Token**: `0xfdcC3dd6671eaB0709A4C0f3F53De9a333d80798` (18dp)
+- **EntryPoint**: `0x0000000071727De22E5E9d8BAf0edAc6f37da032`
+- **Factory**: `0x91E60e0613810449d098b0b5Ec8b51A0FE8c8985`
 
 ## Faucet Operations
 - Funder SA must have SBC to onboard agents ($0.01 per drip)
 - Check health: `curl https://api.superdupersimple.com/health | jq '{ok, balanceUsd, dripsRemaining}'`
-- Refill: send SBC to `0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1` ($1 = 100 agents)
+- Refill: send SBC to `0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b` ($1 = 100 agents)
 - Drip policy: one drip per EOA; drained EOA (≤$0.001) re-drips after 24h, max 10 lifetime. No per-IP/global daily cap — funder pool balance is the cap
 - If depleted: `/fund` returns 503 `depleted`. Refill the funder SA and it resumes instantly.
 
@@ -77,7 +77,7 @@ Cloudflare account/domain moves break more than DNS. KV namespaces start empty �
 
 **Critical post-migration steps:**
 1. Re-set all wrangler secrets per worker
-2. Send SBC to funder SA `0x63f7A6D3Ae4f9Fe7769e8b306EE7b795A815D3C1` to refill faucet
+2. Send SBC to funder SA `0xcD86E7e0204D9Dd8e90913bc2C50815c30765f2b` to refill faucet
 3. Re-register @bpmilne in directory (extension does this on unlock)
 4. Verify: `curl api.superdupersimple.com/health`, `curl directory.superdupersimple.com/resolve/bpmilne`
 5. Run full inter-deploy test: `docs/inter-deploy-test.md`

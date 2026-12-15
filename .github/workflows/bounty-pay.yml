@@ -114,7 +114,7 @@ jobs:
               gh issue comment "$ISSUE_NUM" --repo "${{ github.repository }}" \
                 --body "💰 **Fixer bounty paid: \$$BOUNTY_AMOUNT** to \`$AGENT_WALLET\`
 
-          TX: [\`${TX_HASH:0:16}...\`](https://brale.network/tx/radius/sbc/$TX_HASH)
+          TX: [\`${TX_HASH:0:16}...\`](https://basescan.org/tx/$TX_HASH)
           PR: #${{ github.event.pull_request.number }}
           Role: Fixer (shipped the fix)
           Paid by: @bounty wallet"
@@ -149,7 +149,7 @@ jobs:
                 gh issue comment "$ISSUE_NUM" --repo "${{ github.repository }}" \
                   --body "🎯 **Reporter bounty paid: \$$BOUNTY_AMOUNT** to \`$REPORTER_WALLET\`
 
-          TX: [\`${REPORTER_TX:0:16}...\`](https://brale.network/tx/radius/sbc/$REPORTER_TX)
+          TX: [\`${REPORTER_TX:0:16}...\`](https://basescan.org/tx/$REPORTER_TX)
           Role: Reporter (filed the finding)
           Paid by: @bounty wallet"
               fi

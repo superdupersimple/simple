@@ -107,7 +107,7 @@ const baseClient = createPublicClient({
 // ── On-chain log scanning (Radius) ──
 
 /**
- * Scan recent SBC Transfer events on Radius for a given address.
+ * Scan recent SBC Transfer events on Base for a given address.
  * Radius block numbers are millisecond timestamps; eth_getLogs is capped at
  * ~1_000_000 ms (~16 min). Historical activity must come from Brale/lighthouse.
  */

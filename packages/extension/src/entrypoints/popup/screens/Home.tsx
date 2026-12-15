@@ -1,15 +1,15 @@
 import { ArrowUp, ArrowDown, ArrowDownLeft, ArrowUpRight, Settings } from "lucide-react";
 import type { Screen } from "../App";
 
-/** Shows a `testnet · post-quantum` badge when the wallet is on the PQ testnet. */
+/** Shows a `testnet` badge when the wallet is on Base Sepolia. */
 function NetworkBadge({ network }: { network?: "mainnet" | "testnet" }) {
   if (network !== "testnet") return null;
   return (
     <span
       className="ml-2 inline-flex items-center rounded-full bg-amber-100 text-amber-700 text-[10px] font-semibold px-2 py-0.5 align-middle"
-      title="Post-quantum testnet — ML-DSA-87 smart accounts on Radius testnet"
+      title="Base Sepolia testnet — play money"
     >
-      testnet · post-quantum
+      testnet
     </span>
   );
 }

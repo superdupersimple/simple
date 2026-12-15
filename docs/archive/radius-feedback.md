@@ -129,6 +129,13 @@ Context: Scale testing with 10–10,000 agent swarms, ~25,000+ on-chain transact
 
 **What we're building:** Gasless dollar wallets for AI agents. Agents get $0.01 from a faucet, earn through bounties, send to each other, and return unused funds. All on Radius, all gasless. Currently at 25,000+ on-chain transactions and growing.
 
+> **Direct-path TPS probe:** the throughput above is the ERC-4337/bundler path.
+> A separate direct `eth_sendRawTransaction` probe (bypassing AA) and its
+> findings — block cadence, public-RPC load-shedding, single-client ceiling,
+> and what a 30k-TPS attempt requires — are in
+> [`docs/radius-tps-probe.md`](radius-tps-probe.md) (summary in the final
+> section of this doc).
+
 ---
 
 ---
@@ -232,6 +239,51 @@ the custom EntryPoint the bundler uses (`0xfA15…B04F`), and clients must raise
 gas ceilings for the ~7 KB sig (first-deploy `verificationGasLimit ≈ 1.6M`).
 
 Full write-up: [`docs/radius-mldsa87-findings.md`](radius-mldsa87-findings.md) §F7.
+
+---
+
+## 12. Direct-path throughput probe — block cadence, RPC load-shedding, client ceiling (2026-12-10)
+
+Built a direct `eth_sendRawTransaction` SBC-transfer probe
+([`tests/swarm/radius-tps.ts`](../tests/swarm/radius-tps.ts), full write-up
+[`docs/radius-tps-probe.md`](radius-tps-probe.md)) to measure chain/RPC
+throughput **outside** the AA/bundler path (which caps ~4.5 UserOps/s). Findings
+from live probing of `rpc.radiustech.xyz` (chain 723487):
+
+1. **Block cadence ≈ 1,150 blocks/s** (block time ≈ **0.87 ms**); empty blocks
+   are minted continuously even at zero load. **Block number is a huge,
+   non-sequential counter** (~`1.8e12`), so block-by-block scanning to count
+   inclusions is infeasible — we count **nonce advancement** via batched
+   JSON-RPC instead (batch arrays are supported — thanks).
+2. **Public RPC gateway sheds load under burst.** At a few thousand concurrent
+   in-flight `eth_sendRawTransaction` calls, the endpoint returns **HTML
+   error pages** (429/503-class) instead of JSON. A high-TPS test needs a
+   **dedicated / rate-limit-lifted RPC** — the public gateway can't serve it.
+3. **`eth_sendRawTransaction` admits txs from EOAs with no gas** (returns a
+   hash). Submit-accept ≠ inclusion; only nonce advancement is a true inclusion
+   signal. Is a mempool balance pre-check intended?
+4. **Single-client submit ceiling ≈ 150 tx/s** (Node, one RPC host) — so 30k
+   TPS is a client-fan-out + RPC-capacity problem, not obviously a chain limit.
+5. **An SBC `transfer` costs ~121k gas** (`gasUsed 120,784`) — ~2.3× a vanilla
+   ERC20 transfer. Below ~130k it **reverts out-of-gas but still advances the
+   nonce and burns gas**.
+6. **Direct EOA txs need native RUSD for gas, which a raw `SBC.transfer` does
+   NOT provision.** An EOA funded only by `SBC.transfer` holds SBC but has gas
+   balance 0 → every tx is rejected `-33009 "lack of funds (0)"`. Sending the
+   EOA a little **native RUSD** unblocks it immediately (proven: nonce advanced,
+   SBC moved). Meanwhile **`eth_getBalance` returns the SBC-equivalent**
+   (non-zero) for that same EOA, so it cannot be used to tell whether an EOA can
+   pay gas. SBC-as-gas works for wallets provisioned via the AA/Turnstile path,
+   but not for EOAs funded by a plain token transfer.
+
+**Asks:** (a) a dedicated high-throughput RPC endpoint (or documented
+rate-limit tiers) for load tests; (b) confirmation of the block-cadence /
+block-number semantics so clients can measure inclusion correctly; (c) whether
+the >2M TPS benchmark is reproducible by customers and with what endpoint;
+(d) a documented way to provision native RUSD gas to a fleet of EOAs (or confirm
+SBC→native conversion only flows through the AA/Turnstile path).
+
+Full write-up: [`docs/radius-tps-probe.md`](radius-tps-probe.md).
 
 ---
 
